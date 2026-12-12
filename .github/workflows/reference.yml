@@ -148,7 +148,7 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - name: Check OpenWiki batch inputs and simulated failures without credentials
-        run: node --test .github/openwiki/{batch,guide}.test.mjs
+        run: node --test .github/openwiki/{batch,guide,artifact}.test.mjs
       - name: Check formatting in both modules
         run: |
           gofmt -l . > "$RUNNER_TEMP/unformatted"
