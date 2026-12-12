@@ -1,4 +1,4 @@
-{{ view Index(post models.Post, replies models.Discussion, messages ...string) }}
+{{ view Index(post models.Post, replies models.Discussion, message string, draft string) }}
 {{ layout layouts.Page("Comments on " + post.Title) }}
 <div class="story">
   <a href="{{ routes.PostPath(post.ID) }}">← Read the post</a>
@@ -6,5 +6,5 @@
   {{ if post.Byline != "" }}
     <p>By {{ post.Byline }}</p>
   {{ end }}
-  {{ render partials.Discussion(post, replies, messages...) }}
+  {{ render partials.Discussion(post, replies, message, draft) }}
 </div>

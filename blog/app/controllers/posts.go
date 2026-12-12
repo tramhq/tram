@@ -137,3 +137,18 @@ func (c *PostsController) Show(ctx *app.Context, id int64) error {
 	}
 	return ctx.HTML(posts.Show(post, replies, file.Name, owner, uploadToken))
 }
+
+func ownedPost(ctx *app.Context, postID int64) (models.Post, string, error) {
+	session, err := auth.Require(ctx)
+	if err != nil {
+		return models.Post{}, "", err
+	}
+	post, err := models.Posts().Find(ctx, postID)
+	if err != nil {
+		return models.Post{}, "", err
+	}
+	if !post.OwnedBy(session.ID) {
+		return models.Post{}, "", app.Forbidden
+	}
+	return post, session.FormToken, nil
+}

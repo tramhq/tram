@@ -34,7 +34,7 @@ func TestNewColumnIsPrivate(t *testing.T) {
 	// The new column is the last INSERT argument, after any existing fields.
 	var last int
 	for _, column := range in.Tables["posts"] {
-		if column.Type == "text" || column.Type == "integer" && !column.PrimaryKey {
+		if column.Type == "text" || column.Type == "boolean" || column.Type == "integer" && !column.PrimaryKey {
 			last++
 		}
 	}
@@ -287,5 +287,64 @@ func TestConflictingModelDump(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "app/models/post_param_gen.go")); !os.IsNotExist(err) {
 		t.Fatalf("unexpected generated model: %v", err)
+	}
+}
+
+func TestBooleanBindings(t *testing.T) {
+	id := schema.Column{Name: "id", Type: "integer", PrimaryKey: true}
+	in := input{
+		Module: "example.org/forum",
+		Routes: route.Map{
+			{Name: "posts", Only: route.Create, Permit: []string{"title", "replies_closed"}},
+			{Name: "votes", Under: "posts", Only: route.Create, Permit: []string{"approved"}},
+			{Name: "settings", Form: true, Only: route.Create, Permit: []string{"approved"}},
+		},
+		Tables: map[string][]schema.Column{
+			"posts": {id,
+				{Name: "title", Type: "text"},
+				{Name: "replies_closed", Type: "boolean", Default: "false"},
+				{Name: "featured", Type: "boolean"},
+			},
+			"votes": {id,
+				{Name: "post_id", Type: "integer", References: "posts"},
+				{Name: "approved", Type: "boolean"},
+			},
+		},
+	}
+	out := files{}
+	for _, generate := range []generator{models, router, adapter} {
+		if err := generate(in, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post := out["app/models/post_gen.go"]
+	if strings.Count(post, "RepliesClosed bool") != 2 || !strings.Contains(post, "db.ValidateText(params.Title)") ||
+		!strings.Contains(post, "&p.Title, &p.RepliesClosed, &p.Featured") ||
+		!strings.Contains(post, "params.Title, params.RepliesClosed, params.Featured") {
+		t.Errorf("mixed model: %s", post)
+	}
+	vote := out["app/models/vote_gen.go"]
+	if strings.Count(vote, "Approved bool") != 2 || strings.Contains(vote, "ValidateText") ||
+		!strings.Contains(vote, "q.postID, params.Approved") {
+		t.Errorf("boolean-only model: %s", vote)
+	}
+	if !strings.Contains(out["apptest/app_gen.go"], "apptest.NewFixtureSet[models.Vote, models.VoteParams]") {
+		t.Error("missing typed vote fixtures")
+	}
+	binding := out["internal/router/router_gen.go"]
+	for _, want := range []string{
+		`formRepliesClosed, err := ctx.FormBool(form, "replies_closed", true)`,
+		"RepliesClosed: formRepliesClosed,",
+		`formApproved, err := ctx.FormBool(form, "approved", false)`,
+		"votes.Create(ctx, postID, models.VoteParams{",
+		"Approved: formApproved,",
+		`Approved: form.Get("approved")`,
+	} {
+		if !strings.Contains(binding, want) {
+			t.Errorf("missing %q in %s", want, binding)
+		}
+	}
+	if strings.Contains(binding, "featured") || strings.Contains(binding, "Featured") {
+		t.Errorf("bound a private field: %s", binding)
 	}
 }

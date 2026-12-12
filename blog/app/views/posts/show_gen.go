@@ -35,46 +35,48 @@ func Show(post models.Post, replies models.Discussion, filename string, owner bo
 		var data1 view.Data
 //line show.html:14
 		data1.Text(view.Text(routes.PostCorrectionsPath(post.ID)))
+//line show.html:15
+		data1.Text(view.Text(routes.PostReplySettingsPath(post.ID)))
 		add2(data1)
 	}
 	add3 := data0.Group()
-//line show.html:16
+//line show.html:17
 	if post.Byline != "" {
 		var data1 view.Data
-//line show.html:17
+//line show.html:18
 		data1.Text(view.Text(post.Byline))
 		add3(data1)
 	}
-//line show.html:19
+//line show.html:20
 	data0.Text(view.Text(post.Body))
-//line show.html:20
-	data0.Text(view.Text(routes.PostExportPath(post.ExportSegments())))
-//line show.html:20
-	data0.Text(view.Text(post.ID))
 //line show.html:21
+	data0.Text(view.Text(routes.PostExportPath(post.ExportSegments())))
+//line show.html:21
+	data0.Text(view.Text(post.ID))
+//line show.html:22
 	data0.Text(view.Text(post.AttachmentID()))
 	add4 := data0.Group()
-//line show.html:22
+//line show.html:23
 	if filename != "" {
 		var data1 view.Data
-//line show.html:23
+//line show.html:24
 		data1.Include(partials.Attachment(post.ID, filename))
 		add4(data1)
 	}
 	add5 := data0.Group()
-//line show.html:25
+//line show.html:26
 	if uploadToken != "" {
 		var data1 view.Data
-//line show.html:26
-		data1.Text(view.Text(routes.PostAttachmentsPath(post.ID)))
 //line show.html:27
+		data1.Text(view.Text(routes.PostAttachmentsPath(post.ID)))
+//line show.html:28
 		data1.Text(view.Text(uploadToken))
 		add5(data1)
 	}
-//line show.html:37
-	data0.Text(view.Text(routes.PostCommentsPath(post.ID)))
 //line show.html:38
-	data0.Include(partials.Discussion(post, replies))
+	data0.Text(view.Text(routes.PostCommentsPath(post.ID)))
+//line show.html:39
+	data0.Include(partials.Discussion(post, replies, "", ""))
 //line show.html:2
 	return layouts.Page(post.Title, templateShow.Render(data0))
 }
@@ -91,6 +93,7 @@ var templateShow = view.MustParse("show.html", `<div class="story">
     <h1>{{index . 4}}</h1>
     {{range index . 5}}
       <a href="{{index . 0}}">Correct title</a>
+      <a href="{{index . 1}}">Manage replies</a>
     {{end}}
     {{range index . 6}}
       <p>By {{index . 0}}</p>

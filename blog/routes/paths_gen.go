@@ -10,23 +10,25 @@ import (
 )
 
 const (
-	PostsPattern           = "/posts"
-	PostPattern            = PostsPattern + "/{id}"
-	MyPostsPattern         = "/my_posts"
-	DraftsPattern          = "/drafts"
-	PublicationsPattern    = "/publications"
-	ArchivePattern         = "/archive/{year}/{month}"
-	PostExportPattern      = "/{year}/{month}/posts/{id}"
-	commentsSuffix         = "/comments"
-	PostCommentsPattern    = PostsPattern + "/{post_id}" + commentsSuffix
-	attachmentsSuffix      = "/attachments"
-	PostAttachmentsPattern = PostsPattern + "/{post_id}" + attachmentsSuffix
-	correctionsSuffix      = "/corrections"
-	PostCorrectionsPattern = PostsPattern + "/{post_id}" + correctionsSuffix
-	SessionsPattern        = "/sessions"
-	PasswordsPattern       = "/passwords"
-	PasswordResetsPattern  = "/password_resets"
-	SignOutsPattern        = "/sign_outs"
+	PostsPattern             = "/posts"
+	PostPattern              = PostsPattern + "/{id}"
+	MyPostsPattern           = "/my_posts"
+	DraftsPattern            = "/drafts"
+	PublicationsPattern      = "/publications"
+	ArchivePattern           = "/archive/{year}/{month}"
+	PostExportPattern        = "/{year}/{month}/posts/{id}"
+	commentsSuffix           = "/comments"
+	PostCommentsPattern      = PostsPattern + "/{post_id}" + commentsSuffix
+	attachmentsSuffix        = "/attachments"
+	PostAttachmentsPattern   = PostsPattern + "/{post_id}" + attachmentsSuffix
+	correctionsSuffix        = "/corrections"
+	PostCorrectionsPattern   = PostsPattern + "/{post_id}" + correctionsSuffix
+	reply_settingsSuffix     = "/reply_settings"
+	PostReplySettingsPattern = PostsPattern + "/{post_id}" + reply_settingsSuffix
+	SessionsPattern          = "/sessions"
+	PasswordsPattern         = "/passwords"
+	PasswordResetsPattern    = "/password_resets"
+	SignOutsPattern          = "/sign_outs"
 )
 
 func PostsPath() string { return PostsPattern }
@@ -58,6 +60,8 @@ func PostCommentsPath(postID int64) string { return PostPath(postID) + commentsS
 func PostAttachmentsPath(postID int64) string { return PostPath(postID) + attachmentsSuffix }
 
 func PostCorrectionsPath(postID int64) string { return PostPath(postID) + correctionsSuffix }
+
+func PostReplySettingsPath(postID int64) string { return PostPath(postID) + reply_settingsSuffix }
 
 func SessionsPath() string { return SessionsPattern }
 

@@ -4,22 +4,14 @@ import (
 	"example.com/blog/app/models"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
-	"github.com/tramhq/tram/auth"
 )
 
 type AttachmentsController struct{}
 
 func (c *AttachmentsController) Create(ctx *app.Context, postID int64) error {
-	session, err := auth.Require(ctx)
+	post, _, err := ownedPost(ctx, postID)
 	if err != nil {
 		return err
-	}
-	post, err := models.Posts().Find(ctx, postID)
-	if err != nil {
-		return err
-	}
-	if !post.OwnedBy(session.ID) {
-		return app.Forbidden
 	}
 	if err := post.Attachment().Attach(ctx, ctx.File("attachment")); err != nil {
 		return err

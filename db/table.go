@@ -31,6 +31,10 @@ func (t *Table) Text(name string) *Column   { return t.add(name, "TEXT") }
 // Use t.Integer("amount_cents").Null(false) for a required value.
 func (t *Table) Integer(name string) *Column { return t.add(name, "BIGINT") }
 
+// Boolean declares a boolean with no default.
+// Use t.Boolean("featured").Null(false) for a required value.
+func (t *Table) Boolean(name string) *Column { return t.add(name, "BOOLEAN") }
+
 func (t *Table) References(name string) *Column {
 	c := t.Integer(name + "_id")
 	c.target = name + "s"
@@ -83,6 +87,15 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 		if !c.nullable {
 			def += " NOT NULL"
 		}
+		if c.kind == "BOOLEAN" {
+			if err := dumpformat.CheckBooleanName(c.name); err != nil {
+				return err
+			}
+			if c.nullable {
+				return fmt.Errorf("nullable booleans are unsupported, use t.Boolean(%q).Null(false)", c.name)
+			}
+			def += m.booleanCheck(c.name)
+		}
 		if c.foreign {
 			if !identifier.MatchString(c.target) {
 				return fmt.Errorf("%s requires References before ForeignKey", c.name)
@@ -127,6 +140,24 @@ func (m *Migrator) AddInteger(table, column string) error {
 		return err
 	}
 	return m.addColumn(table, column, "BIGINT NOT NULL DEFAULT 0")
+}
+
+// AddBoolean adds a non-null boolean. Existing rows and writers that
+// omit the column receive false.
+func (m *Migrator) AddBoolean(table, column string) error {
+	if err := dumpformat.CheckBooleanName(column); err != nil {
+		return err
+	}
+	return m.addColumn(table, column, "BOOLEAN NOT NULL DEFAULT FALSE"+m.booleanCheck(column))
+}
+
+// SQLite has no native boolean type. Use numbers in the constraint
+// because TRUE and FALSE can also name columns.
+func (m *Migrator) booleanCheck(column string) string {
+	if m.postgres {
+		return ""
+	}
+	return fmt.Sprintf(` CHECK ("%s" IN (0, 1))`, column)
 }
 
 func (m *Migrator) addColumn(table, column, definition string) error {

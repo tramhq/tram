@@ -13,6 +13,8 @@ func (c Column) Writable() bool {
 	switch c.Type {
 	case "text":
 		return c.Name != "validate"
+	case "boolean":
+		return CheckBooleanName(c.Name) == nil && (c.Default == "" || c.Default == "false")
 	case "integer":
 		return CheckIntegerName(c.Name) == nil && (c.Default == "" || c.Default == "0")
 	}

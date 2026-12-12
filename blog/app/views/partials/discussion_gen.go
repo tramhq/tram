@@ -9,7 +9,7 @@ import (
 )
 
 //line discussion.html:1
-func Discussion(post models.Post, replies models.Discussion, messages ...string) view.HTML {
+func Discussion(post models.Post, replies models.Discussion, message string, draft string) view.HTML {
 	var data0 view.Data
 //line discussion.html:3
 	data0.Text(view.Text(routes.PostCommentsPath(post.ID)))
@@ -17,15 +17,34 @@ func Discussion(post models.Post, replies models.Discussion, messages ...string)
 	data0.Text(view.Text(post.RepliesID()))
 //line discussion.html:6
 	data0.Include(Replies(replies))
-//line discussion.html:8
-	data0.Text(view.Text(routes.PostCommentsPath(post.ID)))
 	add1 := data0.Group()
-//line discussion.html:9
-	for _, message := range messages {
+//line discussion.html:8
+	if !post.RepliesClosed {
 		var data1 view.Data
+//line discussion.html:9
+		data1.Text(view.Text(routes.PostCommentsPath(post.ID)))
+		add2 := data1.Group()
 //line discussion.html:10
-		data1.Text(view.Text(message))
+		if message != "" {
+			var data2 view.Data
+//line discussion.html:11
+			data2.Text(view.Text(message))
+			add2(data2)
+		}
 		add1(data1)
+		data0.Group() // empty else branch
+	} else {
+		add3 := data0.Group()
+		var data1 view.Data
+		add4 := data1.Group()
+//line discussion.html:18
+		if draft != "" {
+			var data2 view.Data
+//line discussion.html:21
+			data2.Text(view.Text(draft))
+			add4(data2)
+		}
+		add3(data1)
 	}
 	return templateDiscussion.Render(data0)
 }
@@ -36,13 +55,28 @@ var templateDiscussion = view.MustParse("discussion.html", `<turbo-frame id="com
     <div id="{{index . 1}}" data-tram-versioned>
       {{index . 2}}
     </div>
-    <form method="post" action="{{index . 3}}" autocomplete="off">
-      {{range index . 4}}
-        <div role="alert">{{index . 0}}</div>
+    {{range index . 3}}
+      <form method="post" action="{{index . 0}}" autocomplete="off">
+        {{range index . 1}}
+          <div role="alert">{{index . 0}}</div>
+        {{end}}
+        <label>New comment<textarea data-tram-draft name="body" rows="3" required></textarea></label>
+        <button>Add comment</button>
+      </form>
+    {{end}}{{range index . 4}}
+      <p>Replies are closed.</p>
+      {{range index . 0}}
+        <div role="alert">Your reply wasn’t posted. Copy it before leaving this page.</div>
+        <label>Your reply<textarea readonly autocomplete="off" rows="3">
+{{index . 0}}</textarea></label>
       {{end}}
-      <label>New comment<textarea data-tram-draft name="body" rows="3" required></textarea></label>
-      <button>Add comment</button>
-    </form>
+      <style>
+        #comments label:has(textarea[readonly]:placeholder-shown) { display: none }
+      </style>
+      <label>Copy your latest edits before leaving this page.
+        <textarea data-tram-draft name="body" readonly autocomplete="off" rows="3" placeholder=" "></textarea>
+      </label>
+    {{end}}
   </section>
 </turbo-frame>
 `)

@@ -166,3 +166,37 @@ func TestFormInt64RejectsUploads(t *testing.T) {
 		}
 	}
 }
+
+func TestFormBoolRejectsUploads(t *testing.T) {
+	r := app.NewRouter(nil)
+	r.Handle("POST /", func(c *app.Context) error {
+		form, err := c.Form()
+		if err != nil {
+			return err
+		}
+		_, err = c.FormBool(form, "closed", true)
+		return err
+	})
+	for _, withText := range []bool{false, true} {
+		var body bytes.Buffer
+		m := multipart.NewWriter(&body)
+		if _, err := m.CreateFormFile("closed", "flag.txt"); err != nil {
+			t.Fatal(err)
+		}
+		if withText {
+			if err := m.WriteField("closed", "true"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := m.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", &body)
+		req.Header.Set("Content-Type", m.FormDataContentType())
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != 400 || w.Body.String() != "Invalid form\n" {
+			t.Errorf("with text %t: got %d %q", withText, w.Code, w.Body)
+		}
+	}
+}

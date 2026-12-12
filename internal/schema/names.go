@@ -37,16 +37,25 @@ func Exported(name string) string {
 // CheckIntegerName keeps plain integer values distinct from references
 // and the validation method on generated parameters.
 func CheckIntegerName(name string) error {
+	return checkValueName(name, "integer", "amount_cents")
+}
+
+// CheckBooleanName reserves the same model names as for integer values.
+func CheckBooleanName(name string) error {
+	return checkValueName(name, "boolean", "replies_closed")
+}
+
+func checkValueName(name, kind, example string) error {
 	if !ValidColumnName(name) {
-		return fmt.Errorf("invalid integer column %q, use a name like amount_cents up to 63 bytes", name)
+		return fmt.Errorf("invalid %s column %q, use a name like %s up to 63 bytes", kind, name, example)
 	}
 	field := Exported(name)
 	// Both owner_id and owner_i_d become OwnerID.
 	if strings.HasSuffix(field, "ID") {
-		return fmt.Errorf("integer column %q becomes %s, use References for IDs or rename the value", name, field)
+		return fmt.Errorf("%s column %q becomes %s, use References for IDs or rename the value", kind, name, field)
 	}
 	if field == "Validate" {
-		return fmt.Errorf("rename integer column %q to avoid a conflict with Params.Validate", name)
+		return fmt.Errorf("rename %s column %q to avoid a conflict with Params.Validate", kind, name)
 	}
 	return nil
 }

@@ -28,6 +28,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 	comments := new(controllers.CommentsController)
 	attachments := new(controllers.AttachmentsController)
 	corrections := new(controllers.CorrectionsController)
+	reply_settings := new(controllers.ReplySettingsController)
 	sessions := new(controllers.SessionsController)
 	passwords := new(controllers.PasswordsController)
 	password_resets := new(controllers.PasswordResetsController)
@@ -173,6 +174,24 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Title:    form.Get("title"),
 			Revision: form.Get("revision"),
 		})
+	})
+	handle("GET "+routes.PostReplySettingsPattern, func(ctx *app.Context) error {
+		postID, err := ctx.ID("post_id")
+		if err != nil {
+			return err
+		}
+		return reply_settings.Index(ctx, postID)
+	})
+	handle("POST "+routes.PostReplySettingsPattern, func(ctx *app.Context) error {
+		postID, err := ctx.ID("post_id")
+		if err != nil {
+			return err
+		}
+		_, err = ctx.Form()
+		if err != nil {
+			return err
+		}
+		return reply_settings.Create(ctx, postID)
 	})
 	handle("GET "+routes.SessionsPattern, sessions.Index)
 	handle("POST "+routes.SessionsPattern, func(ctx *app.Context) error {

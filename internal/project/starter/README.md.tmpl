@@ -81,6 +81,8 @@ If the app has no sign-in yet, `go tool tram generate auth` prints the next step
 
 For one private row per signed-in account, set the owner from the session and check it on every read and write. In the migration, make the owner column non-null and add a unique index after creating the table, for example `return m.AddUniqueIndex("drafts", "author_id")`. Two tabs can both see an empty form. Let the database enforce the limit and handle the losing save in the app. See `go doc github.com/tramhq/tram/db.Migrator.AddUniqueIndex`.
 
+For an existing table, `return m.AddBoolean("invoices", "recurring")` adds a Go `bool` with a false default. Write the migration by hand, then run `go tool tram db:migrate`. Permit a checkbox only when visitors may set the value. Set its `value="true"` and let an unchecked box omit the field. For a required yes or no decision, send exactly one `true` or `false`. See `go doc github.com/tramhq/tram/app.Context.FormBool`.
+
 For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
 
 When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. For a resource named `pairs`, put `PairsController` and `PairParams` in the controllers package. A permitted `draft_id` field maps to `DraftID`. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.

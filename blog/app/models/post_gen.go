@@ -18,6 +18,7 @@ type Post struct {
 	AuthorID       string
 	ReadingMinutes int64
 	TitleRevision  int64
+	RepliesClosed  bool
 }
 
 type PostQuery struct{}
@@ -31,13 +32,14 @@ type PostParams struct {
 	AuthorID       string
 	ReadingMinutes int64
 	TitleRevision  int64
+	RepliesClosed  bool
 }
 
-const postColumns = `"id", "title", "body", "created_at", "updated_at", "byline", "author_id", "reading_minutes", "title_revision"`
+const postColumns = `"id", "title", "body", "created_at", "updated_at", "byline", "author_id", "reading_minutes", "title_revision", "replies_closed"`
 
 func scanPost(row db.Scanner) (Post, error) {
 	var p Post
-	err := row.Scan(&p.ID, &p.Title, &p.Body, &p.CreatedAt, &p.UpdatedAt, &p.Byline, &p.AuthorID, &p.ReadingMinutes, &p.TitleRevision)
+	err := row.Scan(&p.ID, &p.Title, &p.Body, &p.CreatedAt, &p.UpdatedAt, &p.Byline, &p.AuthorID, &p.ReadingMinutes, &p.TitleRevision, &p.RepliesClosed)
 	return p, err
 }
 
@@ -49,7 +51,7 @@ func (PostQuery) Create(ctx db.Context, params PostParams) (Post, error) {
 		return Post{}, err
 	}
 	return scanPost(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "posts" ("title", "body", "byline", "author_id", "reading_minutes", "title_revision") VALUES ($1, $2, $3, $4, $5, $6) RETURNING `+postColumns, params.Title, params.Body, params.Byline, params.AuthorID, params.ReadingMinutes, params.TitleRevision))
+		`INSERT INTO "posts" ("title", "body", "byline", "author_id", "reading_minutes", "title_revision", "replies_closed") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+postColumns, params.Title, params.Body, params.Byline, params.AuthorID, params.ReadingMinutes, params.TitleRevision, params.RepliesClosed))
 }
 
 func (PostQuery) Find(ctx db.Context, id int64) (Post, error) {

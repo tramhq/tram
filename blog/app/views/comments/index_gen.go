@@ -11,7 +11,7 @@ import (
 )
 
 //line index.html:1
-func Index(post models.Post, replies models.Discussion, messages ...string) view.HTML {
+func Index(post models.Post, replies models.Discussion, message string, draft string) view.HTML {
 	var data0 view.Data
 //line index.html:4
 	data0.Text(view.Text(routes.PostPath(post.ID)))
@@ -26,7 +26,7 @@ func Index(post models.Post, replies models.Discussion, messages ...string) view
 		add1(data1)
 	}
 //line index.html:9
-	data0.Include(partials.Discussion(post, replies, messages...))
+	data0.Include(partials.Discussion(post, replies, message, draft))
 //line index.html:2
 	return layouts.Page("Comments on "+post.Title, templateIndex.Render(data0))
 }
