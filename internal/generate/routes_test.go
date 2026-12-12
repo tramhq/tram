@@ -45,6 +45,42 @@ func TestReadRoutes(t *testing.T) {
 	}
 }
 
+func TestRejectInvalidSegments(t *testing.T) {
+	const prefix = `package config
+import "github.com/tramhq/tram/route"
+var Routes=route.Map{{Name:"posts", Only:route.Show, Segment:`
+	for _, bad := range []string{
+		`dynamic()`, `""`, `"/stories"`, `"a/b"`, `"a b"`, `"%2f"`, `"-a"`, `"_tram"`,
+		`"{id}"`, `"a.md"`, `"a?"`, `"a#"`, `"a",Segment:"b"`,
+		`"a",Path:"/a/{id}"`, `"a",HTMLAliases:true`,
+	} {
+		if _, err := readRoutes([]byte(prefix + bad + "}}")); err == nil || !strings.Contains(err.Error(), "Segment") {
+			t.Errorf("Segment: %s, got %v", bad, err)
+		}
+	}
+}
+
+func TestSegmentPathsWithoutParentShow(t *testing.T) {
+	out := files{}
+	routes := route.Map{
+		{Name: "comments", Under: "posts", Segment: "replies", Only: route.Index},
+		{Name: "posts", Segment: "stories", Only: route.Index},
+	}
+	if err := paths(input{Routes: routes}, out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`PostsPattern = "/stories"`,
+		`commentsSuffix = "/replies"`,
+		`PostCommentsPattern = PostsPattern + "/{post_id}" + commentsSuffix`,
+		`func PostCommentsPath(postID int64) string { return PostsPattern + "/" + strconv.FormatInt(postID, 10) + commentsSuffix }`,
+	} {
+		if !strings.Contains(out["routes/paths_gen.go"], want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
 func TestRejectInvalidShowPaths(t *testing.T) {
 	const prefix = `package config
 import "github.com/tramhq/tram/route"

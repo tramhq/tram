@@ -39,12 +39,12 @@ no generated binding. Check the controller for other inputs, including uploads.`
 		action := exported(r.Name) + "Controller." + e.action
 		permit := "-"
 		if e.action == "Redirect" {
-			action = "Redirect to /" + r.Name
+			action = "Redirect to /" + segment(r)
 		}
 		if e.action == "Create" && len(r.Permit) > 0 {
 			permit = strings.Join(r.Permit, ", ")
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", e.method, e.url(), action, e.helper(), permit)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", e.method, e.url, action, e.helper(), permit)
 		if r.HTMLAliases {
 			// Only the canonical URL has a helper.
 			for _, suffix := range []string{".html", "/", ".html/"} {

@@ -661,6 +661,29 @@ Older rows and inserts that omit the field get `false`. For a new table, use `t.
 
 Both paths accept a single literal `true` or `false` in the POST body. Empty, repeated or file values and spellings such as `on` return 400. A query string cannot supply the field. See [D98](DECISIONS.md#d98-close-replies-without-losing-a-draft).
 
+### Choose a public URL for a collection
+
+Suppose readers already use `/stories/7/replies`. In a **copy** of the blog, add `Segment` to the two existing declarations in [config/routes.go](blog/config/routes.go). Keep the names and permitted fields.
+
+```go
+{Name: "posts", Segment: "stories", Root: true, Only: route.Index | route.Show | route.Create, Permit: []string{"title", "body", "byline", "reading_minutes"}},
+{Name: "comments", Under: "posts", Segment: "replies", Only: route.Index | route.Create, Permit: []string{"body"}},
+```
+
+From that app directory, run
+
+```sh
+go tool tram routes
+go tool tram generate
+go tool tram generate --check
+```
+
+The [discussion form](blog/app/views/partials/discussion.html) keeps calling `routes.PostCommentsPath(post.ID)`. For post 7 it submits to `/stories/7/replies`. The post page is `/stories/7`. No table, field or helper needs renaming. No migration is needed.
+
+This moves the collection, its member pages and its nested paths. It leaves custom `Path` declarations alone. Previously shared addresses get no automatic redirect. Check incoming links, forms, redirects and tests that name a path before you switch traffic. The reference blog’s tests deliberately pin its original public addresses.
+
+Use one literal segment starting with an ASCII letter or digit. Later characters can also be `-` or `_`. Use `Name` in `Under`, even when the parent has its own `Segment`. On the same resource, choose either a segment or a [custom Show path](#keep-an-existing-link) with any HTML aliases. [D109](DECISIONS.md#d109-choose-a-public-path-without-renaming-the-model) explains how overlapping routes are checked.
+
 ### Keep an existing link
 
 A resource can use a literal `Path` for its only action, `Show`. The blog links each date to a [monthly archive](blog/app/controllers/archives.go). The [chapter reader](internal/check/testdata/rails/reader/) keeps links from an older app. These declarations belong in the respective apps’ `config/routes.go`.

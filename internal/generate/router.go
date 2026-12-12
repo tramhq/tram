@@ -12,27 +12,37 @@ import (
 // Both the generated registrations and the route listing use this order
 // and these names. A redirect calls the collection helper directly.
 type endpoint struct {
-	resource                route.Resource
-	method, action, pattern string
+	resource                     route.Resource
+	method, action, pattern, url string
 }
 
 func endpoints(routes route.Map) []endpoint {
 	var result []endpoint
+	segments := make(map[string]string, len(routes))
 	for _, r := range routes {
+		segments[r.Name] = segment(r)
 		if r.Root {
-			result = append(result, endpoint{r, "GET", "Redirect", namesFor(r).collection})
+			result = append(result, endpoint{r, "GET", "Redirect", namesFor(r).collection, "/"})
 		}
 	}
 	for _, r := range routes {
 		n := namesFor(r)
+		path := "/" + segments[r.Name]
+		if r.Under != "" {
+			path = "/" + segments[r.Under] + "/{" + n.parentKey + "}" + path
+		}
 		if r.Only&route.Index != 0 {
-			result = append(result, endpoint{r, "GET", "Index", n.collection})
+			result = append(result, endpoint{r, "GET", "Index", n.collection, path})
 		}
 		if r.Only&route.Show != 0 {
-			result = append(result, endpoint{r, "GET", "Show", n.member})
+			show := r.Path
+			if show == "" {
+				show = path + "/{id}"
+			}
+			result = append(result, endpoint{r, "GET", "Show", n.member, show})
 		}
 		if r.Only&route.Create != 0 {
-			result = append(result, endpoint{r, "POST", "Create", n.collection})
+			result = append(result, endpoint{r, "POST", "Create", n.collection, path})
 		}
 	}
 	return result

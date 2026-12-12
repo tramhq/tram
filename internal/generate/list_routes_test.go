@@ -92,3 +92,26 @@ func TestListRoutesRejectsInvalidDeclarations(t *testing.T) {
 		}
 	}
 }
+
+func TestListResourceSegments(t *testing.T) {
+	dir := routeDir(t, `
+	{Name:"comments", Under:"posts", Segment:"replies", Only:route.Show|route.Create, Permit:[]string{"body"}},
+	{Name:"posts", Segment:"stories", Root:true, Only:route.Index|route.Show},
+	{Name:"saves", Under:"posts", Segment:"2-Read_Later", Only:route.Create, Form:true},
+	`)
+	var out strings.Builder
+	if err := ListRoutes(t.Context(), dir, &out); err != nil {
+		t.Fatal(err)
+	}
+	_, rows, _ := strings.Cut(out.String(), "PERMIT\n")
+	const want = `
+GET / Redirect to /stories PostsPath() -
+GET /stories/{post_id}/replies/{id} CommentsController.Show PostCommentPath(postID, id) -
+POST /stories/{post_id}/replies CommentsController.Create PostCommentsPath(postID) body
+GET /stories PostsController.Index PostsPath() -
+GET /stories/{id} PostsController.Show PostPath(id) -
+POST /stories/{post_id}/2-Read_Later SavesController.Create PostSavesPath(postID) -`
+	if strings.Join(strings.Fields(rows), " ") != strings.Join(strings.Fields(want), " ") {
+		t.Fatalf("got:\n%s\nwant:%s", rows, want)
+	}
+}

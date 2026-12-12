@@ -94,7 +94,7 @@ func readRoutes(src []byte) (route.Map, error) {
 			}
 		}
 	}
-	return routes, checkReadPatterns(routes)
+	return routes, checkPatterns(routes)
 }
 
 func literal(x ast.Expr) string {
@@ -159,6 +159,11 @@ func resource(x ast.Expr) (route.Resource, error) {
 			if !plural(r.Under) {
 				return r, fmt.Errorf("invalid Under")
 			}
+		case "Segment":
+			r.Segment = literal(kv.Value)
+			if !fixedSegment.MatchString(r.Segment) {
+				return r, fmt.Errorf("expected a literal Segment starting with a letter or digit and containing only ASCII letters, digits, - or _")
+			}
 		case "Path":
 			r.Path = literal(kv.Value)
 			if err := validatePath(r.Path); err != nil {
@@ -203,6 +208,9 @@ func resource(x ast.Expr) (route.Resource, error) {
 	}
 	if !plural(r.Name) || r.Only == 0 {
 		return r, fmt.Errorf("expected plural Name and explicit Only actions")
+	}
+	if r.Segment != "" && (r.Path != "" || seen["HTMLAliases"]) {
+		return r, fmt.Errorf("%s: Segment cannot be combined with Path or HTMLAliases", r.Name)
 	}
 	if r.Path != "" && (r.Only != route.Show || r.Under != "" || r.Root || r.Form || seen["Permit"]) {
 		return r, fmt.Errorf("%s: Path requires a standalone Show", r.Name)

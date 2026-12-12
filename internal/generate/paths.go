@@ -1,11 +1,14 @@
 package generate
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
 	"github.com/tramhq/tram/route"
 )
+
+func segment(r route.Resource) string { return cmp.Or(r.Segment, r.Name) }
 
 // Helpers and registrations share the names, including the disambiguating
 // parent prefix and path value on a nested resource.
@@ -64,10 +67,10 @@ func paths(in input, out files) error {
 		args, params := "", ""
 		path := n.collection + "Pattern"
 		if r.Under == "" {
-			fmt.Fprintf(&constants, "%sPattern = %q\n", n.collection, "/"+r.Name)
+			fmt.Fprintf(&constants, "%sPattern = %q\n", n.collection, "/"+segment(r))
 		} else {
 			needIDs = true
-			fmt.Fprintf(&constants, "%sSuffix = %q\n", r.Name, "/"+r.Name)
+			fmt.Fprintf(&constants, "%sSuffix = %q\n", r.Name, "/"+segment(r))
 			fmt.Fprintf(&constants, "%sPattern = %sPattern + %q + %sSuffix\n",
 				n.collection, exported(r.Under), "/{"+n.parentKey+"}", r.Name)
 			if members[r.Under] {
