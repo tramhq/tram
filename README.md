@@ -31,10 +31,10 @@ Starting from Rails? [Try a reversible chapter read](#moving-one-rails-feature) 
 
 ## Start from an empty directory
 
-Use a current Go 1.26 or 1.27 patch on Linux, including WSL2. Install the CLI from this checkout with `go install ./cmd/tram` and make sure your Go binary directory is on PATH. In a separate, empty directory, leave `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset so migrations and tests use local SQLite. Before changing the default database path, [check where the schema dump goes](#choose-a-migration-target).
+Use a current Go 1.26 or 1.27 patch on Linux, including WSL2. Start in an empty directory outside a Go workspace. Leave `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset to use local SQLite. The first command downloads Tram and creates an app. No checkout or separate CLI installation is needed.
 
 ```sh
-tram new blog
+go run github.com/tramhq/tram/cmd/tram@latest new blog
 cd blog
 go tool tram generate scaffold Post title:string body:text
 go tool tram generate scaffold Comment post:references body:text
@@ -43,9 +43,15 @@ go tool tram test
 go tool tram dev
 ```
 
-Open [the posts page](http://127.0.0.1:3000/posts), publish a post and submit an inline comment. With only `tram new`, the app serves a welcome page and a passing controller test. A checkout build links the new app module to this framework directory using a local `replace`. Keep the checkout in place. There is no published dependency required.
+Open [the posts page](http://127.0.0.1:3000/posts). Add a post, then use the form below **Comments**. The reply appears in place. Refresh to confirm it was saved. Stop the server with Ctrl+C. The generated forms are public. Use sample data. Before changing the database path, [check where the schema dump goes](#choose-a-migration-target).
 
-If you install the CLI from a Go module version, a new app pins that exact version, including an untagged commit's [pseudo-version](https://go.dev/ref/mod#pseudo-versions). No framework checkout is needed. Inside that app, use `go tool tram` to run its pinned CLI. See [upgrading an installed app](#upgrade-an-installed-app).
+If Go says `no such tool "tram"` inside the new app, run `go env GOWORK`. If it points to a parent `go.work`, run `export GOWORK=off` for this shell and retry the failed command. You can keep the app you created.
+
+**Which version did I get?** Run `go list -m github.com/tramhq/tram` inside the app. The new `go.mod` pins Tram. Use `go tool tram` there, even if another CLI is on your path. See [upgrading an installed app](#upgrade-an-installed-app).
+
+Tram has no release tag yet. [Go selects a pseudo-version](https://go.dev/ref/mod#version-queries) for `@latest`. A module proxy can lag behind GitHub. To reproduce a particular commit, replace `latest` in the first command with its full public commit ID.
+
+**To keep the CLI**, run `go install github.com/tramhq/tram/cmd/tram@latest` with your Go binary directory on `PATH`. Use `tram new blog` in place of the first command. For framework development, install with `go install ./cmd/tram` from the repo root instead. Apps created by that local build use a `replace` in `go.mod` pointing to the checkout. Keep it in place.
 
 New apps include a [short README](blog/README.md) for the next maintainer. It points to the app’s own files, tests and the installed package guides. Regeneration leaves your edits to that README, `.gitignore` and `.gitattributes` alone. If you maintain an older app, add `/var/storage/` to `.gitignore` before saving local uploads there.
 
@@ -57,10 +63,10 @@ To update forms seeded by an older CLI, add `autocomplete="off"` to the form in 
 
 ### Scaffold an invoice
 
-From an empty directory, use the CLI installed [above](#start-from-an-empty-directory). A reference needs a parent with its own page. It can still be waiting for its first migration.
+Start in another [empty directory](#start-from-an-empty-directory). A reference needs a parent with its own page. It can still be waiting for its first migration.
 
 ```sh
-tram new billing_app
+go run github.com/tramhq/tram/cmd/tram@latest new billing_app
 cd billing_app
 go tool tram generate scaffold Account name:string
 go tool tram generate scaffold Invoice account:references amount_cents:integer status:string
@@ -132,6 +138,14 @@ env -i DATABASE_URL="${RESTORE_DIR:?set RESTORE_DIR}/tram.sqlite3" \
 Expect a count of verified files and zero failures. An empty set reports that no files were checked. Without the fingerprint, `attachments:check` still catches a missing or changed file and a missing post. A file attached to a different post, a changed name or a lost association can pass that check. [Comparing fingerprints](DECISIONS.md#d94-check-recorded-attachments-against-a-stopped-backup) catches those changes. Keep a failed restore offline. Recover a matching pair of backups and check again.
 
 The command requires an explicit database and store. SQLite can create journal side files, so work in a writable directory. For PostgreSQL supply the reader URL in `DATABASE_URL`. For [a bucket](#use-a-private-s3-bucket) supply the storage settings for that copy instead of `BLOG_STORAGE_ROOT`. Each run reads every linked object. The command does not look for orphan files or check other data such as replies. Continue to verify links, access and post contents separately.
+
+**In your own app.** The command belongs to the reference blog. If your app uses the [post attachment example](storage/doc.go), build a checker in a separate development copy. If the pinned version predates `storage.CheckAttachments`, use a version that includes it in that copy. With app writers stopped, open the database with `db.OpenReader`. Pass the directory containing the files as `root`.
+
+```go
+report, err := storage.CheckAttachments(ctx, database, storage.Local{Root: root}, models.Post{}.Attachment())
+```
+
+Stop on any error. Compare `report.Digest` from the original and restored copies using the same checker binary. This checks a table with one attachment field. Run `go doc github.com/tramhq/tram/storage.CheckAttachments` in the development copy for the full contract.
 
 ## Add sign-in to your app
 

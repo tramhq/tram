@@ -1226,3 +1226,28 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 | WSL2 new app | — | — | 448 / 473 | 459 / 478 |
 
 The [backup check](DECISIONS.md#d94-check-recorded-attachments-against-a-stopped-backup) passed all 30 local edits on WSL2 with Go 1.27.5. The new app reached a saved browser reply in 5.026 seconds. The separate backup and rollback checks ran outside those measurements.
+
+## Starting from a public Go module
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/d13d8d2a0afa3fdc4a0a104216cb251fe1954048). The next three cover [PR 9](https://github.com/tramhq/tram/pull/9) on its proposed merge. The new app reached a saved browser reply in 4.26 seconds and 9.838 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49003619696/job/150725917710) | 679 / 688 | 654 / 674 | 753 / 771 | 725 / 734 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49003619675/job/150725916899) | — | — | 504 / 507 | 497 / 512 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49003702776/job/150726177000) | 621 / 633 | 598 / 599 | 705 / 737 | 655 / 669 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49003702750/job/150726176507) | — | — | 430 / 439 | 422 / 438 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49003702734/job/150726176518) | 1,358 / 1,390 | 1,265 / 1,386 | 1,525 / 2,489 | 1,911 / 3,558 |
+
+The [quick start](README.md#start-from-an-empty-directory) changes the guide. The app code here matches PR 9. The manual [installation and upgrade trials](DECISIONS.md#start-without-a-checkout) verified correctness. They ran separately from the development timings.
+
+### How long review checks took
+
+The [parallel jobs](DECISIONS.md#run-race-tests-alongside-the-blog) first ran on PR 4. Measure the wait from the first job’s creation to the last job’s completion across **all** workflows on each PR, including Windows. For runner time, sum the durations from start to completion for all the jobs. Each check here finished on its first attempt. The rows exclude work on main.
+
+| PR checks | Wait in seconds, in PR order | Median wait | Median runner seconds |
+| --- | --- | --- | --- |
+| [1](https://github.com/tramhq/tram/pull/1/checks) to [3](https://github.com/tramhq/tram/pull/3/checks) | 563, 389, 537 | 537 s | 781 |
+| [4](https://github.com/tramhq/tram/pull/4/checks) to [9](https://github.com/tramhq/tram/pull/9/checks) | 355, 344, 397, 317, 379, 366 | 360.5 s | 793 |
+
+The median wait fell by almost three minutes while median total runner time rose by 12 seconds. The sample is small. The changes, runners and cache contents varied. Keep the race checks in parallel and watch for regressions in the full wait.
