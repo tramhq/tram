@@ -510,6 +510,23 @@ Outside `tram dev`, run these commands from the app module root.
 
 **If a clean checkout appears stale.** Git can convert line endings in HTML and generated Go. A changed header can even make a generated file appear hand-written. New apps [keep these files on LF](internal/project/starter/.gitattributes). For an older app, review the patterns alongside your own Git attributes. Compare a fresh LF checkout before deciding how to recover. Never remove a file just to bypass an ownership error.
 
+### Find the action behind a URL
+
+From the repository root, run `go -C blog tool tram routes`. In your own app, run `go tool tram routes` from the directory with `go.mod`. Try it right after a scaffold, before the first migration. Look for these entries in the blog.
+
+```text
+METHOD  URL                            ACTION                           HELPER                           PERMIT
+GET     /                              Redirect to /posts               PostsPath()                      -
+GET     /{year}/{month}/posts/{id}.md  PostExportsController.Show       PostExportPath(year, month, id)  -
+POST    /posts/{post_id}/comments      CommentsController.Create        PostCommentsPath(postID)         body
+```
+
+A reply to post 7 goes to `routes.PostCommentsPath(7)`. Read [the controller](blog/app/controllers/comments.go) to see the transaction and notification. The path supplies the ID. The declaration permits only `body` from the form. On a redirect the helper gives the destination. A chapter route with [HTML aliases](#keep-an-existing-link) lists each spelling and gives one helper for the canonical URL.
+
+Tram reads [config/routes.go](blog/config/routes.go) even with broken controllers or stale output. The list describes declarations. It cannot confirm the database schema, compiled code, access policy or what a deployed binary serves. `PERMIT` lists keys bound to Create parameters. Read the action for query strings and manually parsed fields and uploads. Framework endpoints and custom handlers outside the declaration are omitted.
+
+To [check generated files](#check-a-change-before-testing-it), run `go tool tram generate --check`. Run `go tool tram generate` in your working copy after editing routes. Then run `go tool tram test` to verify your actions. See [D97](DECISIONS.md#d97-read-the-routes-of-a-broken-app).
+
 ### Declare routes and accepted fields
 
 ```go

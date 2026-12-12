@@ -1348,3 +1348,22 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 Three direct controller saves missed on the first run. The first took 2,012 ms, with 1,503 ms between Go’s first action and linking. The second took 3,306 ms with 1,688 ms in that interval and 1,541 ms linking. On the fifth, the source write alone took 700 of 1,474 ms. All ten live saves passed. The new app saved a browser reply in 7.177 seconds.
 
 Repeating the 20 blog edits unchanged, only controller one missed at 1,044 ms. Go took 227 ms before the first action, 420 ms from there to link, 381 ms linking and 5 ms after linking. Changing only the temporary directory gave one different miss. The fifth live controller save took 3,334 ms with a 3,308 ms build. Its source write rounded to zero. Keep the ordinary storage locations. [Additional Linux trials](https://github.com/tramhq/tram/pull/13) measured how much tracing itself can cost.
+
+## Finding an action
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/70c640346ecad72f7c55ebb9fb0b1fe45ffa894d). The next three cover [PR 14](https://github.com/tramhq/tram/pull/14) on its proposed merge. The new app reached a saved browser reply in 15.598 seconds and 12.686 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49014007804/job/150759725551) | 679 / 706 | 662 / 674 | 726 / 757 | 696 / 700 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49014007982/job/150759726063) | — | — | 353 / 453 | 349 / 353 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49014872536/job/150762501360) | 624 / 635 | 607 / 623 | 687 / 697 | 653 / 664 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49014872576/job/150762501626) | — | — | 574 / 600 | 550 / 577 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49014872498/job/150762501203) | 1,364 / 1,480 | 1,326 / 1,469 | 1,436 / 1,546 | 1,381 / 1,471 |
+| WSL2 blog | 623 / 676 | 612 / 619 | 675 / 720 | 655 / 672 |
+| WSL2 new app | — | — | 1,478 / 3,253 | 1,443 / 2,150 |
+| WSL2 new app, unchanged repeat | — | — | 523 / 541 | 515 / 536 |
+
+The local benchmark listed the nested reply action and permitted field before migration. It saved a browser reply in 4.91 seconds. The first controller save took 527 ms. The next four took 3,253, 1,557, 1,279 and 1,478 ms. The five view saves took 1,227, 1,715, 1,415, 2,150 and 1,443 ms. All nine missed the budget. The slow saves reached generation in 8–31 ms, with the writes rounding to zero, and took 2–18 ms from swap to HTTP. The delay fell between those marks. The route listing ran once, before any edits.
+
+The unchanged repeat reached the saved reply in 6.345 seconds. All ten saves passed. The difference leaves the WSL2 stalls unresolved.

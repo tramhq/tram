@@ -26,27 +26,41 @@ func namesFor(r route.Resource) routeNames {
 	return n
 }
 
+func checkPathNames(routes route.Map) error {
+	seen := map[string]bool{}
+	for _, r := range routes {
+		n := namesFor(r)
+		if (r.Path == "" && seen[n.collection]) || (r.Only&route.Show != 0 && seen[n.member]) {
+			return fmt.Errorf("config/routes.go: conflicting path names for %s", r.Name)
+		}
+		if r.Path == "" {
+			seen[n.collection] = true
+		}
+		if r.Only&route.Show != 0 {
+			seen[n.member] = true
+		}
+	}
+	return nil
+}
+
 func paths(in input, out files) error {
+	if err := checkPathNames(in.Routes); err != nil {
+		return err
+	}
 	var constants, helpers strings.Builder
 	members := map[string]bool{}
 	for _, r := range in.Routes {
 		members[r.Name] = r.Only&route.Show != 0
 	}
 
-	seen := map[string]bool{}
 	needIDs, needSegments := false, false
 	for _, r := range in.Routes {
 		n := namesFor(r)
-		if (r.Path == "" && seen[n.collection]) || (members[r.Name] && seen[n.member]) {
-			return fmt.Errorf("config/routes.go: conflicting path names for %s", r.Name)
-		}
 		if r.Path != "" {
 			needSegments = true
-			seen[n.member] = true
 			showPath(&constants, &helpers, r, n.member)
 			continue
 		}
-		seen[n.collection] = true
 		args, params := "", ""
 		path := n.collection + "Pattern"
 		if r.Under == "" {
@@ -70,7 +84,6 @@ func paths(in input, out files) error {
 		}
 		if members[r.Name] {
 			needIDs = true
-			seen[n.member] = true
 			if args != "" {
 				args += ", "
 			}

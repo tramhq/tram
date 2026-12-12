@@ -24,7 +24,7 @@ To keep an existing read address, give a `route.Show` resource a `Path` such as 
 
 ## Follow one request
 
-1. Look up the path and permitted form fields in [config/routes.go](config/routes.go).
+1. Run `go tool tram routes` to find the method, URL, action, path helper and permitted body fields declared in [config/routes.go](config/routes.go). It works before migration and while the app is broken. The list shows declarations. Check the controller for access rules and test a real request.
 2. Find the action and its tests in [app/controllers](app/controllers/). Follow calls into the model and the [HTML view](app/views/). Startup and the HTTP handler live in [main.go](main.go).
 3. Add a test for the behavior you want. Run `go tool tram test` to regenerate and test in isolation.
 

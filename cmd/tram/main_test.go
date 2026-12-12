@@ -381,3 +381,13 @@ func init() {
 		t.Fatal(err)
 	}
 }
+
+func TestRoutes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := run(t.Context(), []string{"routes"}); !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "routes.go") {
+		t.Fatalf("expected a missing route declaration, got %v", err)
+	}
+	if err := run(t.Context(), []string{"routes", "posts"}); !errors.Is(err, usage) || !strings.Contains(err.Error(), "routes") {
+		t.Fatalf("expected usage including routes for extra arguments, got %v", err)
+	}
+}

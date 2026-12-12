@@ -5,11 +5,24 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"strconv"
 	"strings"
 
 	"github.com/tramhq/tram/route"
 )
+
+func loadRoutes(src fs.FS) (route.Map, error) {
+	data, err := fs.ReadFile(src, "config/routes.go")
+	if err != nil {
+		return nil, err
+	}
+	routes, err := readRoutes(data)
+	if err != nil {
+		return nil, fmt.Errorf("config/routes.go: %w", err)
+	}
+	return routes, nil
+}
 
 // Accept the literal declaration only. Never load packages, run init, or
 // inspect a controller to decide which endpoints are public.
