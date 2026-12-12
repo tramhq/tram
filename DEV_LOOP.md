@@ -1650,3 +1650,14 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 [The first Windows job](https://github.com/tramhq/tram/actions/runs/49029617610/job/150810232318) served all 20 edits. Timings were 984 / 1,008, 970 / 1,043, 1,043 / 1,067 and 974 / 1,006 ms. After the measured edits, removing the renamed view returned a sharing violation. The test stopped before checking recovery. A separate Windows experiment reproduced the violation with a file held open like the source watcher. The hosted log cannot identify which process had the file open. [Repeating the Windows job](https://github.com/tramhq/tram/actions/runs/49029617610/job/150811425762) on the same commit verified the rename, deletion, diagnostic and recovery.
 
 A WSL2 new app saved its first reply in 5.992 seconds. All 30 saves passed. A local disposable PostgreSQL server ran out of space and exited during the initial suite. After replacing that instance the unchanged sources passed the full suite including both databases, the new parent and child forms and the original blog URLs.
+
+## OpenWiki workflow review
+
+The workflow runs on request and leaves the Go sources unchanged. On WSL2 the first attempt stopped before timing any edits because Go found an invalid Git directory above the temporary blog. Moving the temporary directory let the checks run. Each cell shows median / worst milliseconds over five edits.
+
+| Base | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| b406afe | 867 / 1,217 | 734 / 775 | 639 / 1,182 | 650 / 709 |
+| a0e3345, same Go sources | 711 / 926 | 635 / 660 | 728 / 749 | 775 / 829 |
+
+The fifth controller edit spent 828 ms linking. The second live controller edit spent 1,154 ms building. Both missed the Linux limit. All edits passed on the repeat after a documentation merge. Both runs recovered from broken edits and a missing view.

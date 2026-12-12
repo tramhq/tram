@@ -44,6 +44,7 @@ These [exercises](VISION.md#13-the-15-year-old-app) are plans. Keep the [15-Minu
 
 ## Evidence and open choices
 
+* **Generate a repository guide.** Set the Actions secret `OPENWIKI_ANTHROPIC_API_KEY` for a dedicated Claude workspace with a spending limit. Run [OpenWiki](.github/workflows/openwiki.yml) manually on `main`. It sends repository context to Claude Opus 5.5 at high effort using the standard Messages API. Download the run’s artifact and review `quickstart.md` against the blog. To reuse the result, submit the reviewed files under `openwiki/` in a PR, including hidden metadata. Until that lands, each run builds a fresh wiki.
 * [Round 2](rounds/) preserved the original work. See [the view](blog/app/views/posts/show.html), [a partial](blog/app/views/partials/discussion.html) and [the alternatives](DECISIONS.md#d36-compiled-html-views).
 * [Phase 1](internal/check/benchmark.go) starts with an empty directory. [Phase 2](internal/check/phase2.go) follows one author through recovery, publication, restart and delivery. [Phase 3](internal/check/phase3.go) covers live updates, cache privacy and container replacement. Keep all three checks running.
 * [The first migration](README.md#choose-a-migration-target) refuses an existing app schema without Tram history. Keep the database separate from the schema dump and SQLite journals. A valid migration history alone cannot identify which Tram app owns the database.

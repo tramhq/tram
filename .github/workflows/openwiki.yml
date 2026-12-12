@@ -1,0 +1,95 @@
+name: OpenWiki
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: openwiki
+
+jobs:
+  generate:
+    if: github.repository == 'tramhq/tram' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OPENWIKI_PROVIDER: anthropic
+      OPENWIKI_MODEL_ID: claude-opus-5-5
+      OPENWIKI_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check for the Anthropic key
+        env:
+          HAS_KEY: ${{ secrets.OPENWIKI_ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [[ "$HAS_KEY" != true ]]; then
+            echo "::error::Set the OPENWIKI_ANTHROPIC_API_KEY repository secret before running OpenWiki."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install OpenWiki and verify high effort offline
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir openwiki-cli
+          cd openwiki-cli
+          npm install --ignore-scripts --no-audit --no-fund openwiki@0.9.0
+          npm rebuild better-sqlite3
+
+          # OpenWiki 0.9.0 doesn't forward reasoning effort to Anthropic.
+          # Set LangChain's option in this temporary installation only.
+          ANTHROPIC_API_KEY=offline node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          const file = './node_modules/openwiki/dist/agent/index.js'
+          const source = readFileSync(file, 'utf8')
+          const call = 'new ChatAnthropic(modelId, {'
+          assert.equal(source.split(call).length, 2, 'Expected one Anthropic constructor')
+          writeFileSync(file, source.replace(call, call + " outputConfig: { effort: 'high' },"))
+          const { createModel } = await import(file)
+          const model = createModel(process.env.OPENWIKI_PROVIDER, process.env.OPENWIKI_MODEL_ID, 0)
+          const params = model.invocationParams({})
+          assert.equal(params.model, 'claude-opus-5-5')
+          assert.equal(params.output_config?.effort, 'high')
+          JS
+
+      - name: Generate or update the wiki
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.OPENWIKI_ANTHROPIC_API_KEY }}
+        run: |
+          mode=--init
+          if [[ -f openwiki/quickstart.md ]]; then
+            mode=--update
+          fi
+          "$RUNNER_TEMP/openwiki-cli/node_modules/.bin/openwiki" code "$mode" --print
+          test -s openwiki/quickstart.md
+          node -e 'require("node:assert/strict").equal(require("./openwiki/.last-update.json").status, "complete")'
+          test -s openwiki/.page-manifest.json
+          test ! -e openwiki/.run.json
+          links=$(find openwiki -type l -print -quit)
+          test -z "$links"
+          # Only grep status 1 means the entire wiki was scanned with no match.
+          status=0
+          grep -raF -- "$ANTHROPIC_API_KEY" openwiki >/dev/null || status=$?
+          if [[ "$status" != 1 ]]; then
+            echo "::error::Cannot confirm the wiki is free of the Anthropic key."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openwiki-${{ github.sha }}
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            openwiki/**/*.md
+            openwiki/.claims/**/*.json
+            openwiki/.page-manifest.json
+            openwiki/.last-update.json
