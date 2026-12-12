@@ -4,6 +4,8 @@
 
 Run `go run ./internal/check devloop viewloop watchloop` from the repository root. The first two checks break down the cost of rebuilding and restarting the blog. The third measures actual saves through a running `tram dev`. Each uses a disposable copy and checks the changed heading over HTTP. On Linux, including WSL2, all five warm edits of each kind must take **less than 1,000 ms each**. A fast median cannot hide a slow save. Other platforms report the same measurements and enforce the HTTP checks without gating on duration ([D29](DECISIONS.md#d29-linux-is-the-reference-environment)).
 
+To investigate a slow live save, run `go run ./internal/check watchtrace` separately. Read [the trace](DECISIONS.md#trace-a-running-build) alongside the saved HTTP timings. The four intervals divide the build. The optional install numbers split the last interval further. The trace adds file operations and keeps the same one-second limit. A failed check still reports the later saves when it can.
+
 Append each round's results below. Compare like hosts, Go versions and edits. Keep the measurements from earlier rounds when the app grows. Round 1 is a floor for planning. It has the smallest feature set and pays no generation or watcher cost.
 
 The current direct checks print a separate [save time](DECISIONS.md#tell-a-file-write-from-a-build). A five-number breakdown below is the source write, generation, Go build excluding the link action, link action and restart through HTTP. Earlier four-number rows group the write with the build. In either version the total is the time from the start of the save to the changed response. Durations round independently.
@@ -1285,3 +1287,44 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 On WSL2 with Go 1.27.5 the [shutdown change](DECISIONS.md#d95-finish-a-reply-when-a-linux-service-stops) passed all 20 blog edits. A new app reached its first saved reply in 18.683 seconds. Its second controller edit took 1,046 ms. The write rounded to zero and the Go build accounted for 1,023 ms. An unchanged repeat from another empty directory reached the reply in 5.129 seconds and passed all ten edits. These timings cannot identify a storage device as the cause.
 
 **Windows.** The first attempt on PR 11 failed when replacing the view. Only that job ran again on the same merge. The second attempt passed. In a paced NTFS trial, one of 100 saves failed with the original watcher. A prototype that waited for file notifications failed six. The trial counted replacements and attempts to regenerate an app with a missing schema. Each attempt stopped before compilation. The hosted log cannot identify which process held the file. The watcher and benchmark are unchanged.
+
+## Following a running build
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/48abc44539c66f098d36736841d1bb0b07c670d4). The next three cover [PR 12](https://github.com/tramhq/tram/pull/12) on its proposed merge. The new app reached a saved browser reply in 12.357 seconds and 10.631 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49006187573/job/150734222457) | 491 / 500 | 479 / 500 | 532 / 542 | 495 / 510 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49006187424/job/150734221668) | — | — | 528 / 563 | 528 / 539 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49008397350/job/150741356745) | 555 / 560 | 519 / 531 | 603 / 622 | 554 / 599 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49008397502/job/150741356513) | — | — | 395 / 410 | 386 / 451 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49008397908/job/150741358686) | 1,358 / 1,434 | 1,277 / 1,284 | 1,420 / 1,490 | 1,413 / 2,167 |
+| WSL2, unchanged main | — | — | 917 / 1,630 | 781 / 1,182 |
+| WSL2, opt-in trace | — | — | 882 / 1,086 | 832 / 2,555 |
+| WSL2, regular checks | 746 / 985 | 614 / 753 | 831 / 2,804 | 634 / 1,274 |
+| WSL2, new app | — | — | 1,462 / 2,067 | 830 / 1,586 |
+| WSL2, unchanged repeat | 755 / 838 | 638 / 722 | 900 / 1,112 | 717 / 2,748 |
+| WSL2, new app repeat | — | — | 591 / 631 | 875 / 1,265 |
+| WSL2, temporary directory in memory | 819 / 892 | 643 / 961 | 851 / 981 | 881 / 2,594 |
+| WSL2, new app with the same setting | — | — | 525 / 544 | 581 / 767 |
+
+**Regular checks on WSL2.** All ten direct edits passed on both attempts. On the first, the fifth live controller save took 2,804 ms and view four took 1,274 ms (builds of 2,766 and 1,249 ms). The fresh app reached a saved reply in 6.770 seconds. All five controller saves missed at 2,067 / 1,462 / 1,315 / 1,406 / 1,503 ms, then the first two views at 1,586 and 1,041 ms. Each missed build itself exceeded a second. On an unchanged repeat, controller four and view five in the blog took 1,112 and 2,748 ms (builds of 1,073 and 2,708 ms). The new app saved its reply in 5.402 seconds. Only its second view missed, at 1,265 ms with 1,226 ms building.
+
+**Between the two attempts.** In four more live trials the first two traced runs peaked at 863 and 919 ms. Then an ordinary run missed on controller saves one to four at 1,071 / 1,061 / 3,178 / 1,555 ms. Each write rounded to zero. A process sampler lost track of the build process on the first run. After correcting it, the fourth run matched ten traced builds. All edits passed, worst 860 ms. The sampler observed Go waiting on file metadata but saw no missed edit. These runs cannot tie the ordinary misses to a particular disk, process or compiler phase.
+
+For one last comparison the temporary directory alone moved to memory. The first live view took 2,594 ms (2,558 ms building) and the other 29 edits passed. The new app saved its reply in 4.126 seconds. The Go cache stayed on disk. Leave normal temporary storage and the budget unchanged.
+
+On unchanged [public main](https://github.com/tramhq/tram/commit/7a475558b49457a10bf77531ac4dd6df44e729e3), Linux controller saves four and five took 1,437 and 1,630 ms. The first view took 1,182 ms. The readiness log shows builds of 1,404, 1,594 and 1,138 ms in order. All three writes rounded to zero. During other builds an earlier, separate baseline missed on all five controllers (1,069 / 2,254 / 1,125 / 1,206 / 1,015) and the first three views (3,016 / 1,174 / 1,797).
+
+The new diagnostic caught a view edit of 2,555 ms. Go spent 66 ms before its first action, 2,018 ms from that action to linking, 438 ms in the link and 6 ms afterward. The two adjacent edits spent 270 and 297 ms between first action and link. A controller edit took 1,086 ms with the same breakdown at 121 / 481 / 445 / 6. Both source writes rounded to zero. A 1.53 ms clock discrepancy on the 841 ms controller repair suppressed its breakdown and failed the diagnostic. No earlier miss can be assigned to a particular build phase from these numbers.
+
+**Development trials.** The first prototype stopped on its second controller save after a clock discrepancy. Its first took 1,388 ms (124 / 783 / 436 / 6 in the build). A second prototype continued after diagnostic failures. The first four controller saves took 1,255 / 1,102 / 1,154 / 1,336 ms. Every view passed. Both prototypes included diagnostic writes. The final version keeps the executable in its normal temporary location.
+
+**Deliberate delays.** An independent local trial inserted 1,050 ms before Go started, inside the linker and after the command on controller saves one, two and five. The original check saw 1,888 / 1,846 / 2,194 ms and an unforced 1,047 ms on view two. It had no build breakdown. Both trace trials also delayed the other saves by 650 ms and changed or removed some graphs to check the failure paths. Every delayed save failed the budget.
+
+| Trial | Controller saves in order (ms) | View saves in order (ms) | Time in the three delayed intervals (ms) |
+| --- | --- | --- | --- |
+| Prototype | 1,911 / 1,935 / 1,616 / 1,481 / 2,047 | 1,519 / 1,370 / 1,551 / 1,903 / 2,055 | 1,115 / 1,449 / 1,088 |
+| Final | 4,533 / 2,768 / 1,557 / 1,499 / 1,991 | 1,407 / 1,681 / 1,538 / 1,457 / 1,642 | 1,133 / 1,511 / 1,090 |
+
+The first build in the last row also spent 2,902 ms in the linker without an intentional delay there. The check refused stale, missing and malformed records and duplicate links. Removing the third graph after a successful build still let the new page load and both recoveries complete. Corrupting only the optional install kept the link breakdown. Five ordinary development builds used no graph flag.

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,10 @@ func (env *BuildEnv) build(ctx context.Context, dir, work string, public net.Add
 	}
 	binary := filepath.Join(scratch, "app.exe")
 	cmd := exec.CommandContext(ctx, "go", "build", "-ldflags=-s -w", "-o", binary, ".")
+	trace := os.Getenv("_TRAM_DEV_TIMINGS") == "trace"
+	if trace {
+		cmd.Args = slices.Insert(cmd.Args, 2, "-debug-actiongraph="+binary+".json")
+	}
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0")
 	env.Apply(ctx, cmd)
@@ -74,6 +79,15 @@ func (env *BuildEnv) build(ctx context.Context, dir, work string, public net.Add
 		return nil, fmt.Errorf("go build: %w", err)
 	}
 	built := time.Now()
+	if trace {
+		// Publish only successful builds. Keep each graph through retirement
+		// so the check can read it after HTTP without relying on app logs.
+		name := fmt.Sprintf("%d-%d-%d-%s.json", generated.UnixNano(), built.UnixNano(), built.Sub(generated).Nanoseconds(), filepath.Base(scratch))
+		if err := os.Rename(binary+".json", filepath.Join(dir, ".tram-watchtrace", name)); err != nil {
+			// A missing graph fails the diagnostic after HTTP, never the reload.
+			fmt.Fprintln(log, "tram dev: cannot save go build action graph")
+		}
+	}
 	app := &child{remove: remove, done: make(chan error, 1)}
 	if err := app.start(ctx, dir, binary, public, log); err != nil {
 		remove()

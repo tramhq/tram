@@ -1333,6 +1333,14 @@ For edits that reach one second, [read the existing graph](internal/check/devloo
 
 This uses an internal Go diagnostic. Keep the original breakdown if install times are missing, malformed, ambiguous, out of order, outside the build or inconsistent with the elapsed clock. [Tests](internal/check/devloop_test.go) exercise the one-second boundary and the fallback. A missing link action still fails the check. There is no extra work between the save and its HTTP response. Live reload and the budget stay the same.
 
+### Trace a running build
+
+When a live edit misses [one second](VISION.md#5-architectural-invariants), the normal check shows the wait for `go build`. You can tell whether the wait came before, during or after linking on a new run. Run `go run ./internal/check watchtrace` separately. It repeats the edits on a disposable blog, including repair after a compile error, and [reads Go’s action graph](internal/check/watchtrace.go) after each new heading reaches HTTP. Keep the normal check as the measure of the experience. Tracing writes a graph during the build and renames it before starting the app. That rename counts toward startup. An earlier build may have stalled at a different point.
+
+Reuse Go’s diagnostic and the direct check’s reader. A timer around the command alone cannot separate these cases. Tracing every build would put the extra writes in the path we are measuring. Only this check creates a private directory in its temporary app. Each successful build moves its graph there with the build’s start, finish and elapsed time. The check requires a single build in the save interval and a single timed link inside it. Reject a wall clock discrepancy of more than one displayed millisecond. [Missing or ambiguous details](internal/check/watchtrace_test.go) fail the diagnostic. If the graph goes missing after a successful build, the new app still answers. Keep the raw graphs out of check output and discard them with the app.
+
+The [controlled trial](DEV_LOOP.md#following-a-running-build) delayed three different parts of a build. Only the new check distinguished all three. No generated files change. Follows from sections 5, 6 and 9, especially invariants 8 and 9.
+
 ## D89. Check a returning visitor's request
 
 A fresh maintainer wrote [the blog test](blog/app/controllers/pages_test.go) to follow the two scripts linked from the posts page. On a second request the browser can reuse an unchanged script. On a stale tag it should get the current one. The test stopped at the first header read. The response could assert a known value, but the maintainer needed to send the value from the running app.
