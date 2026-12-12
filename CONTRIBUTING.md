@@ -35,6 +35,24 @@ These apply to people and to agents.
 5. **Show the improvement.** Use the blog for everyday app code. For promises about maintenance, scale, upgrades or adoption, show the behavior with a check that can fail. Keep the existing checks passing. See [sections 4 and 13](VISION.md#4-the-reference-app-the-golden-path-executable).
 6. **Keep the checks passing.** For a generator change, run `go run ./internal/check test d3 cgo` at the repository root. This checks both modules, broken builds and regeneration. See [checks](README.md#checks) for PostgreSQL setup and the full suite.
 
+## Repeated local builds
+
+On Linux, including WSL2, keep the checkout and temporary builds on the Linux filesystem. For a long series of checks, use a temporary build cache. The first build will be cold. Go can still reuse downloaded modules.
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  export GOCACHE="$scratch/go-build" TMPDIR="$scratch"
+  go -C blog tool tram generate --check
+  go run ./internal/check test
+  du -sh "$scratch"
+)
+```
+
+Run the commands from the repository root. The subshell removes its own scratch directory on exit. Finish any extra builds inside it before leaving. Keep work you need to save outside that directory.
+
 ## License
 
 Tram’s source is licensed under the [MIT License](LICENSE). By contributing, you agree that your contribution is licensed under the same license.
