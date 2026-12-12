@@ -24,6 +24,7 @@ type Fixtures struct {
 	t        *testing.T
 	session  *apptest.Session
 	comments *apptest.FixtureSet[models.Comment, models.CommentParams]
+	drafts   *apptest.FixtureSet[models.Draft, models.DraftParams]
 	posts    *apptest.FixtureSet[models.Post, models.PostParams]
 }
 
@@ -34,6 +35,7 @@ func New(t *testing.T) *Session {
 		t:        t,
 		session:  s,
 		comments: apptest.NewFixtureSet[models.Comment, models.CommentParams](s),
+		drafts:   apptest.NewFixtureSet[models.Draft, models.DraftParams](s),
 		posts:    apptest.NewFixtureSet[models.Post, models.PostParams](s),
 	}}
 }

@@ -25,7 +25,7 @@ After any download messages, Tram’s [generation check](#check-a-change-before-
 
 The framework and blog are separate Go modules. Running `go test ./...` at the repository root skips the blog. See [checks](#checks) for both modules, PostgreSQL and browser tests.
 
-The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to publish a post and [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
+The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to [save a private draft](#resume-a-private-draft), publish a post or [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
 
 Starting from Rails? [Try a reversible chapter read](#moving-one-rails-feature) on SQLite and PostgreSQL, or [follow a Writebook link](#follow-one-writebook-link) through a switch and back. Rails keeps writing to the original database.
 
@@ -236,6 +236,14 @@ params.AuthorID = session.ID
 ```
 
 The [form](blog/app/views/posts/index.html) includes a hidden `_csrf` value from `session.FormToken`. A signed-out write gets HTTP 401. A signed-in write with a missing or invalid token gets 403. [Signing out](blog/app/controllers/sign_outs.go) revokes the session on the server. A session expires after eight hours. Five unsuccessful attempts within a minute block further attempts on that account for the rest of the minute.
+
+### Resume a private draft
+
+Sign in on [the posts page](http://127.0.0.1:3000/posts) and follow **My draft**. Enter a title or a few lines, then choose **Save draft**. Stop the server and start it again with the same database. Each author can return to one saved draft. **Publish post** on the posts page still publishes immediately.
+
+Open **My draft** in two tabs. Save in one, then try to save in the other. The [editor](blog/app/views/drafts/index.html) shows the saved copy above your attempted edit. Compare them before saving again. Only an explicit save keeps your work. On a shared computer, close the other tabs and sign out. An open tab can still display what it already received.
+
+The [controller](blog/app/controllers/drafts.go) gets the author from the session. A [unique index](blog/db/migrate/2026121202_create_drafts.go) protects the first save. [Later saves](blog/app/models/draft.go) match both author and revision. See [D90](DECISIONS.md#d90-resume-a-private-draft) for the rollback tradeoff and [the two-binary check](#check-a-rollback-with-a-private-draft) to try it.
 
 ### Find an older post
 
@@ -681,7 +689,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `viewloop` | Edits the index HTML and times the full generation command, rebuild, restart and HTTP check. See [timing history](DEV_LOOP.md). |
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. |
-| `authors` | [Sign in and publish](internal/check/authors.go) in Chrome. Check ownership, tokens, public replies, validation and sign-out. [Switch authors and go Back](internal/check/post_history.go) to check the blank forms. |
+| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Go Back](internal/check/post_history.go) to check the blank forms. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
@@ -701,6 +709,27 @@ Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated Postg
 [Reference CI](.github/workflows/reference.yml) checks formatting, vet, vulnerabilities, both databases, Linux timings and the race detector. Only race tests need cgo. A missed Linux timing still fails the job. Once both modules and the standalone binary pass, [independent checks continue](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions) after a failure unless the run is canceled. [Section 10](.github/workflows/gaps.yml) starts from an empty directory. [Windows](.github/workflows/windows.yml) enforces correctness and reports timings without a time limit per edit.
 
 Open a pull request to `main` for all four jobs. A push to a feature branch alone runs none. A push to `main` runs the three Linux jobs. See [which checks to expect](AGENTS.md#which-checks-to-expect) for manual runs.
+
+### Check a rollback with a private draft
+
+From a clean clone with [the initial commit](https://github.com/tramhq/tram/commit/bd089bed84c58f7926116f703c0e403312ff4b28) and a [dedicated PostgreSQL test database](#checks), run this in Bash. It builds two trusted versions locally and prints the directory where it leaves both binaries.
+
+```sh
+(
+  set -eu -o pipefail
+  lab=$(mktemp -d)
+  printf 'Working in %s\n' "$lab"
+  git archive bd089bed84c58f7926116f703c0e403312ff4b28 | tar -xf - -C "$lab"
+  go -C "$lab/blog" tool tram generate --check
+  go -C blog tool tram generate --check
+  CGO_ENABLED=0 go -C "$lab/blog" build -o "$lab/older" .
+  CGO_ENABLED=0 go -C blog build -o "$lab/current" .
+  go test -count=1 -v -run '^TestDraftHandoff$' ./internal/check -args \
+    -previous-blog="$lab/older" -draft-blog="$lab/current"
+)
+```
+
+[The check](internal/check/draft_handoff_test.go) upgrades the blog, saves a private draft and switches back to the earlier server with the same data. The old server rejects the open draft form and can still publish a different post. Returning to the new server recovers the draft, both posts, a reply and the original attachment. It also checks the editor’s mail. This tests these two versions on SQLite and PostgreSQL, one running at a time.
 
 ## Round 2
 

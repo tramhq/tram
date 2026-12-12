@@ -77,3 +77,17 @@ func TestCreateText(t *testing.T) {
 		t.Fatalf("comment text did not round-trip: %+v, %v", comment, err)
 	}
 }
+
+func TestDraftRevisionZeroMeansUnsaved(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	params := models.DraftParams{AuthorID: s.LoginAccount("first").ID, Body: "Opening line"}
+	_, err := models.Drafts().Create(s, params)
+	var invalid db.Invalid
+	if !errors.As(err, &invalid) {
+		t.Fatalf("direct creation at revision zero returned %v", err)
+	}
+	if saved, err := models.Drafts().Save(s, params); err != nil || !saved {
+		t.Fatalf("first save returned %t, %v", saved, err)
+	}
+}

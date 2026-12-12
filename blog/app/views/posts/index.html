@@ -33,6 +33,7 @@
     {{ if data.Email == "" }}
       <p><a href="{{ routes.SessionsPath() }}">Sign in</a> to publish a post.</p>
     {{ else }}
+      <p>Still writing? <a href="{{ routes.DraftsPath() }}">My draft</a> is private.</p>
       <form method="post" action="{{ routes.SignOutsPath() }}" class="account">
         <input type="hidden" name="_csrf" value="{{ data.Token }}">
         <span>Signed in as {{ data.Email }}</span>

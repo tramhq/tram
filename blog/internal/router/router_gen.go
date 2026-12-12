@@ -21,6 +21,7 @@ func New(database *db.Database) http.Handler {
 func draw(handle func(string, func(*app.Context) error)) {
 	posts := new(controllers.PostsController)
 	my_posts := new(controllers.MyPostsController)
+	drafts := new(controllers.DraftsController)
 	archives := new(controllers.ArchivesController)
 	post_exports := new(controllers.PostExportsController)
 	comments := new(controllers.CommentsController)
@@ -58,6 +59,22 @@ func draw(handle func(string, func(*app.Context) error)) {
 		})
 	})
 	handle("GET "+routes.MyPostsPattern, my_posts.Index)
+	handle("GET "+routes.DraftsPattern, drafts.Index)
+	handle("POST "+routes.DraftsPattern, func(ctx *app.Context) error {
+		form, err := ctx.Form()
+		if err != nil {
+			return err
+		}
+		formRevision, err := ctx.FormInt64(form, "revision", false)
+		if err != nil {
+			return err
+		}
+		return drafts.Create(ctx, models.DraftParams{
+			Title:    form.Get("title"),
+			Body:     form.Get("body"),
+			Revision: formRevision,
+		})
+	})
 	showArchive := func(ctx *app.Context) error {
 		arg1, err := ctx.Segment("year", false)
 		if err != nil {

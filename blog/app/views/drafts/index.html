@@ -1,0 +1,25 @@
+{{ view Index(token string, draft models.DraftParams, saved models.Draft, message string) }}
+{{ layout layouts.Page("My draft") }}
+<div class="story">
+  <a href="{{ routes.PostsPath() }}">← Back to posts</a>
+  <section>
+    <h1>My draft</h1>
+    <p>Only you can see this draft. Saving keeps it private.</p>
+    {{ if message != "" }}
+      <div role="alert">{{ message }}</div>
+    {{ end }}
+    {{ if saved.Revision != 0 }}
+      <h2>Last saved draft</h2>
+      <p>{{ saved.Title }}</p>
+      <p>{{ saved.Body }}</p>
+    {{ end }}
+    <form method="post" action="{{ routes.DraftsPath() }}" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{ token }}">
+      <input type="hidden" name="revision" value="{{ draft.Revision }}">
+      <label>Title<input name="title" value="{{ draft.Title }}"></label>
+      <label>Body<textarea name="body" rows="12">
+{{ draft.Body }}</textarea></label>
+      <button>Save draft</button>
+    </form>
+  </section>
+</div>

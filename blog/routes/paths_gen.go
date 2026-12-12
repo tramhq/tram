@@ -13,6 +13,7 @@ const (
 	PostsPattern           = "/posts"
 	PostPattern            = PostsPattern + "/{id}"
 	MyPostsPattern         = "/my_posts"
+	DraftsPattern          = "/drafts"
 	ArchivePattern         = "/archive/{year}/{month}"
 	PostExportPattern      = "/{year}/{month}/posts/{id}"
 	commentsSuffix         = "/comments"
@@ -32,6 +33,8 @@ func PostsPath() string { return PostsPattern }
 func PostPath(id int64) string { return PostsPath() + "/" + strconv.FormatInt(id, 10) }
 
 func MyPostsPath() string { return MyPostsPattern }
+
+func DraftsPath() string { return DraftsPattern }
 
 func ArchivePath(year, month string) string {
 	if !route.ValidSegment(year, false) || !route.ValidSegment(month, false) {

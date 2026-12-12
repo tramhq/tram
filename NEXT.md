@@ -4,21 +4,18 @@
 
 | Where we are | What a developer can show |
 | --- | --- |
-| In the initial source snapshot | [Build and run the blog](README.md#run-the-reference-blog). [Publish with a file](README.md#who-can-publish), [follow replies](README.md#watch-replies-arrive), [preview mail](README.md#preview-a-notification) and [replace the container](README.md#verify-live-updates-and-container-replacement). [Check someone else’s change](README.md#check-a-change-before-testing-it) and [edit the blog](README.md#save-and-refresh) without scanning the default upload store. |
+| On main | [Build and run the blog](README.md#run-the-reference-blog). [Publish with a file](README.md#who-can-publish), [follow replies](README.md#watch-replies-arrive), [preview mail](README.md#preview-a-notification) and [replace the container](README.md#verify-live-updates-and-container-replacement). [Check someone else’s change](README.md#check-a-change-before-testing-it) and [edit the blog](README.md#save-and-refresh) without scanning the default upload store. |
 | Check it yourself | [Test the blog](README.md#test-the-blog-from-source) on SQLite without installing a CLI. From the root, run `go test ./db -run TestSQLiteOutputCollision` to check that [a conflicting schema dump](README.md#choose-a-migration-target) leaves existing data untouched. |
-| Next | Resume an unpublished draft after a restart. Keep each author’s work private and separate from public posts. |
-| Earlier private trials | Publish the reviewed draft once even with two tabs open. Hand one archive page back to the publisher. Correct a rejected migration without losing a post. Restore an installed app from backup and compare every recorded file. |
+| In the blog | [Resume one private draft](README.md#resume-a-private-draft) per author. Try conflicting edits, restart the server or [switch to the earlier binary](README.md#check-a-rollback-with-a-private-draft) and back. |
+| Next | Publish the saved copy an author reviewed once, even from two tabs. Keep unsaved edits in the editor. |
+| Earlier private trials | Hand one archive page back to the publisher. Correct a rejected migration without losing a post. Restore an installed app from backup and compare every recorded file. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. Drew decides direction, changes to the vision and anything public or hard to undo. There is no second backlog to maintain.
 
-**History.** This snapshot starts a new Git history. Earlier measurements, trial versions and review numbers belong to the private project. See the [local checks](README.md#checks) for results you can reproduce.
+**Checks.** [The first public build](DEV_LOOP.md#opening-the-source) passed all four jobs. Earlier commits, PRs and runs belong to the private project. Keep the [one-second Linux limit](DEV_LOOP.md#editing-a-private-draft) and report every miss, including on WSL2.
 
-**Development speed.** [A private Linux run](DEV_LOOP.md#keeping-a-database-out-of-the-schema-dump) peaked at 901 ms on GitHub Linux. [Local trials](DEV_LOOP.md#keeping-a-database-out-of-the-schema-dump) include a 5,354 ms edit with 4,300 ms in the file write. The unchanged repeat peaked at 729 ms. The final migration trial peaked at 657 ms on WSL2 and 1,630 ms on native Windows. Keep the one-second Linux limit.
-
-A [second trial](DEV_LOOP.md#checking-a-change-once-on-windows) compared local runs after changing when GitHub requests Windows. The first WSL2 attempt missed the limit on 12 of 30 edits. The unchanged repeat passed all 30, worst 804 ms.
-
-**Try next.** Run `go -C blog tool tram generate --check` before testing. A stale submission names the files it would change and leaves them alone. With a [dedicated test database](README.md#checks), run `go run ./internal/check test d3 cgo` to check both modules, broken builds and the standalone app. With Chrome and local Linux Docker, run `go run ./internal/check phase2 phase3`.
+**Try next.** From a clean checkout, run `go -C blog tool tram generate --check` before any regeneration. Use `go -C blog test ./app/controllers -run Draft` for the private editor. With full Chrome and a [dedicated PostgreSQL test database](README.md#checks), run `go run ./internal/check test d3 cgo authors` to cover both engines, broken builds, the standalone binary, sign-out and a restart. With local Linux Docker, run `go run ./internal/check phase2 phase3`.
 
 ## Which app goes where
 

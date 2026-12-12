@@ -73,13 +73,106 @@ func TestInvalidIndexes(t *testing.T) {
 		{"posts", []string{"id", "id"}},
 		{"posts", []string{long + "x"}},
 	} {
-		step := migration{"02", func(m *Migrator) error { return m.AddIndex(tc.table, tc.columns...) }}
-		if err := apply(ctx, database, []migration{step}); err == nil {
-			t.Fatalf("accepted index on %q %q", tc.table, tc.columns)
+		for name, add := range map[string]func(*Migrator, string, ...string) error{
+			"AddIndex":       (*Migrator).AddIndex,
+			"AddUniqueIndex": (*Migrator).AddUniqueIndex,
+		} {
+			step := migration{"02", func(m *Migrator) error { return add(m, tc.table, tc.columns...) }}
+			if err := apply(ctx, database, []migration{step}); err == nil {
+				t.Fatalf("%s accepted index on %q %q", name, tc.table, tc.columns)
+			}
 		}
 	}
 	valid := migration{"02", func(m *Migrator) error { return m.AddIndex("posts", long) }}
 	if err := apply(ctx, database, []migration{valid}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUniqueIndexPerAuthor(t *testing.T) {
+	t.Parallel()
+	ctx, database := t.Context(), isolated(t)
+	create := migration{"01", func(m *Migrator) error {
+		if err := m.CreateTable("drafts", func(t *Table) {
+			t.References("author").Null(false)
+		}); err != nil {
+			return err
+		}
+		return m.AddUniqueIndex("drafts", "author_id")
+	}}
+	for range 2 {
+		if err := apply(ctx, database, []migration{create}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := database.ExecContext(ctx, "INSERT INTO drafts (author_id) VALUES (1), (2)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(ctx, "INSERT INTO drafts (author_id) VALUES (1)"); err == nil {
+		t.Fatal("accepted a second draft for the same author")
+	}
+}
+
+func TestUniqueIndexRollbackAndRetry(t *testing.T) {
+	t.Parallel()
+	ctx, database := t.Context(), isolated(t)
+	create := migration{"01", func(m *Migrator) error {
+		return m.CreateTable("posts", func(t *Table) {
+			t.References("author").Null(false)
+			t.String("slug").Null(false)
+		})
+	}}
+	if err := apply(ctx, database, []migration{create}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(ctx, "INSERT INTO posts (author_id, slug) VALUES (1, 'a'), (1, 'a'), (2, 'a')"); err != nil {
+		t.Fatal(err)
+	}
+	add := migration{"02", func(m *Migrator) error {
+		if err := m.AddString("posts", "title"); err != nil {
+			return err
+		}
+		return m.AddUniqueIndex("posts", "author_id", "slug")
+	}}
+	if err := apply(ctx, database, []migration{add}); err == nil {
+		t.Fatal("accepted duplicate keys in existing rows")
+	}
+	var versions int
+	if err := database.QueryRowContext(ctx, "SELECT count(*) FROM tram_migrations").Scan(&versions); err != nil || versions != 1 {
+		t.Fatalf("expected only the original migration, got %d: %v", versions, err)
+	}
+	// Repair one duplicate. Retrying must be able to add title again.
+	if _, err := database.ExecContext(ctx, "UPDATE posts SET slug = 'b' WHERE id = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(ctx, database, []migration{add}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(ctx, "INSERT INTO posts (author_id, slug) VALUES (2, 'b')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(ctx, "INSERT INTO posts (author_id, slug) VALUES (2, 'a')"); err == nil {
+		t.Fatal("accepted a duplicate author and slug")
+	}
+}
+
+func TestUniqueIndexDoesNotReplaceIndex(t *testing.T) {
+	t.Parallel()
+	ctx, database := t.Context(), isolated(t)
+	create := migration{"01", func(m *Migrator) error {
+		if err := m.CreateTable("posts", func(t *Table) { t.References("author").Null(false) }); err != nil {
+			return err
+		}
+		return m.AddIndex("posts", "author_id")
+	}}
+	if err := apply(ctx, database, []migration{create}); err != nil {
+		t.Fatal(err)
+	}
+	add := migration{"02", func(m *Migrator) error { return m.AddUniqueIndex("posts", "author_id") }}
+	if err := apply(ctx, database, []migration{add}); err == nil || !strings.Contains(err.Error(), "index_posts_on_author_id") {
+		t.Fatalf("expected a conflict with the existing index, got %v", err)
+	}
+	if _, err := database.ExecContext(ctx, "INSERT INTO posts (author_id) VALUES (1), (1)"); err != nil {
 		t.Fatal(err)
 	}
 }

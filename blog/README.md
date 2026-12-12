@@ -71,6 +71,8 @@ Start the server and open `/accounts`. Create an account, then add an invoice on
 
 If the app has no sign-in yet, `go tool tram generate auth` prints the next steps. Existing actions stay public. Protect the write itself with `auth.Require(ctx)`. See `go doc github.com/tramhq/tram/auth`.
 
+For one private row per signed-in account, set the owner from the session and check it on every read and write. In the migration, make the owner column non-null and add a unique index after creating the table, for example `return m.AddUniqueIndex("drafts", "author_id")`. Two tabs can both see an empty form. Let the database enforce the limit and handle the losing save in the app. See `go doc github.com/tramhq/tram/db.Migrator.AddUniqueIndex`.
+
 For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
 
 When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
