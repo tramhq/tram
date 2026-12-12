@@ -68,3 +68,22 @@ python3 internal/check/testdata/rails/replay.py --postgres
 Use a local Linux Docker daemon with Unix socket bind mounts. This starts a pinned PostgreSQL 17 container with networking disabled. Its only listener is a Unix socket in a private temporary directory. The replay creates separate Rails and reader logins with temporary password files. It ignores existing database URLs. It stops the container and removes the files on exit.
 
 Rails migrates and owns the same invented library. The [reader](reader/main.go) opens a PostgreSQL URL with `db.OpenReader`. Each connection starts with read-only transactions by default. Its role can select books and chapters, including drafts and restricted chapters. The [query](reader/app/models/chapter.go) still decides which chapters are public. A [test](permissions_test.go) uses the same role through an ordinary `db.Open` connection to check that PostgreSQL denies reading subscriptions, changing chapter and book data, and creating permanent or temporary tables. It checks the reader’s read-only default separately. A write can fail because of that default even when the role has too much access. Each checkpoint also compares sequence values. These checks cover the fixture’s grants and data. The replay checks permissions both before and after the new column. A PostgreSQL URL alone does not make an application read-only.
+
+## Give a title correction back to Rails
+
+From the repository root, with the same Linux prerequisites as the chapter replay and local Docker support for Unix socket mounts, run
+
+```sh
+python3 internal/check/testdata/rails/edit.py
+```
+
+This optional [test](edit.py) uses its own SQLite file and an isolated PostgreSQL 17 container. It downloads the locked Rails bundle and any missing images and Go modules. It ignores existing database settings. Run the script with disposable data only. The [Go editor](../../../../blog/testdata/rails_editor/main.go) can **write** to the database it receives. Keep it out of deployments. It trusts the actor supplied by the script and has no login or web endpoint.
+
+1. [Rails](editor/posts.rb) migrates its own tables. It starts with a post at revision 3, a draft, another author’s post and a comment. The blog builds a January archive with the original `/posts/1` link. The test follows that exact link through the Rails router and checks the title and the draft’s 404.
+2. Rails corrects the title. The Go editor refuses a stale revision, saves the next edit and leaves padding and Unicode intact. An unchanged title with a current revision succeeds without touching the row. A bad actor, missing post, blank title or stale edit must leave all rows alone.
+3. Rails transfers the post. Go refuses the old owner and accepts the new one. Rails rejects the new owner’s already open form, then accepts an edit after a reload. Switching back changes which program takes the next write. It keeps the values already saved.
+4. After each attempt compare the schema, Rails metadata, sequences, all rows and the post reloaded by Rails. Verify the new revision and UTC timestamp for each change. A second post shares the writer’s owner and revision at each Go save. Dropping the post ID from the update would silently change two titles. The check catches that mistake.
+
+Only one action runs at a time. Each Rails call finishes before a Go process starts and each Go process exits before the next call. There is no real traffic switch, login, overlapping writers or guarantee about callbacks in a different app.
+
+PostgreSQL gives the editor permission to read and update selected columns across posts. The editor checks ownership. A separate archive role sees only published rows and three columns. SQLite has no such role boundary. Before running the archive, the test checks that every January post is public. The archive itself does not filter drafts. See [D100](../../../../DECISIONS.md#d100-hand-one-title-correction-back-to-rails) for why the editor uses a separate query.

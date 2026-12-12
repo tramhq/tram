@@ -1432,3 +1432,21 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 The local archive change reached a saved reply in 4.853 seconds. All 30 local edits passed on the first run. No generator, driver or migration changed.
 
 PR 17 was the first run with Phase 3 after the race detector. All five jobs finished in 287 seconds from the earliest job creation and used 803 seconds of combined runner time. Phase 3 took 98 seconds. Compare several more runs with the baseline before judging the change.
+
+## Giving a post back to Rails
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/37e516fcbd20bff7d5cb676c5dab9d871df93b0f). The next three cover [PR 18](https://github.com/tramhq/tram/pull/18) on its proposed merge. The new app reached a saved browser reply in 10.104 seconds and 3.889 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49019889641/job/150778726678) | 665 / 671 | 644 / 653 | 743 / 749 | 699 / 706 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49019889667/job/150778726808) | — | — | 445 / 459 | 447 / 469 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49020464778/job/150780620092) | 507 / 514 | 482 / 498 | 544 / 572 | 517 / 534 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49020464749/job/150780619951) | — | — | 440 / 444 | 423 / 442 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49020464711/job/150780619490) | 1,383 / 1,410 | 1,371 / 1,483 | 1,559 / 4,183 | 1,412 / 1,542 |
+| WSL2 blog | 628 / 655 | 603 / 661 | 663 / 714 | 624 / 632 |
+| WSL2 new app | — | — | 461 / 558 | 470 / 486 |
+
+The local title replay change reached a saved browser reply in 5.286 seconds. All 30 WSL2 edits passed on the first run. The editor is a separate command under blog test data. The optional Rails experiments run independently of the timed development loop.
+
+All five jobs for PR 18 finished in 244 seconds with 739 combined runner seconds. Windows completed its correctness checks. Its slowest running controller edit took 4,183 ms.

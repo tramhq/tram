@@ -1,0 +1,111 @@
+// Command rails_editor replays one trusted correction with Rails writers stopped.
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tramhq/tram/db"
+)
+
+type correction struct {
+	ActorID     int64  `json:"actor_id"`
+	ID          int64  `json:"id"`
+	LockVersion int64  `json:"lock_version"`
+	Title       string `json:"title"`
+}
+
+func (c correction) save(ctx context.Context, posts db.Executor) (string, error) {
+	var title string
+	var version int64
+	err := posts.QueryRowContext(ctx, `
+		SELECT title, lock_version FROM posts
+		WHERE id = $1 AND author_id = $2`, c.ID, c.ActorID).Scan(&title, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "missing", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(c.Title) == "" || db.ValidateText(c.Title) != nil {
+		return "invalid", nil
+	}
+
+	// Rails skips the update when the submitted record is unchanged.
+	if c.Title == title {
+		if c.LockVersion != version {
+			return "stale", nil
+		}
+		return "saved", nil
+	}
+	stamp := time.Now().UTC().Format("2006-01-02 15:04:05.000000")
+	result, err := posts.ExecContext(ctx, `
+		UPDATE posts SET title = $1, updated_at = $2, lock_version = lock_version + 1
+		WHERE id = $3 AND author_id = $4 AND lock_version = $5`,
+		c.Title, stamp, c.ID, c.ActorID, c.LockVersion)
+	if err != nil {
+		return "", err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if n == 0 {
+		return "stale", nil
+	}
+	return "saved", nil
+}
+
+func run(ctx context.Context) error {
+	var c correction
+	if err := json.NewDecoder(os.Stdin).Decode(&c); err != nil {
+		return errors.New("expected a correction on stdin")
+	}
+	name := os.Getenv("TRAM_EDITOR_DB")
+	if strings.TrimSpace(name) == "" {
+		return errors.New("set TRAM_EDITOR_DB to the editor fixture")
+	}
+	if strings.HasPrefix(name, "postgres://") {
+		u, err := url.Parse(name)
+		if err != nil || strings.Trim(u.Path, "/") == "" {
+			return errors.New("expected a named PostgreSQL fixture")
+		}
+	} else {
+		// The harness owns this file for the duration of the replay. db.Open
+		// alone would create a new database on a typo.
+		path, err := filepath.Abs(name)
+		if err != nil {
+			return errors.New("invalid SQLite path")
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return errors.New("expected an existing SQLite fixture")
+		}
+		name = path
+	}
+	database, err := db.Open(ctx, name)
+	if err != nil {
+		return errors.New("cannot open the editor fixture")
+	}
+	defer database.Close()
+	outcome, err := c.save(ctx, database)
+	if err != nil {
+		return errors.New("cannot correct the fixture post")
+	}
+	return json.NewEncoder(os.Stdout).Encode(outcome)
+}
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

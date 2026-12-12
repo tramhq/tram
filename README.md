@@ -183,9 +183,19 @@ The [Rails controller](internal/check/testdata/rails/library.rb) defines the sta
 
 Now the publisher keeps the chapter published but restricts it to members. The old reader still compiles. On disposable data it returns the private edition on all four bookmarks. [Follow the change in access](internal/check/testdata/rails/README.md#when-rails-changes-who-can-read-a-chapter) to see when to hand the route back. With the updated reader, a guest gets 404 and Rails still serves the page to a member. Requests with cookies or an Authorization header stay with Rails.
 
-The local [reader](#keep-an-existing-link) opens SQLite read-only or uses a PostgreSQL role with permission to read only books and chapters. Rails owns every write. On invented data, [a request assigned before the switch](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) got a 502 even as new visits succeeded. Wait for assigned requests to finish before stopping the old reader. Real traffic, user sessions and handing over writes remain untested.
+The local [reader](#keep-an-existing-link) opens SQLite read-only or uses a PostgreSQL role with permission to read only books and chapters. Rails owns every write. On invented data, [a request assigned before the switch](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) got a 502 even as new visits succeeded. Wait for assigned requests to finish before stopping the old reader. This chapter check uses synthetic requests. The separate title check below hands off one write.
 
 [Build and test the reader before connecting to Rails](internal/check/testdata/rails/README.md#build-the-reader-without-access-to-rails). [Choose a separate migration target](#choose-a-migration-target) for new tables. [D61](DECISIONS.md#d61-compare-a-moved-read-with-the-old-rails-behavior) records the first trial. [D69](DECISIONS.md#d69-give-an-existing-bookmark-a-typed-route) covers the move to generated routing.
+
+### Hand one correction back to Rails
+
+On Linux with local Docker, [replay a title edit](internal/check/testdata/rails/README.md#give-a-title-correction-back-to-rails) on invented Rails data in both databases.
+
+```sh
+python3 internal/check/testdata/rails/edit.py
+```
+
+Rails corrects a title. A [small Go command](blog/testdata/rails_editor/main.go) makes the next correction using the same `lock_version`. Rails rejects an old form, reloads the new title and accepts another edit. The blog’s [January archive](#read-an-existing-database) keeps linking to that post on Rails. Only one writer runs at a time. The command trusts the local test harness and can write to its target. Keep it out of your app.
 
 ### Follow one Writebook link
 

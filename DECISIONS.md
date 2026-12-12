@@ -15,6 +15,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | How do I recover a migration? | [Existing data](#protect-the-existing-database-on-first-migration) · [rejected fields](#d92-retry-a-rejected-migration) · [model names](#d93-reserve-generated-package-names-before-recording-a-new-table) |
 | How does an author edit safely? | [Public title](#d81-correct-a-published-title-without-losing-a-newer-edit) · [private draft](#d90-resume-a-private-draft) · [publication](#d91-publish-the-reviewed-revision-once) · [replies](#d98-close-replies-without-losing-a-draft) |
 | How do I move a read and switch back? | [Old addresses](#d69-give-an-existing-bookmark-a-typed-route) · [rollback](#d71-check-the-old-address-through-the-switch-back) · [changed access](#change-who-may-follow-a-rails-bookmark) · [reader](#d77-open-an-existing-database-for-one-read) · [test schema](#d78-test-a-reader-against-the-old-schema) · [Rails dates](#d99-read-rails-timestamps-in-the-monthly-archive) |
+| Can Rails resume writing after Tram? | [One title](#d100-hand-one-title-correction-back-to-rails) |
 | What should an installed app prove? | [Independent app](#d57-exercise-tram-from-a-separate-app) · [install](#start-without-a-checkout) · [Linux shutdown](#d95-finish-a-reply-when-a-linux-service-stops) · [restore](#d94-check-recorded-attachments-against-a-stopped-backup) · [guide](#d70-leave-the-next-maintainer-a-starting-point-in-the-app) · [author access](#d62-generate-account-access-without-choosing-the-apps-policy) · [browser privacy](#d79-let-an-editor-supply-a-reading-time) |
 | How do I check the promises? | [Development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
 
@@ -1500,3 +1501,13 @@ A Rails SQLite table with `t.timestamps` and a readable post failed [the archive
 Keep the conversion in [the blog query](blog/app/models/archive.go). Accept the driver's time value or UTC text down to a second or exactly six fractional digits. Check that the value formats back to the same text. Guessing the timezone could put a post in the wrong month. Changing the driver, generated models or source schema would impose this example’s assumptions on other apps. Sections 1 and 5 favor a small, reversible read with the original app still in charge.
 
 [The regression test](blog/archive_test.go) checks both month boundaries, links and escaping. A bad date in the rows scanned, even in the margin on either side, fails the whole read without quoting the value. Retry after fixing the source or adapting the query. The command does not validate dates outside the query or decide who may read a post. Rebuild the blog binary to pick up this change.
+
+## D100. Hand one title correction back to Rails
+
+Could [the blog’s title action](blog/app/models/post.go) save an edit to a Rails table and let Rails resume? The first attempt failed on the missing `title_revision` column. The fixture has integer owners and `lock_version`. Repeating the same title at the current revision leaves Rails timestamps and revision unchanged. The blog normally counts that submission as an edit.
+
+Sections 1, 4 and 5 favor keeping the original app’s behavior and one reversible change. Adding blog columns to Rails would change the schema before proving the handoff. Writing two copies would need a policy for partial success. Keep one set of rows. A [fixture command in the blog](blog/testdata/rails_editor/main.go) uses Tram’s database connection and ordinary parameterized SQL. Rails owns migrations. Only the caller changes between edits.
+
+The [Linux check](internal/check/testdata/rails/README.md#give-a-title-correction-back-to-rails) includes a second row with the same owner and revision. Removing the ID condition changed both rows. Removing the version condition overwrote a newer title. Both faults failed the comparison on SQLite and PostgreSQL. The test also follows the archive link through Rails after each handoff.
+
+This proves one sequence on invented data. Keep writes serialized. Before moving a real edit, account for how the old app authenticates its writer, drains in-flight work, runs callbacks and handles retries. The test editor ships in neither the blog binary nor a generated app.
