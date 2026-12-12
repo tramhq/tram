@@ -1,10 +1,13 @@
 package models
 
 import (
+	"errors"
 	"time"
 
 	"github.com/tramhq/tram/db"
 )
+
+var ErrArchiveTime = errors.New("invalid archive created_at")
 
 func PostsInMonth(ctx db.Context, date time.Time) ([]PostSummary, error) {
 	start := time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -25,7 +28,12 @@ func PostsInMonth(ctx db.Context, date time.Time) ([]PostSummary, error) {
 	defer rows.Close()
 	var entries []PostSummary
 	for rows.Next() {
-		p, err := scanSummary(rows)
+		var p PostSummary
+		var createdAt any
+		if err := rows.Scan(&p.ID, &p.Title, &createdAt); err != nil {
+			return nil, err
+		}
+		p.CreatedAt, err = archiveTime(createdAt)
 		if err != nil {
 			return nil, err
 		}
@@ -34,4 +42,21 @@ func PostsInMonth(ctx db.Context, date time.Time) ([]PostSummary, error) {
 		}
 	}
 	return entries, rows.Err()
+}
+
+func archiveTime(value any) (time.Time, error) {
+	switch v := value.(type) {
+	case time.Time:
+		return v, nil
+	case string:
+		// SQLite returns Rails datetime(6) as UTC text with optional microseconds.
+		layout := time.DateTime
+		if len(v) != len(layout) {
+			layout += ".000000"
+		}
+		if stamp, err := time.Parse(layout, v); err == nil && stamp.Format(layout) == v {
+			return stamp, nil
+		}
+	}
+	return time.Time{}, ErrArchiveTime
 }

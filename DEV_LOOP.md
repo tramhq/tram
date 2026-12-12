@@ -1414,3 +1414,21 @@ One of 40 saves missed. On the fifth blog view edit the direct write took 404 ms
 **Why try a different split?** Following the [same method](#how-long-review-checks-took), compare all jobs on [PR 4](https://github.com/tramhq/tram/pull/4/checks) through [PR 16](https://github.com/tramhq/tram/pull/16/checks). Exclude [PR 11](https://github.com/tramhq/tram/pull/11/checks) from this comparison because Windows needed a retry. The 12 remaining waits in order were 355, 344, 397, 317, 379, 366, 330, 332, 380, 356, 317 and 380 seconds. Median wait was 355.5 seconds with 783 seconds of total runner time at the median.
 
 The median reference job took 353.5 seconds, including a median of 84 seconds on Phase 3. The median race job took 163.5 seconds. Subtracting each Phase 3 step from the reference finish time, adding it to the race finish time and checking which of all five jobs finishes last projects a median wait of 284 seconds. This assumes identical start times and step costs. It does not account for extra compilation. Compare the [new split](DECISIONS.md#check-live-replies-after-the-race-detector) with this baseline after several PRs.
+
+## Reading Rails timestamps
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/5f151471ea6f2bb7c4ae94929a26fac9070cece6). The next three cover [PR 17](https://github.com/tramhq/tram/pull/17) on its proposed merge. The new app reached a saved browser reply in 16.313 seconds and 4.022 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49018654631/job/150774722360) | 475 / 500 | 464 / 465 | 509 / 514 | 504 / 508 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49018654670/job/150774722052) | — | — | 373 / 386 | 374 / 381 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49019304382/job/150776854513) | 663 / 665 | 639 / 665 | 732 / 784 | 725 / 750 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49019304300/job/150776853889) | — | — | 492 / 539 | 486 / 583 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49019304470/job/150776854265) | 1,571 / 1,727 | 1,320 / 1,403 | 1,259 / 1,652 | 1,166 / 1,426 |
+| WSL2 blog | 629 / 704 | 574 / 586 | 626 / 640 | 616 / 653 |
+| WSL2 new app | — | — | 467 / 493 | 472 / 488 |
+
+The local archive change reached a saved reply in 4.853 seconds. All 30 local edits passed on the first run. No generator, driver or migration changed.
+
+PR 17 was the first run with Phase 3 after the race detector. All five jobs finished in 287 seconds from the earliest job creation and used 803 seconds of combined runner time. Phase 3 took 98 seconds. Compare several more runs with the baseline before judging the change.

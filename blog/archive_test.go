@@ -79,7 +79,7 @@ func TestArchiveErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	fail("posts", "2024-02")
+	fail("check access to id, title and created_at", "2024-02")
 	if _, err := database.ExecContext(ctx, "CREATE TABLE posts (id INTEGER, title TEXT, created_at TIMESTAMP)"); err != nil {
 		t.Fatal(err)
 	}
@@ -92,5 +92,79 @@ func TestArchiveRenderError(t *testing.T) {
 	err := writeArchive(t.Context(), &output, page)
 	if err == nil || !strings.Contains(err.Error(), "render") || strings.Contains(err.Error(), "private") || output.Len() != 0 {
 		t.Fatalf("want safe render error and no output, got %v and %d bytes", err, output.Len())
+	}
+}
+
+func TestArchiveRailsSQLite(t *testing.T) {
+	ctx := t.Context()
+	name := filepath.Join(t.TempDir(), "rails.sqlite3")
+	t.Setenv("DATABASE_URL", name)
+	source, err := db.Open(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	if _, err := source.ExecContext(ctx, "CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, created_at datetime(6))"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.ExecContext(ctx, `INSERT INTO posts VALUES
+		(1, 'December', '2017-12-31 23:59:59.999999'),
+		(2, 'Opening', '2018-01-01 00:00:00'),
+		(3, 'Fog & <Ferries>', '2018-01-06 00:00:00'),
+		(4, 'Closing', '2018-01-31 23:59:59.999999'),
+		(5, 'February', '2018-02-01 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	if err := archive(ctx, []string{"2018-01"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	page := output.String()
+	for _, want := range []string{
+		`href="/posts/4">Closing</a>`,
+		`href="/posts/3">Fog &amp; &lt;Ferries&gt;</a>`,
+		`href="/posts/2">Opening</a>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("archive missing %q", want)
+		}
+	}
+	if strings.Count(page, "<article>") != 3 {
+		t.Errorf("expected only the three January posts, got %s", page)
+	}
+
+	last := time.Date(2018, 1, 31, 23, 59, 59, 999999000, time.UTC)
+	posts, err := models.PostsInMonth(archiveContext{ctx, source}, last)
+	if err != nil || len(posts) != 3 || posts[0].CreatedAt != last {
+		t.Fatalf("expected January ending at %v, got %v, %v", last, posts, err)
+	}
+
+	// A bad date after valid rows must fail the entire read.
+	for _, bad := range []string{
+		"2018-01-32 00:00:00",
+		"2018-01-01 00:00:00,123456",
+		"2018-01-01 00:00:00.1234567",
+		"2018-02-01 private", // The query also reads nearby dates for offsets.
+	} {
+		if _, err := source.ExecContext(ctx, "UPDATE posts SET created_at = $1 WHERE id = 2", bad); err != nil {
+			t.Fatal(err)
+		}
+		output.Reset()
+		err := archive(ctx, []string{"2018-01"}, &output)
+		if err == nil || !strings.Contains(err.Error(), "invalid created_at") || !strings.Contains(err.Error(), "UTC") ||
+			strings.Contains(err.Error(), bad) || strings.Contains(err.Error(), "private") || output.Len() != 0 {
+			t.Fatalf("expected safe date error for %q and no output, got %v and %d bytes", bad, err, output.Len())
+		}
+	}
+
+	if _, err := source.ExecContext(ctx, "UPDATE posts SET created_at = '2018-02-01 00:00:00' WHERE id = 2"); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	if err := archive(ctx, []string{"2018-01"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output.String(), "Opening") || strings.Count(output.String(), "<article>") != 2 {
+		t.Fatal("retry did not reflect the corrected February date")
 	}
 }
