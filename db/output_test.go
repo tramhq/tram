@@ -215,3 +215,73 @@ func TestOtherSQLiteSideFiles(t *testing.T) {
 		t.Fatal("opened default database")
 	}
 }
+
+func TestSQLiteWriterTraversal(t *testing.T) {
+	for _, via := range []string{"missing", "regular", "blocked"} {
+		for _, state := range []string{"new", "existing"} {
+			t.Run(via+"/"+state, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				if err := os.WriteFile("regular", nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir("blocked", 0); err != nil {
+					t.Fatal(err)
+				}
+				if state == "existing" {
+					if err := os.WriteFile("source", nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				name := via + "/../source"
+				if _, err := os.Stat(via + "/.."); err == nil {
+					t.Skip("platform allows traversal")
+				}
+				t.Setenv("DATABASE_URL", name)
+				if err := checkMigrationPaths("schema.json", name); err != errSQLitePath {
+					t.Errorf("expected rejection before opening SQLite, got %v", err)
+				}
+				if d, err := Open(t.Context(), name); err == nil {
+					d.Close()
+					t.Error("opened inaccessible file")
+				}
+				if err := Migrate(t.Context(), ""); err == nil {
+					t.Error("migrated inaccessible file")
+				}
+				info, err := os.Stat("source")
+				if state == "existing" {
+					if err != nil || info.Size() != 0 {
+						t.Error("changed unrelated file")
+					}
+				} else if !os.IsNotExist(err) {
+					t.Error("created unrelated file")
+				}
+			})
+		}
+	}
+}
+
+func TestSQLiteWriterLinkParent(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("real/sub", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real/sub", "link"); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	const name = "link/../source"
+	t.Setenv("DATABASE_URL", name)
+	if err := Migrate(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(name); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Open(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Exec("SELECT * FROM tram_migrations"); err != nil {
+		t.Fatal(err)
+	}
+}

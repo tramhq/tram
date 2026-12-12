@@ -1651,6 +1651,44 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 
 A WSL2 new app saved its first reply in 5.992 seconds. All 30 saves passed. A local disposable PostgreSQL server ran out of space and exited during the initial suite. After replacing that instance the unchanged sources passed the full suite including both databases, the new parent and child forms and the original blog URLs.
 
+## Giving the next maintainer equal weight
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/b406afea7cf423aa3f97dd2d1ad2993c794491a5). The next three cover [PR 28](https://github.com/tramhq/tram/pull/28) on its proposed merge. The new app reached a saved browser reply in 9.359 seconds and 4.614 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49031111436/job/150815070939) | 529 / 547 | 524 / 545 | 578 / 593 | 558 / 567 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49031111396/job/150815070385) | — | — | 382 / 389 | 374 / 392 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49031541835/job/150816476934) | 570 / 586 | 565 / 595 | 634 / 640 | 600 / 656 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49031542016/job/150816477634) | — | — | 485 / 511 | 509 / 524 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49031542026/job/150816477843) | 1,311 / 1,335 | 1,342 / 1,440 | 1,404 / 1,450 | 1,388 / 1,415 |
+
+The lifetime direction change updates documentation and templates only. The reference benchmark still runs on both revisions.
+
+### Does compiling less of the blog help live edits?
+
+Keep Go’s normal compiler settings. An initial WSL2 trial looked promising. Four more alternating blocks found no consistent controller gain. Disabling optimization and inlining for controller and view packages also displaced a caller’s matching compiler flag in a separate build probe.
+
+Go 1.27.5, the blog at the [public path change](https://github.com/tramhq/tram/pull/27), warm builds. A used the normal development server. B used a disposable overlay that added `-gcflags=./app/controllers=-N -l` and `-gcflags=./app/views/...=-N -l` to its child builds. Each session timed five live controller and five live view edits. Check the changed heading in a real response and recover from a broken edit. All 20 sessions checked recovery. Measure from the start of the save, including the write. Entries are median / nearest-rank p95 / worst milliseconds. Counts over one second are individual failed saves.
+
+| Order | Settings | Saves per kind | Controller | View | Over budget |
+| --- | --- | --- | --- | --- | --- |
+| Initial ABBA | A | 10 | 859.5 / 1,257 / 1,257 | 727.5 / 823 / 823 | 3 |
+| Initial ABBA | B | 10 | 707.5 / 781 / 781 | 699 / 841 / 841 | 0 |
+| ABBA BAAB ABBA BAAB | A | 40 | 709.5 / 1,146 / 3,763 | 685.5 / 788 / 3,584 | 4 |
+| ABBA BAAB ABBA BAAB | B | 40 | 713.5 / 982 / 2,155 | 627 / 773 / 1,012 | 3 |
+
+The initial controller misses took 1,257, 1,037 and 1,119 ms. The longer run’s controller misses were 3,763, 2,446 and 1,146 ms for A and 1,060 and 2,155 ms for B. Its view misses were 3,584 ms for A and 1,012 ms for B. The slow A view spent 2,469 ms writing and 1,086 ms building. The 3,763 ms controller save spent 3,720 ms building. The other nine writes rounded to zero milliseconds. Shared machine activity varied. These measurements cannot isolate the underlying cause. Vary the app’s actual Go packages and measure the steps again as it grows.
+
+## Selecting a SQLite filename
+
+A WSL2 new app reached a saved reply in 5.024 seconds. All 30 edits with the SQLite filename check passed. Each entry shows median / worst milliseconds across five edits.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| WSL2 blog | 621 / 646 | 657 / 678 | 694 / 746 | 656 / 664 |
+| WSL2 new app | — | — | 494 / 501 | 478 / 498 |
+
 ## OpenWiki workflow review
 
 The workflow runs on request and leaves the Go sources unchanged. On WSL2 the first attempt stopped before timing any edits because Go found an invalid Git directory above the temporary blog. Moving the temporary directory let the checks run. Each cell shows median / worst milliseconds over five edits.

@@ -126,3 +126,66 @@ func TestReaderSource(t *testing.T) {
 		t.Fatal("literal filename opened writable")
 	}
 }
+
+func TestReaderParentPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves .. before following directory links")
+	}
+	t.Chdir(t.TempDir())
+	ctx := t.Context()
+	if err := os.MkdirAll("public/release", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("public/release", "current"); err != nil {
+		t.Fatal(err)
+	}
+	const file = "news #1 %23.sqlite3"
+	for path, title := range map[string]string{file: "private", "public/" + file: "public"} {
+		writer, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = writer.ExecContext(ctx, "CREATE TABLE posts AS SELECT ? AS title", title)
+		writer.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reader, err := OpenReader(ctx, "sentinel/../"+file); err == nil {
+		reader.Close()
+		t.Error("accepted a missing directory before ..")
+	} else if strings.Contains(err.Error(), "sentinel") {
+		t.Error("error exposed the filename")
+	}
+	reader, err := OpenReader(ctx, "current/../"+file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	var title string
+	if err := reader.QueryRowContext(ctx, "SELECT title FROM posts").Scan(&title); err != nil || title != "public" {
+		t.Fatalf("read %q, want public (%v)", title, err)
+	}
+}
+
+func TestReaderUnsearchableParent(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("news.sqlite3", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("private", 0400); err != nil {
+		t.Fatal(err)
+	}
+	const path = "private/../news.sqlite3"
+	if _, err := os.Stat(path); err == nil {
+		t.Skip("the OS permits this traversal")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	if reader, err := OpenReader(t.Context(), path); err == nil {
+		reader.Close()
+		t.Error("accepted a path through an unsearchable directory")
+	} else if strings.Contains(err.Error(), "private") {
+		t.Error("error exposed the filename")
+	}
+}
