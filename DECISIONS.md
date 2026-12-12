@@ -399,20 +399,30 @@ The first live HTML miss in the integrated trial took 1,102 ms. The write alone 
 
 ### Run Windows on the proposed merge
 
-**Decision.** Use [pull requests](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) to test the proposed merge with the base branch. Keep the jobs, commands, permissions and time limits from D38. Change when they run.
+**Decision.** Use [pull requests](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) to test the proposed merge with the base branch. Keep the commands, permissions and time limits from D38. The table includes the [independent race job](#run-race-tests-alongside-the-blog).
 
-| Event | [Reference and quality](.github/workflows/reference.yml) | [Section 10](.github/workflows/gaps.yml) | [Windows](.github/workflows/windows.yml) |
+| Event | [Reference, race and quality](.github/workflows/reference.yml) | [Section 10](.github/workflows/gaps.yml) | [Windows](.github/workflows/windows.yml) |
 | --- | --- | --- | --- |
-| PR to main | Both | Yes | Yes |
-| Push to main | Both | Yes | Manual if needed |
+| PR to main | All three | Yes | Yes |
+| Push to main | All three | Yes | Manual if needed |
 | Other branch push | Manual | No | Manual |
-| Tag push or PR to another branch | Both | No | No |
+| Tag push or PR to another branch | All three | No | No |
 
 For PRs 36 through 42, each final branch head had the same file tree as the resulting merge. The two Linux jobs on the seven branch pushes used 86 min 31 s in total. Windows ran again on six merges, adding 20 min 48 s. The seventh merge got no runner. These are summed job durations, excluding earlier attempts. They cannot establish a bill or elapsed review time.
 
 **Tradeoff.** A branch naming convention would leave duplicate work on other PRs. Canceling older runs could still start both events. [Filtering by event](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushbranchestagsbranches-ignoretags-ignore) also leaves a branch without automatic results before a PR. Open a draft or dispatch the reference workflow on a trusted ref. Manual runs require the workflow on the default branch. If a PR cannot merge cleanly, GitHub may never run its checks. Follow the [merge checks](AGENTS.md#which-checks-to-expect) before counting a result.
 
-Linux remains the reference environment. Its three jobs repeat on main to verify the integrated app, including both databases and the one-second requirement. Windows gets a separate workflow so a maintainer can check a different merge result without repeating the benchmark. Follows sections 4 and 10–12 and invariants 8 and 9.
+Linux remains the reference environment. Its four jobs repeat on main to verify the integrated app, including both databases and the one-second requirement. Windows gets a separate workflow so a maintainer can check a different merge result without repeating the benchmark. Follows sections 4 and 10–12 and invariants 8 and 9.
+
+### Run race tests alongside the blog
+
+**Decision.** Run the same four race commands in a separate Linux job with its own PostgreSQL service. The reference job keeps browser journeys, container checks and timing measurements. A second process on the timing runner would compete with the build being measured. A separate runner costs another checkout, Go setup and database startup. It can start even if another job fails early. Keep the existing timeouts, read-only permissions and pinned actions. Require all five results on the proposed merge, including `race`.
+
+**Why split here?** The reference job took [560](https://github.com/tramhq/tram/actions/runs/48994350897), [556](https://github.com/tramhq/tram/actions/runs/48995516323) and [386](https://github.com/tramhq/tram/actions/runs/48996604201) seconds on three proposed merges. The last 165, 160 and 101 seconds respectively went to race detection. Those tests use their own databases and need no files produced by the other checks. Total time saved depends on runner availability and cache state.
+
+**Which results count?** For each workflow, group the first attempt by PR number so a [new run can cancel an obsolete one](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency). Group [retries](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) and other events by the [original workflow run ID](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context). Retrying an older failure must leave current work alone. A canceled run supplies no evidence for merge. Compare the tested revision with the PR again before merging. See [the review steps](AGENTS.md#how-i-review-a-change).
+
+**Evidence.** An independent comparison matched the old race commands, database setup, tooling and permissions. A deliberate edit to a view without regeneration failed at the first generation check. A separate trial of group names covered two PRs, an update, an old retry and pushes to main. This checks how groups are chosen. GitHub controls scheduling.
 
 ## D39. CI toolchain patches
 
@@ -420,7 +430,7 @@ Linux remains the reference environment. Its three jobs repeat on main to verify
 
 The first hosted scan reported five standard library findings on Go 1.27.4. The identical checkout passed both scans locally on [Go 1.27.5](https://go.dev/doc/devel/release#go1.27.5). The runner's cached patch satisfied the version range.
 
-**Confirmed locally.** Keep the 1.27 series and ask [setup-go to check for the latest patch](https://github.com/actions/setup-go#usage) in all four jobs. A fixed patch would need a manual change at each security update. Letting a runner choose a cached patch makes the scan depend on its image. Keep both scans and every finding visible. This extends [D38](#d38-public-ci-and-platform-checks) under invariants 9 and 10.
+**Confirmed locally.** Keep the 1.27 series and ask [setup-go to check for the latest patch](https://github.com/actions/setup-go#usage) in every job. A fixed patch would need a manual change at each security update. Letting a runner choose a cached patch makes the scan depend on its image. Keep both scans and every finding visible. This extends [D38](#d38-public-ci-and-platform-checks) under invariants 9 and 10.
 
 ## D40. Validate create parameters in the model package
 
