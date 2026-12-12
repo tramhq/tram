@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -70,6 +71,29 @@ func postgresURL(name string) bool {
 	return strings.HasPrefix(name, "postgres://") || strings.HasPrefix(name, "postgresql://")
 }
 
+var errSQLiteFile = errors.New("cannot open SQLite file. Check the filename and parent directory")
+
+// SQLite can collapse a component followed by .. even when the OS cannot
+// traverse it. Check the original path first. Only the final file may be
+// missing, and a dangling symlink is not a new file.
+func sqliteFile(name string) (os.FileInfo, error) {
+	info, err := os.Stat(name)
+	if err == nil && info.Mode().IsRegular() {
+		return info, nil
+	}
+	if !os.IsNotExist(err) {
+		return nil, errSQLiteFile
+	}
+	if _, err := os.Lstat(name); !os.IsNotExist(err) {
+		return nil, errSQLiteFile
+	}
+	dir, _ := splitPath(name)
+	if parent, err := os.Stat(dir); err != nil || !parent.IsDir() {
+		return nil, errSQLiteFile
+	}
+	return nil, nil
+}
+
 // Open accepts a SQLite filename or a PostgreSQL URL. A blank name uses
 // a local file so a deployed binary also works in an empty directory.
 func Open(ctx context.Context, name string) (*Database, error) {
@@ -83,6 +107,11 @@ func Open(ctx context.Context, name string) (*Database, error) {
 	case strings.Contains(name, "://") || strings.Contains(name, "?"):
 		return nil, errors.New("expected a SQLite filename or PostgreSQL URL")
 	default:
+		if name != ":memory:" && !strings.HasPrefix(name, "file:") {
+			if _, err := sqliteFile(name); err != nil {
+				return nil, err
+			}
+		}
 		// These settings must apply to every pooled connection.
 		name += "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	}

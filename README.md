@@ -254,6 +254,12 @@ The command prints the same HTML as `/archive/2024/02`, including links back to 
 
 The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/archive.go) reads nearby dates to handle offsets. It prints no partial page on failure.
 
+### Select the right SQLite file
+
+Use an ordinary filename in an existing directory. Check the resolved path and a known record on a disposable copy first. For a new database, only the final file can be missing. The [reader](db/reader.go) requires an existing regular file. The writer can create a file. Both reject a dangling final link and nonregular files.
+
+On Linux, a directory link changes the meaning of `..`. For example, if `current` points to `releases/one`, `current/../news.sqlite3` names the file in `releases`. Reducing that path to `news.sqlite3` first could open an entirely different database. Prefer a simple absolute filename and keep it stable while the app is running. Restart a reader after switching a link. Older apps need a rebuild with [this path check](DECISIONS.md#d110-open-the-selected-sqlite-file).
+
 ### Choose a migration target
 
 Use an empty SQLite file or a dedicated PostgreSQL schema for a new app. Check `DATABASE_URL` before running `go tool tram db:migrate` or the deployed binary’s `migrate` command. Both [check the target](DECISIONS.md#protect-the-existing-database-on-first-migration) before creating any tables. A database with existing application tables and no recorded Tram migrations stops the command. Even a table that would fit the generated models belongs to the old app until you decide how to move it.
