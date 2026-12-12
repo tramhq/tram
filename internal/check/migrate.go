@@ -151,10 +151,7 @@ var _ = models.Post{}.RemovedTramColumn
 	if err := testCommand(ctx, dir, tram); err != nil {
 		return err
 	}
-	return errors.Join(
-		checkRefusal(ctx, dir, tram, "db:migrate"),
-		checkRefusal(ctx, dir, filepath.Join(dir, "blog.exe"), "migrate"),
-	)
+	return checkRefusal(ctx, dir, tram, filepath.Join(dir, "blog.exe"))
 }
 
 // Keep the broken controller. Only the HTML changed in the submission.

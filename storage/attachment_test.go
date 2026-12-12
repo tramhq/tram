@@ -224,17 +224,17 @@ func TestSchema(t *testing.T) {
 	if db.Migrate(ctx, "", install) == nil {
 		t.Fatal("accepted missing posts table")
 	}
-	exec("INSERT INTO tram_migrations VALUES ('01')")
+	exec("INSERT INTO tram_migrations VALUES ('tram:test:v1')")
 	exec("CREATE TABLE posts (id INTEGER PRIMARY KEY)")
 	exec("CREATE TABLE _tram_attachments (id INTEGER PRIMARY KEY)")
 	exec("INSERT INTO tram_migrations (version) VALUES ('tram:storage:v1')")
-	if db.Migrate(ctx, "", install) == nil {
-		t.Fatal("ignored old shared migration")
+	if err := db.Migrate(ctx, "", install); err == nil || !strings.Contains(err.Error(), "incompatible shared") {
+		t.Fatalf("expected refusal of the old shared migration, got %v", err)
 	}
 	exec("DELETE FROM tram_migrations WHERE version = 'tram:storage:v1'")
 	exec("CREATE TABLE _tram_attachments_posts (id INTEGER PRIMARY KEY)")
-	if db.Migrate(ctx, "", install) == nil {
-		t.Fatal("claimed existing app table")
+	if err := db.Migrate(ctx, "", install); err == nil || !strings.Contains(err.Error(), "storage: install for posts") {
+		t.Fatalf("expected storage installation to fail on the existing table, got %v", err)
 	}
 	exec("ALTER TABLE _tram_attachments_posts RENAME TO attachments")
 	dump := filepath.Join(t.TempDir(), "schema.json")

@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -168,4 +169,64 @@ func TestPostgresTarget(t *testing.T) {
 	if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM tram_migrations").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("expected a fresh local tracker, got %d versions, %v", n, err)
 	}
+}
+
+func TestMigrateMissingAppVersion(t *testing.T) {
+	for _, mode := range []string{"deployment", "dump"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, d := t.Context(), migrationTarget(t)
+			original := migrations
+			defer func() { migrations = original }()
+			const missing = "02_private_value"
+			runSQL(t, d, "CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)",
+				"INSERT INTO tram_migrations VALUES ('"+missing+"'), ('tram:future:v1')")
+			dump := ""
+			if mode == "dump" {
+				dump = filepath.Join(t.TempDir(), "schema.json")
+				if err := os.WriteFile(dump, []byte("previous dump"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				Migration("03", func(m *Migrator) error {
+					return m.CreateTable("posts", func(*Table) {})
+				})
+			}
+			installed := false
+			err := Migrate(ctx, dump, func(context.Context, *Database) ([]string, error) {
+				installed = true
+				return nil, nil
+			})
+			if err == nil || !strings.Contains(err.Error(), "applied migration") ||
+				!strings.Contains(err.Error(), "DATABASE_URL") || strings.Contains(err.Error(), missing) {
+				t.Errorf("expected safe recovery instructions, got %v", err)
+			}
+			if installed {
+				t.Error("ran installer")
+			}
+			var n int
+			if err := d.QueryRowContext(ctx, "SELECT count(*) FROM tram_migrations").Scan(&n); err != nil || n != 2 {
+				t.Errorf("expected two original versions, got %d, %v", n, err)
+			}
+			if dump != "" {
+				if got, err := os.ReadFile(dump); err != nil || string(got) != "previous dump" {
+					t.Errorf("changed dump: %q, %v", got, err)
+				}
+			}
+
+			// Apply accepts caller-owned history. Restoring the missing
+			// registration also lets Migrate run an earlier pending version.
+			if err := Apply(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+			Migration(missing, alreadyApplied)
+			Migration("01", func(m *Migrator) error { return m.CreateTable("notes", func(*Table) {}) })
+			if err := Migrate(ctx, dump); err != nil {
+				t.Fatal(err)
+			}
+			runSQL(t, d, "INSERT INTO notes DEFAULT VALUES")
+		})
+	}
+}
+
+func alreadyApplied(*Migrator) error {
+	return errors.New("replayed an applied migration")
 }

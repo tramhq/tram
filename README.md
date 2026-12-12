@@ -260,7 +260,7 @@ Use an empty SQLite file or a dedicated PostgreSQL schema for a new app. Check `
 * **Starting a new app?** Point `DATABASE_URL` at a fresh file or an empty schema. For PostgreSQL make sure the migration connection sees a single application schema, for example with `search_path=journal` in the URL. A second schema in the search path can supply tables missing from the first.
 * **Upgrading an existing Tram app?** Back up the database and uploads. If the history is missing, verify the target and restore the matching migration history from a known backup. Never create a marker or invent version rows to get past the check.
 
-A migration record cannot identify which app wrote it. Verify the target even when the check succeeds. This protects the framework’s migration commands. A custom script using a lower-level database connection is responsible for its own writes.
+Both commands [stop if the app lacks a recorded version](#when-a-build-lacks-an-applied-migration). A migration record cannot identify which app wrote it. Verify the target even when the check succeeds. This protects the framework’s migration commands. A custom script using a lower-level database connection is responsible for its own writes.
 
 Keep `db/schema.json` for the generated schema. If you call [`db.Migrate`](db/migrate.go) from Go, its second argument names **the file to replace**. `DATABASE_URL` selects the database. See the [generation command](blog/cmd/migrate/main.go) and the [deployed command](blog/main.go).
 
@@ -271,6 +271,14 @@ return db.Migrate(ctx, "db/schema.json", setup.Systems...) // refresh the dump
 The deployed command passes `""` for the dump. For SQLite, use a plain filename and keep the database, its `-wal`, `-shm` and `-journal` files and the dump separate from other data. Stop writers and run migrations in their own process. Keep paths stable. [The check](DECISIONS.md#keep-the-schema-dump-separate-from-the-database) recognizes standard SQLite files. Other files at the dump path can still be replaced.
 
 On a conflict, verify the database and restore any misplaced files from backup before continuing. Never delete a live journal. If only the dump is missing or stale, correct the paths and run `go tool tram db:migrate` again. The command can rebuild the dump after a version has committed.
+
+### When a build lacks an applied migration
+
+If you see `this build lacks an applied migration`, first verify the selected database and the version of the app. Stop other migration processes. The database records an application migration that this build did not register. Find the app revision that includes it. Check the [migration package](blog/db/migrate/) and its import in [the migration program](blog/cmd/migrate/main.go). Restore missing migrations from version control and rebuild. Never delete the database’s version row to force a retry.
+
+When switching back to an older binary, test it on a restored copy of the newer data first. If the two are compatible, start that binary without running its migration command. If an old CLI already regenerated from the newer database, save your edits and restore the old dump and generated files from their matching app revision. Check `go tool tram generate --check` and the app’s tests before starting it.
+
+The check runs inside [`db.Migrate`](db/migrate.go). Upgrade the framework pinned by the app and rebuild to get it. Installing a newer global CLI alone cannot change an older app binary. [D107](DECISIONS.md#d107-stop-an-older-build-before-it-migrates) covers the limits.
 
 ### Recover after a failed migration
 
@@ -368,7 +376,7 @@ The [form](blog/app/views/saves/index.html) submits the desired state. The [acti
 page, err := models.Posts().SavedPage(ctx, session.ID, filter)
 ```
 
-For an existing blog, use the matching framework and [apply the migration](blog/db/migrate/2026121204_create_bookmarks.go) before starting the new binary. Test rollback on a copy. The previous binary could still serve posts without a reading list. Switch binaries without running the older migration commands. The earlier CLI can overwrite its schema dump with a newer table it cannot use. See [D104](DECISIONS.md#d104-keep-a-private-reading-list) and [D105](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared).
+For an existing blog, use the matching framework and [apply the migration](blog/db/migrate/2026121204_create_bookmarks.go) before starting the new binary. Test rollback on a copy. The previous binary could still serve posts without a reading list. Switch binaries without running the older migration commands. An older CLI can overwrite its schema dump with a newer table it cannot use. Updated tools [check for missing versions](#when-a-build-lacks-an-applied-migration). See [D104](DECISIONS.md#d104-keep-a-private-reading-list) and [D105](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared).
 
 ### Correct a published title
 

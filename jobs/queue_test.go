@@ -49,10 +49,10 @@ func TestSchemaOwnership(t *testing.T) {
 		must(t, err)
 	}
 	must(t, db.Apply(ctx, database))
-	exec("INSERT INTO tram_migrations VALUES ('01')")
+	exec("INSERT INTO tram_migrations VALUES ('tram:test:v1')")
 	exec("CREATE TABLE _tram_mail (id INTEGER PRIMARY KEY)")
-	if err := db.Migrate(ctx, "", Schema); err == nil {
-		t.Fatal("adopted an existing app table")
+	if err := db.Migrate(ctx, "", Schema); err == nil || !strings.Contains(err.Error(), "jobs: install "+installed) {
+		t.Fatalf("expected mail installation to fail on the existing table, got %v", err)
 	}
 	var n int
 	must(t, database.QueryRowContext(ctx, "SELECT count(*) FROM tram_migrations WHERE version=$1", installed).Scan(&n))
