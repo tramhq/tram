@@ -1632,3 +1632,21 @@ An earlier WSL2 trial ran the same live edit check with Go 1.27.5 on two local G
 | Extra files | 687 / 2,410 | 680 / 865 |
 
 A single large-checkout view edit took 2,410 ms, including 2,367 ms in the build. The trial does not isolate the cause. The larger checkout’s controller median actually rose by 9 ms without stamping. In a separate generated app, dropping the stamp removed the running binary’s revision, commit time and dirty flag. Keep the default. The test added files to Git without increasing the Go build graph.
+
+## Changing a URL without changing its model
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/f1bca0dac6da42c7188ff8b5574164f1a41d3013). The next three cover [PR 26](https://github.com/tramhq/tram/pull/26) on its proposed merge. The new app reached a saved browser reply in 4.461 seconds and 3.731 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49029504778/job/150809866905) | 590 / 640 | 572 / 589 | 647 / 673 | 629 / 630 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49029504825/job/150809867177) | — | — | 477 / 487 | 491 / 528 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49029617661/job/150810232495) | 476 / 484 | 462 / 476 | 505 / 508 | 501 / 516 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49029617536/job/150810231647) | — | — | 468 / 482 | 474 / 480 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49029617610/job/150811425762) | 1,529 / 1,571 | 1,526 / 1,578 | 1,658 / 1,679 | 1,551 / 1,622 |
+| WSL2 blog | 698 / 792 | 648 / 673 | 738 / 779 | 702 / 713 |
+| WSL2 new app | — | — | 522 / 573 | 577 / 960 |
+
+[The first Windows job](https://github.com/tramhq/tram/actions/runs/49029617610/job/150810232318) served all 20 edits. Timings were 984 / 1,008, 970 / 1,043, 1,043 / 1,067 and 974 / 1,006 ms. After the measured edits, removing the renamed view returned a sharing violation. The test stopped before checking recovery. A separate Windows experiment reproduced the violation with a file held open like the source watcher. The hosted log cannot identify which process had the file open. [Repeating the Windows job](https://github.com/tramhq/tram/actions/runs/49029617610/job/150811425762) on the same commit verified the rename, deletion, diagnostic and recovery.
+
+A WSL2 new app saved its first reply in 5.992 seconds. All 30 saves passed. A local disposable PostgreSQL server ran out of space and exited during the initial suite. After replacing that instance the unchanged sources passed the full suite including both databases, the new parent and child forms and the original blog URLs.

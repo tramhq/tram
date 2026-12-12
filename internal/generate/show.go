@@ -61,56 +61,56 @@ func validatePath(path string) error {
 	return nil
 }
 
-func (e endpoint) url() string {
-	r := e.resource
-	if e.action == "Redirect" {
-		return "/"
-	}
-	if r.Path != "" {
-		return r.Path
-	}
-	path := "/" + r.Name
-	if r.Under != "" {
-		path = "/" + r.Under + "/{" + namesFor(r).parentKey + "}" + path
-	}
-	if e.action == "Show" {
-		path += "/{id}"
-	}
-	return path
-}
-
 // Each segment matches one literal or one wildcard. Reject even overlaps
 // that ServeMux resolves by specificity. Otherwise a generated helper could
 // point at another action for some values. Only aliases have a final slash,
 // so their canonical paths already cover every possible overlap.
-func checkReadPatterns(routes route.Map) error {
-	var reads, custom []string
-	for _, e := range endpoints(routes) {
-		if e.method != "GET" || e.action == "Redirect" {
-			continue
-		}
-		if e.resource.Path != "" {
-			custom = append(custom, e.url())
-		} else {
-			reads = append(reads, e.url())
-		}
+func checkPatterns(routes route.Map) error {
+	type pattern struct {
+		method, url, resource string
+		parts                 []string
 	}
-	for _, path := range custom {
-		for _, existing := range reads {
-			if overlap(path, existing) {
-				return fmt.Errorf("overlapping GET patterns %q and %q", path, existing)
+	all := endpoints(routes)
+	ordinary := make(map[string]int, len(all))
+	seen := make([]pattern, 0, len(all))
+	var custom []pattern
+	for _, e := range all {
+		// Compare the registered patterns but report the original declarations.
+		path, _ := showPattern(e.url)
+		current := pattern{e.method, e.url, e.resource.Name, strings.Split(path, "/")}
+		conflict := func(prior pattern) error {
+			return fmt.Errorf("overlapping %s patterns %q (%s) and %q (%s)", e.method, prior.url, prior.resource, e.url, e.resource.Name)
+		}
+
+		// Ordinary routes of the same length have wildcards in the same
+		// positions. Only custom Show paths need pairwise comparisons.
+		candidates := seen
+		if e.resource.Path == "" {
+			for i, part := range current.parts {
+				if strings.HasPrefix(part, "{") {
+					current.parts[i] = "{}"
+				}
+			}
+			key := e.method + strings.Join(current.parts, "/")
+			if prior, ok := ordinary[key]; ok {
+				return conflict(seen[prior])
+			}
+			ordinary[key] = len(seen)
+			candidates = custom
+		} else {
+			custom = append(custom, current)
+		}
+		for _, prior := range candidates {
+			if prior.method == e.method && overlap(prior.parts, current.parts) {
+				return conflict(prior)
 			}
 		}
-		reads = append(reads, path)
+		seen = append(seen, current)
 	}
 	return nil
 }
 
-func overlap(a, b string) bool {
-	// Compare the registered patterns but report the original declarations.
-	a, _ = showPattern(a)
-	b, _ = showPattern(b)
-	left, right := strings.Split(a, "/"), strings.Split(b, "/")
+func overlap(left, right []string) bool {
 	if len(left) != len(right) {
 		return false
 	}

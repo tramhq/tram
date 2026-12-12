@@ -20,6 +20,8 @@ If the app needs sign-in, check [main.go](main.go) for the account command. Afte
 
 Skip migrations on the source. Pass an existing SQLite filename or PostgreSQL URL to `db.OpenReader(ctx, source)`. Write the query against the existing columns and enforce your app’s publication and access rules. See `go doc github.com/tramhq/tram/db.OpenReader` for connection defaults and permissions.
 
+For standard resources you can choose a public URL without renaming the table or Go helpers. For example, add `Segment: "stories"` to an existing `posts` declaration and `Segment: "replies"` to its nested `comments` declaration. Keep `Under: "posts"`. After `go tool tram generate`, `routes.PostCommentsPath(7)` returns `/stories/7/replies`. The previous paths get no automatic redirects. Check links, form submissions and any URLs saved outside the app before switching.
+
 To keep an existing read address, give a `route.Show` resource a `Path` such as `"/{year}/{month}/posts/{id}.md"`. Each name supplies a string to `Show`. Generate the routes and try the exact old link in a test. See `go doc github.com/tramhq/tram/route.Resource`. Use `ctx.Markdown(text)` for the source without rendering it.
 
 ## Follow one request

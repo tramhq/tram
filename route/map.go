@@ -7,6 +7,7 @@ type Map []Resource
 type Resource struct {
 	Name        string // plural collection name, e.g. "comments"
 	Under       string // optional parent collection, e.g. "posts"
+	Segment     string // public URL segment instead of Name, e.g. "replies"
 	Only        Actions
 	Form        bool     // Create with optional controller params and no backing table
 	Permit      []string // request body fields accepted by Create

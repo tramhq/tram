@@ -100,6 +100,45 @@ func TestItem(t *testing.T) {
 		}
 	}
 
+	// Change only the public URLs after migration. Keep the original
+	// controllers, path helper names, model associations and scaffold tests.
+	const routes = "config/routes.go"
+	customRoutes := bytes.Replace(files[routes], []byte(`Name: "customers"`), []byte(`Name: "customers", Segment: "clients"`), 1)
+	write(routes, bytes.Replace(customRoutes, []byte(`Name: "items"`), []byte(`Name: "items", Segment: "orders"`), 1))
+	build("tool", "tram", "generate")
+	write("app/controllers/segments_test.go", []byte(`package controllers_test
+
+import (
+	"strconv"
+	"testing"
+
+	"example.com/shop/app/models"
+	"example.com/shop/apptest"
+	"example.com/shop/routes"
+)
+
+func TestPublicURLs(t *testing.T) {
+	s := apptest.New(t)
+	s.Get("/").AssertRedirect("/clients")
+	s.Get(routes.CustomersPath()).AssertContains("action=\"/clients\"")
+	res := s.Post("/clients", apptest.Form{"order": "First", "details": "Delivery"})
+	customer := apptest.Last(s, models.Customers())
+	id := strconv.FormatInt(customer.ID, 10)
+	member := "/clients/" + id
+	res.AssertRedirect(member)
+	s.Get(routes.CustomerPath(customer.ID)).AssertContains("action=\"" + member + "/orders\"")
+	s.Post(member+"/orders", apptest.Form{"label": "Parcel"}).AssertRedirect(member)
+	s.Get(routes.CustomerItemsPath(customer.ID)).AssertContains("Parcel")
+	s.Get("/customers").AssertStatus(404)
+	s.Get("/customers/" + id).AssertStatus(404)
+	s.Get("/customers/" + id + "/items").AssertStatus(404)
+	s.Get(member + "/items").AssertStatus(404)
+	s.Post("/customers", nil).AssertStatus(404)
+	s.Post(member + "/items", nil).AssertStatus(404)
+}
+`))
+	build("test", "-count=1", "./app/controllers")
+
 	// Failure messages must identify the fixture and point to the test,
 	// including when Create rejects an app author's sample values.
 	write(item, bytes.Replace(read(item), []byte("First Label"), nil, 1))

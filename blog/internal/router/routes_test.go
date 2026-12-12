@@ -1,6 +1,7 @@
 package router
 
 import (
+	"cmp"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -20,12 +21,22 @@ func TestDeclaredRoutes(t *testing.T) {
 		registered = append(registered, pattern)
 	})
 
-	var root, exportPath string
+	segments := make(map[string]string)
 	for _, resource := range config.Routes {
-		path := "/" + resource.Name
+		segments[resource.Name] = cmp.Or(resource.Segment, resource.Name)
+	}
+
+	var root, exportPath string
+	paths := make(map[string]string)
+	for _, resource := range config.Routes {
+		path := "/" + segments[resource.Name]
 		if resource.Under != "" {
 			parent := strings.TrimSuffix(resource.Under, "s")
-			path = "/" + resource.Under + "/{" + parent + "_id}" + path
+			path = "/" + segments[resource.Under] + "/{" + parent + "_id}" + path
+		}
+		declare := func(action, method, pattern string) {
+			declared = append(declared, method+" "+pattern)
+			paths[resource.Name+"."+action] = pattern
 		}
 		if resource.Root {
 			if root != "" || resource.Under != "" || resource.Only&route.Index == 0 {
@@ -35,7 +46,7 @@ func TestDeclaredRoutes(t *testing.T) {
 			declared = append(declared, "GET /{$}")
 		}
 		if resource.Only&route.Index != 0 {
-			declared = append(declared, "GET "+path)
+			declare("Index", "GET", path)
 		}
 		if resource.Only&route.Show != 0 {
 			show := path + "/{id}"
@@ -47,10 +58,10 @@ func TestDeclaredRoutes(t *testing.T) {
 				// ServeMux captures the entire last segment, including the extension.
 				show = strings.TrimSuffix(show, ".md")
 			}
-			declared = append(declared, "GET "+show)
+			declare("Show", "GET", show)
 		}
 		if resource.Only&route.Create != 0 {
-			declared = append(declared, "POST "+path)
+			declare("Create", "POST", path)
 		}
 	}
 	slices.Sort(registered)
@@ -70,24 +81,23 @@ func TestDeclaredRoutes(t *testing.T) {
 	if got := routes.PostExportPath("2024", "02", "4321"); got != "/2024/02/posts/4321.md" || exportPath != "/{year}/{month}/posts/{id}.md" {
 		t.Fatalf("stale post export helper %q for %q", got, exportPath)
 	}
-	for _, helper := range []struct{ method, path, key string }{
-		{"GET", routes.SessionsPath(), ""},
-		{"POST", routes.SessionsPath(), ""},
-		{"POST", routes.SignOutsPath(), ""},
-		{"GET", routes.PostsPath(), ""},
-		{"POST", routes.PostsPath(), ""},
-		{"GET", routes.PostPath(4321), "id"},
-		{"GET", routes.PostAttachmentsPath(4321), "post_id"},
-		{"POST", routes.PostAttachmentsPath(4321), "post_id"},
-		{"GET", routes.PostCommentsPath(4321), "post_id"},
-		{"POST", routes.PostCommentsPath(4321), "post_id"},
+	// Substitute captures in the declaration. A literal segment can itself be "4321".
+	sample := strings.NewReplacer("{post_id}", "4321", "{id}", "4321")
+	for _, helper := range []struct{ action, path string }{
+		{"sessions.Index", routes.SessionsPath()},
+		{"sessions.Create", routes.SessionsPath()},
+		{"sign_outs.Create", routes.SignOutsPath()},
+		{"posts.Index", routes.PostsPath()},
+		{"posts.Create", routes.PostsPath()},
+		{"posts.Show", routes.PostPath(4321)},
+		{"attachments.Index", routes.PostAttachmentsPath(4321)},
+		{"attachments.Create", routes.PostAttachmentsPath(4321)},
+		{"comments.Index", routes.PostCommentsPath(4321)},
+		{"comments.Create", routes.PostCommentsPath(4321)},
 	} {
-		pattern := helper.method + " " + helper.path
-		if helper.key != "" {
-			pattern = strings.Replace(pattern, "/4321", "/{"+helper.key+"}", 1)
-		}
-		if !slices.Contains(declared, pattern) {
-			t.Errorf("stale helper: %q does not match %q", pattern, declared)
+		pattern, ok := paths[helper.action]
+		if !ok || helper.path != sample.Replace(pattern) {
+			t.Errorf("stale helper for %s: got %q, declared %q", helper.action, helper.path, pattern)
 		}
 	}
 }
