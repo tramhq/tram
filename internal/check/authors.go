@@ -150,15 +150,16 @@ func authors(ctx context.Context, dir string) error {
 		}); err != nil {
 			return err
 		}
-		if err := postHistory(ctx, s, binary, database, password); err != nil {
-			return err
-		}
 		if err := withBrowser(ctx, func(tab context.Context) error {
 			return publishDraft(tab, s, password)
 		}); err != nil {
 			return err
 		}
-		fmt.Println("Verified Chrome publishing, My posts, post ownership, two-tab title corrections, guest replies, form protection, session revocation and blank posts and replies after switching authors and going Back")
+		// Run the search after publishDraft counts the posts on one page.
+		if err := postHistory(ctx, s, binary, database, password); err != nil {
+			return err
+		}
+		fmt.Println("Verified Chrome publishing, title search across pages and authors, My posts, post ownership, two-tab title corrections, guest replies, form protection, session revocation and blank posts and replies after switching authors and going Back")
 		return nil
 	})
 }
@@ -211,24 +212,24 @@ func loginFromPosts(tab context.Context, email, password string) error {
 	return nil
 }
 
+const publishPost = chromedp.CSS(`form[method=post][action="/posts"] button`)
 const chromePostBody = "Published by an author — **Tea** < coffee & cake"
 
 func submitPost(tab context.Context, title string) error {
 	return submitForm(tab, "publishing a post", "article h1",
 		chromedp.SendKeys(chromedp.CSS("input[name=title]"), title),
 		chromedp.SendKeys(chromedp.CSS("textarea[name=body]"), chromePostBody),
-		chromedp.Click(chromedp.CSS(`form[action="/posts"] button`)),
+		chromedp.Click(publishPost),
 	)
 }
 
 func publishWithCorrection(tab context.Context) error {
 	const minutes = chromedp.CSS("input[name=reading_minutes]")
-	const publish = chromedp.CSS(`form[action="/posts"] button`)
 	if err := chromedp.Do(tab,
 		chromedp.SendKeys(chromedp.CSS("input[name=title]"), "From Chrome"),
 		chromedp.SendKeys(chromedp.CSS("textarea[name=body]"), "Published by an author"),
 		chromedp.SendKeys(minutes, "9223372036854775808"),
-		chromedp.Click(publish),
+		chromedp.Click(publishPost),
 	); err != nil {
 		return browserFailure(tab, "submitting an oversized reading time")
 	}
@@ -245,7 +246,7 @@ func publishWithCorrection(tab context.Context) error {
 		return browserFailure(tab, "expected Chrome to keep the draft and focus the reading time with its upper limit")
 	}
 	if err := submitForm(tab, "publishing after correcting the reading time", "article h1",
-		chromedp.Clear(minutes), chromedp.SendKeys(minutes, "7"), chromedp.Click(publish),
+		chromedp.Clear(minutes), chromedp.SendKeys(minutes, "7"), chromedp.Click(publishPost),
 	); err != nil {
 		return err
 	}
@@ -292,7 +293,7 @@ func browserAuthor(tab context.Context, s *server, password string) error {
 		return fmt.Errorf("signing out in Chrome: %w", err)
 	}
 	guest, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`location.pathname === "/posts" &&
-		!document.querySelector('a[href="/my_posts"], a[href="/drafts"], form[action="/posts"], form[action="/sign_outs"]') &&
+		!document.querySelector('a[href="/my_posts"], a[href="/drafts"], form[method=post][action="/posts"], form[action="/sign_outs"]') &&
 		!document.body.innerText.includes(%q)`, authorEmail)))
 	if err != nil {
 		return err

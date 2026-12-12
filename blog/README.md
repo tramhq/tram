@@ -28,6 +28,8 @@ To keep an existing read address, give a `route.Show` resource a `Path` such as 
 2. Find the action and its tests in [app/controllers](app/controllers/). Follow calls into the model and the [HTML view](app/views/). Startup and the HTTP handler live in [main.go](main.go).
 3. Add a test for the behavior you want. Run `go tool tram test` to regenerate and test in isolation.
 
+For a GET form, call `query, err := ctx.Query()`. Return `err` for a malformed query. Check `len(query["q"])` before `query.Get("q")` if your action expects at most one value. Use `net/url` to build links, for example `url.Values{"q": {term}}.Encode()`. That keeps a literal plus sign distinct from a space. Submitted values can appear in shared links and browser history.
+
 For an example of `if`, `else` and `for` in a view, run `go doc github.com/tramhq/tram/view`.
 
 Edit source files. Tram owns `db/schema.json` and files ending in `_gen.go`. For a route or view change, run `go tool tram generate`. For a schema change, add a migration in [db/migrate](db/migrate/) and run `go tool tram db:migrate`. Both commands work while the controller is broken. Review the generated diff with your changes.

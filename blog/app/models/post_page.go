@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tramhq/tram/db"
@@ -27,32 +28,44 @@ type PostPage struct {
 	NextBefore int64 // Zero on the last page.
 }
 
-// IndexPage lists public posts newest first. Pass zero for the first page.
-func (PostQuery) IndexPage(ctx db.Context, before int64) (PostPage, error) {
-	return postPage(ctx, "", before)
+type PostFilter struct {
+	Before        int64  // Zero starts at the latest posts.
+	TitleContains string // Literal and case-sensitive. Empty matches all titles.
 }
 
-func (PostQuery) AuthorPage(ctx db.Context, accountID string, before int64) (PostPage, error) {
+func (PostQuery) IndexPage(ctx db.Context, filter PostFilter) (PostPage, error) {
+	return postPage(ctx, "", filter)
+}
+
+func (PostQuery) AuthorPage(ctx db.Context, accountID string, filter PostFilter) (PostPage, error) {
 	if accountID == "" {
 		return PostPage{}, errors.New("an author page requires an account")
 	}
-	return postPage(ctx, accountID, before)
+	return postPage(ctx, accountID, filter)
 }
 
-func postPage(ctx db.Context, accountID string, before int64) (PostPage, error) {
+func postPage(ctx db.Context, accountID string, filter PostFilter) (PostPage, error) {
 	const size = 20
 	query := selectSummaries
 	var args []any
-	switch {
-	case accountID != "" && before != 0:
-		query += " WHERE author_id = $1 AND id < $2"
-		args = []any{accountID, before}
-	case accountID != "":
-		query += " WHERE author_id = $1"
-		args = []any{accountID}
-	case before != 0:
-		query += " WHERE id < $1"
-		args = []any{before}
+	bind := func(value any) string {
+		args = append(args, value)
+		return "$" + strconv.Itoa(len(args))
+	}
+	var filters []string
+	if accountID != "" {
+		filters = append(filters, "author_id = "+bind(accountID))
+	}
+	if filter.Before != 0 {
+		filters = append(filters, "id < "+bind(filter.Before))
+	}
+	if filter.TitleContains != "" {
+		// Removing a literal substring changes the title only if it occurs.
+		// Unlike LIKE, replace respects case on both SQLite and PostgreSQL.
+		filters = append(filters, "replace(title, "+bind(filter.TitleContains)+", '') <> title")
+	}
+	if len(filters) > 0 {
+		query += " WHERE " + strings.Join(filters, " AND ")
 	}
 	query += " ORDER BY id DESC LIMIT " + strconv.Itoa(size+1)
 	rows, err := ctx.DB().QueryContext(ctx, query, args...)

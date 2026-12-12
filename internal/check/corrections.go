@@ -111,7 +111,7 @@ func correctTitle(first context.Context, guest *server, path, password string) e
 		return err
 	}
 	const earlier = "Earlier unsubmitted plan"
-	if err := submitForm(first, "leaving an unsaved correction", `form[action="/posts"]`,
+	if err := submitForm(first, "leaving an unsaved correction", `form[method=post][action="/posts"]`,
 		chromedp.Clear(field), chromedp.SendKeys(field, earlier),
 		chromedp.Evaluate[chromedp.Void](`void (window.correctionPage = document)`),
 		chromedp.Click(chromedp.CSS(`header a[href="/posts"]`))); err != nil {

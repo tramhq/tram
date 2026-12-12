@@ -17,14 +17,14 @@ func (c *MyPostsController) Index(ctx *app.Context) error {
 	if err != nil {
 		return err
 	}
-	before, ok := postCursor(ctx)
+	filter, ok := postFilter(ctx)
 	if !ok {
 		return ctx.TextStatus(http.StatusBadRequest, "Invalid page")
 	}
-	page, err := models.Posts().AuthorPage(ctx, session.ID, before)
+	page, err := models.Posts().AuthorPage(ctx, session.ID, filter)
 	if err != nil {
 		return err
 	}
-	data := postIndex(session, "My posts", routes.MyPostsPath(), before, page)
+	data := postIndex(session, "My posts", routes.MyPostsPath(), filter, page)
 	return ctx.HTML(posts.Index(data))
 }
