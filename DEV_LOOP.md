@@ -1265,3 +1265,23 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 | [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49004541535/job/150728899492) | 1,413 / 1,442 | 1,370 / 1,395 | 1,566 / 1,601 | 1,461 / 1,500 |
 
 The [assigned request](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) is a correctness check in the optional Rails comparison. It adds no work to the timed edits. In a separate clean copy both fixture databases passed all 17 comparisons of 24 links and both shutdown orders. One earlier reviewer run on a prototype reached the assertions and then hit the ten-second Rails container shutdown timeout. The isolated repeat exited cleanly.
+
+## Stopping a Linux service
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/b329696b782899ec2a3f202bb36031b8274ff1a2). The next four cover [PR 11](https://github.com/tramhq/tram/pull/11) on its proposed merge. The new app reached a saved browser reply in 10.316 seconds and 3.986 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49005160144/job/150730908832) | 485 / 493 | 450 / 453 | 523 / 526 | 484 / 500 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49005160227/job/150730908451) | — | — | 372 / 381 | 377 / 383 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49005337919/job/150731473820) | 452 / 458 | 437 / 461 | 502 / 518 | 468 / 476 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49005337886/job/150731473358) | — | — | 483 / 495 | 479 / 501 |
+| [GitHub Windows first attempt](https://github.com/tramhq/tram/actions/runs/49005337854/job/150731473058) | 1,348 / 1,361 | 1,397 / 1,409 | 1,519 / 1,554 | first save failed |
+| [GitHub Windows repeat](https://github.com/tramhq/tram/actions/runs/49005337854/job/150733071195) | 1,148 / 1,205 | 1,072 / 1,347 | 1,190 / 1,326 | 1,126 / 1,162 |
+| WSL2 | 723 / 784 | 646 / 712 | 655 / 666 | 690 / 887 |
+| WSL2 new app | — | — | 515 / 1,046 | 482 / 550 |
+| WSL2 new app unchanged | — | — | 521 / 787 | 574 / 864 |
+
+On WSL2 with Go 1.27.5 the [shutdown change](DECISIONS.md#d95-finish-a-reply-when-a-linux-service-stops) passed all 20 blog edits. A new app reached its first saved reply in 18.683 seconds. Its second controller edit took 1,046 ms. The write rounded to zero and the Go build accounted for 1,023 ms. An unchanged repeat from another empty directory reached the reply in 5.129 seconds and passed all ten edits. These timings cannot identify a storage device as the cause.
+
+**Windows.** The first attempt on PR 11 failed when replacing the view. Only that job ran again on the same merge. The second attempt passed. In a paced NTFS trial, one of 100 saves failed with the original watcher. A prototype that waited for file notifications failed six. The trial counted replacements and attempts to regenerate an app with a missing schema. Each attempt stopped before compilation. The hosted log cannot identify which process held the file. The watcher and benchmark are unchanged.

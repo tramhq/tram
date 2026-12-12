@@ -41,7 +41,7 @@ func authBoot(plan *seedPlan, module string, keepCustomStartup bool) ([]StartupE
 		if err != nil {
 			return nil, err
 		}
-		if old == lineEndings(want, old) {
+		if matchesStartup(name, old, want) {
 			continue
 		}
 		if name != "db/setup/setup.go" {
@@ -49,7 +49,7 @@ func authBoot(plan *seedPlan, module string, keepCustomStartup bool) ([]StartupE
 			if err != nil {
 				return nil, err
 			}
-			if old == lineEndings(strings.ReplaceAll(original, "\r\n", "\n"), old) {
+			if matchesStartup(name, old, strings.ReplaceAll(original, "\r\n", "\n")) {
 				plan.next[name] = lineEndings(want, old)
 				continue
 			}
@@ -60,4 +60,18 @@ func authBoot(plan *seedPlan, module string, keepCustomStartup bool) ([]StartupE
 		examples = append(examples, StartupExample{name, want})
 	}
 	return examples, nil
+}
+
+func matchesStartup(name, old, template string) bool {
+	return old == lineEndings(template, old) ||
+		name == "main.go" && old == lineEndings(beforeSIGTERM(template), old)
+}
+
+// Reconstruct the previous main.go from Tram's template only. Never
+// remove or normalize signal handling in an app's own startup code.
+func beforeSIGTERM(src string) string {
+	return strings.NewReplacer(
+		"\t\"syscall\"\n", "",
+		"\tctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)\n\tdefer stop()\n", "",
+	).Replace(src)
 }

@@ -44,6 +44,8 @@ Use the [PR description](.github/PULL_REQUEST_TEMPLATE.md) as the review record.
 
 ## Which checks to expect
 
+**Prioritize Linux, including WSL2.** Start there for new features, deployments and performance work. Keep the native Windows correctness check and report its timings. Apply the [one-second limit](VISION.md#5-architectural-invariants) to each Linux edit. Investigate a failed run before repeating it and keep the original result visible.
+
 Open a PR to `main` once the change is safe to share, in draft if useful. A push to a feature branch alone gets no hosted checks. For an earlier check on a trusted ref, dispatch `reference.yml`. Before merging, verify the five [jobs](DECISIONS.md#run-race-tests-alongside-the-blog) on the current proposed merge. Check the reference blog, race detector, formatting and analysis, empty-directory benchmark and Windows. Match the checkout in each job to the proposed merge. Resolve conflicts and recheck any changes requested in review. If you retarget a PR or its base advances, push an updated branch or reopen the PR to test the new merge. Review code and workflow changes before approving a fork run. Keep the token read-only and secrets out of PR jobs.
 
 Check all four Linux jobs on `main`. Compare its file tree with the merge tested on the PR. If the trees differ, the comparison is unavailable or someone pushed directly, run `gh workflow run windows.yml --ref main` and verify the result against the commit. A manual run uses the selected ref at dispatch time.

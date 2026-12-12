@@ -106,7 +106,7 @@ go mod tidy
 go tool tram test
 ```
 
-The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback.
+The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
 
 ### Verify a backup
 
@@ -661,6 +661,19 @@ From the repo root, run `go -C blog tool tram generate --check` [before testing]
 
 In PowerShell the equivalent build is `$env:CGO_ENABLED = '0'` followed by `go -C blog build -o blog.exe .`. Deploy `blog/blog.exe` and run `.\blog.exe migrate`, `.\blog.exe author:add` and `.\blog.exe`.
 
+### Stop a Linux service
+
+Route new traffic away first. If a gateway already [assigned requests to the old server](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way), let those requests reach it before sending SIGTERM. Wait for the server process to exit. The server closes its listener and gives ordinary HTTP requests up to five seconds to finish. Allow time for the rest of shutdown before forcing a stop. Check the exit status. Stop all writers before [taking a backup](#verify-a-backup). A long upload can outlast the deadline. If the response is interrupted, check what was saved before retrying.
+
+**Existing apps.** Updating the Tram dependency leaves your `main.go` unchanged. Check whether the server already handles SIGTERM. If your app still uses the original generated startup, keep the existing Ctrl+C handler in `main`. Import `"syscall"` alongside `"os/signal"`. Add these lines in `run` immediately before the call to `app.Serve` or `jobs.Serve`, after command handling.
+
+```go
+ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+defer stop()
+```
+
+Run `gofmt -w main.go`, test and rebuild. See the [blog](blog/main.go) and the [shutdown check](internal/check/shutdown.go). Installing auth again would collide with existing session routes. The generated [Dockerfile](blog/Dockerfile) continues to use SIGINT.
+
 ### Package the app with Docker
 
 For an app created with `tram new`, run `go tool tram generate dockerfile` from the app root. This adds one editable file. Existing `Dockerfile` and `dockerfile` paths are left alone, even if they contain a previous version of the recipe. The [blog already has its copy](blog/Dockerfile). Start in `blog/` to try it.
@@ -748,7 +761,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | --- | --- |
 | `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. |
 | `d3` | Confirms a stale field breaks compilation, then introduces a syntax error. Detects a stale view without touching it. Checks failed migration, deleted outputs, byte-for-byte regeneration, recovery from a broken view, a no-op migration, a working build and a failing app test through the CLI. [Both migration commands](internal/check/refusal.go) must leave an untracked app table, its row and the generated files untouched. |
-| `cgo` | Builds with cgo disabled, checks the executable metadata and exercises migration, forms and both discussion views from the standalone binary. |
+| `cgo` | Builds with cgo disabled, checks the executable metadata and exercises migration, forms and both discussion views from the standalone binary. On Linux it [stops the server during a reply](internal/check/shutdown.go) and checks the saved reply after restart. |
 | `devloop` | Times five controller saves through the changed HTTP response. Every Linux sample must be under one second. For a slow controller or view edit, [read the build breakdown](DECISIONS.md#account-for-time-after-linking). |
 | `viewloop` | Edits the index HTML and times the full generation command, rebuild, restart and HTTP check. See [timing history](DEV_LOOP.md). |
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
