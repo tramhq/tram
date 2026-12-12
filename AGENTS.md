@@ -32,11 +32,17 @@ Before a generator makes an everyday convention expensive to change, give a fres
 
 1. **Start from Git.** Fetch, check local changes and open PRs, then verify the last result against its commit. Preserve work in progress. Choose one missing step a developer can demonstrate in the blog or in a relevant exercise from sections 4 and 13. Keep earlier checks running.
 2. **Show the app first.** Write the desired app file or command and a failing example. Before a generator copies the choice, compare the alternatives in section 6 and record the decision, its cost, the stale-build recovery and the test in `DECISIONS.md`. Show Drew the real file for everyday choices.
-3. **Separate building from checking.** Give each implementer a distinct part of the app and a private worktree. Give another agent the promised behavior and ask them to make it fail on the old app. Review the combined change from a clean copy for defaults, ownership, generated drift and unlogged choices. Run the [checks](README.md#checks) on both databases and inspect the individual CI jobs, including Windows and the benchmark. Record timings in `DEV_LOOP.md`. Identify the exact step of any expected failure. Investigate every other failure.
+3. **Separate building from checking.** Give each implementer a distinct part of the app and a private worktree. Give another agent the promised behavior and ask them to make it fail on the old app. Review the combined change from a clean copy for defaults, ownership, generated drift and unlogged choices. Run the [checks](README.md#checks) on both databases and inspect all four Linux jobs, including the benchmark. Record timings in `DEV_LOOP.md`. Identify the exact step of any expected failure. Investigate every other failure.
 4. **Close the loop on GitHub.** Keep one small PR per coherent change. Push and compare the remote commit with local HEAD. Merge reversible work after the checks above, preserving history and respecting branch protection. Verify the result on main. Say explicitly what is local, pushed, merged or still unverified.
 5. **Leave a starting point.** Replace the current state in `NEXT.md` with evidence, unresolved choices and the next runnable step. Send Drew the result, the example and only the decisions he owns. Propose exact vision wording separately and leave `VISION.md` untouched pending his yes. Continue independent work.
 
 When a trial depends on another local change, keep its base explicit. Before opening a PR, bring in the verified main commit and inspect the difference from main. In a clean copy, run `go -C blog tool tram generate --check` before any command that regenerates code. Recheck the app's own tests. Run timing checks separately from cold installs. Report every miss and the timing of any unchanged repeat.
+
+## Keep local builds small
+
+Use [one disposable build cache](CONTRIBUTING.md#repeated-local-builds) per batch of repeated builds. Share it across the team’s worktrees and keep the module cache. Put temporary builds under the same private directory. Keep source, evidence and app data elsewhere. Check disk use between trials. At 4 GiB of scratch space, finish active builds and clear that batch’s disposable outputs before another trial. This is a cleanup point, not a hard limit on a single build. Warm the new cache before timing saves.
+
+Close disposable services and remove finished worktrees promptly. At handover, preserve unfinished source, untracked files, base revisions and evidence. Verify recovery before removing anything. Leave shared caches and other people’s work alone.
 
 ## How I review a change
 
@@ -48,11 +54,11 @@ Use the [PR description](.github/PULL_REQUEST_TEMPLATE.md) as the review record.
 
 ## Which checks to expect
 
-**Prioritize Linux, including WSL2.** Start there for new features, deployments and performance work. Keep the native Windows correctness check and report its timings. Apply the [one-second limit](VISION.md#5-architectural-invariants) to each Linux edit. Investigate a failed run before repeating it and keep the original result visible.
+**Test on Linux, including WSL2.** Apply the [one-second limit](VISION.md#5-architectural-invariants) to each Linux edit. Investigate a failed run before repeating it and keep the original result visible.
 
-Open a PR to `main` once the change is safe to share, in draft if useful. A push to a feature branch alone gets no hosted checks. For an earlier check on a trusted ref, dispatch `reference.yml`. Before merging, verify the five [jobs](DECISIONS.md#check-live-replies-after-the-race-detector) on the current proposed merge. Check the reference blog, **Race detector and Phase 3**, formatting and analysis, empty-directory benchmark and Windows. Verify both steps of the combined job. Match the checkout in each job to the proposed merge. Resolve conflicts and recheck any changes requested in review. If you retarget a PR or its base advances, push an updated branch or reopen the PR to test the new merge. Review code and workflow changes before approving a fork run. Keep the token read-only and secrets out of PR jobs.
+Open a PR to `main` once the change is safe to share, in draft if useful. A push to a feature branch alone gets no hosted checks. For an earlier check on a trusted ref, dispatch `reference.yml`. Before merging, verify the four [Linux jobs](DECISIONS.md#verify-four-linux-jobs) on the current proposed merge. Check the reference blog, **Race detector and Phase 3**, formatting and analysis, and the empty-directory benchmark. Verify both steps of the combined job. Match the checkout in each job to the proposed merge. Resolve conflicts and recheck any changes requested in review. If you retarget a PR or its base advances, push an updated branch or reopen the PR to test the new merge. Review code and workflow changes before approving a fork run. Keep the token read-only and secrets out of PR jobs.
 
-Check all four Linux jobs on `main`. Compare its file tree with the merge tested on the PR. If the trees differ, the comparison is unavailable or someone pushed directly, run `gh workflow run windows.yml --ref main` and verify the result against the commit. A manual run uses the selected ref at dispatch time.
+Check all four Linux jobs on `main`. Compare its file tree with the merge tested on the PR. If they differ or verification is unavailable, inspect the intervening changes and confirm which revision passed before reporting the result.
 
 If hosted checks cannot start, keep the work local and the merge pending. Record which commit was tested locally and which jobs still need a runner. Check the latest revision when service returns.
 

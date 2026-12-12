@@ -286,7 +286,7 @@ The **Round 1 status** lines link to the new evidence. The original proposal sta
 * **Round 2 update:** [D38](#d38-public-ci-and-platform-checks) changes the Windows budget check under D29.
 * **Status:** Confirmed. Extends [D24](#d24-which-checks-run-together).
 * **Question:** how can we compare a view edit with a controller edit and keep known failures visible?
-* **Decision:** use the same timer and HTTP assertion for both files. `viewloop` changes real markup in a disposable copy. The full local command runs both timings. [Reference CI](.github/workflows/reference.yml) tests both databases, migrated schema, standalone deployment and both Linux timings. Separate jobs expose the [section 10](.github/workflows/gaps.yml) and [Windows](.github/workflows/windows.yml) results without accepting failures as successes.
+* **Decision:** use the same timer and HTTP assertion for both files. `viewloop` changes real markup in a disposable copy. The full local command runs both timings. [Reference CI](.github/workflows/reference.yml) tests both databases, migrated schema, standalone deployment and both Linux timings. Separate jobs expose the [section 10](.github/workflows/gaps.yml) and [Windows](https://github.com/tramhq/tram/blob/c865fb0549c22c9ee9982c28b9220b355f2853c2/.github/workflows/windows.yml) results without accepting failures as successes.
 * **Why:** a controller-only build does not establish the cost of editing a view. A single failing step can also prevent later checks from running. The first hosted suite passed, followed by the paired timing run. Retain the [history](DEV_LOOP.md) by round instead of replacing prior measurements.
 * **Follows from:** sections 4 and 10, invariants 8 and 9.
 
@@ -300,6 +300,8 @@ The **Round 1 status** lines link to the new evidence. The original proposal sta
 * **Follows from:** section 2, questions 2 and 3, sections 4 and 9, invariant 9.
 
 ## D29. Linux is the reference environment
+
+> [Current Linux scope](#verify-four-linux-jobs) supersedes the native Windows requirements below.
 
 * **Status:** Confirmed by Drew, 2026-12-11. Resolves [D26](#d26-platform-scope-of-the-dev-loop). `VISION.md` invariant 8 was changed to match.
 * **Question:** which platforms does the sub-second promise cover?
@@ -394,6 +396,8 @@ The first live HTML miss in the integrated trial took 1,102 ms. The write alone 
 
 ## D38. Public CI and platform checks
 
+> [Current Linux scope](#verify-four-linux-jobs) supersedes the native Windows requirements below.
+
 * **Hosted follow-up** [D39](#d39-ci-toolchain-patches) records the first failure and the toolchain fix.
 * **Status:** Confirmed locally for Linux. Hosted runs and native Windows measurements are pending. Updates [D27](#d27-hosted-checks-and-view-timing) under [D29](#d29-linux-is-the-reference-environment).
 * **Decision:** pin [checkout](https://github.com/actions/checkout/commit/3d3c42e5aac5ba805825da76410c181273ba90b1) and [setup-go](https://github.com/actions/setup-go/commit/d8cbb8045d7f43706b9177cceb36c1f91a6644d5) to commits, disable persisted checkout credentials and retain read-only permissions. Dependabot covers Actions and both Go modules. Check gofmt, vet and govulncheck across both modules. Enable cgo only for the race detector on both databases. The default build and standalone proof stay cgo-free.
@@ -404,7 +408,7 @@ The first live HTML miss in the integrated trial took 1,102 ms. The write alone 
 
 **Decision.** Use [pull requests](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) to test the proposed merge with the base branch. Keep the commands, permissions and time limits from D38. The table includes the [independent race job](#run-race-tests-alongside-the-blog).
 
-| Event | [Reference, race and quality](.github/workflows/reference.yml) | [Section 10](.github/workflows/gaps.yml) | [Windows](.github/workflows/windows.yml) |
+| Event | [Reference, race and quality](.github/workflows/reference.yml) | [Section 10](.github/workflows/gaps.yml) | [Windows](https://github.com/tramhq/tram/blob/c865fb0549c22c9ee9982c28b9220b355f2853c2/.github/workflows/windows.yml) |
 | --- | --- | --- | --- |
 | PR to main | All three | Yes | Yes |
 | Push to main | All three | Yes | Manual if needed |
@@ -436,6 +440,12 @@ This revises the [earlier split](#run-race-tests-alongside-the-blog). Keep five 
 The blog job still checks submitted generated files, tests both modules and measures edits on its own runner. Running another process alongside those edits would affect the measurements. A new job would repeat runner and database setup. [Recent job timings](DEV_LOOP.md#moving-the-live-check) suggest that moving just Phase 3 can shorten the wait. The second runner may pay for a cold Go build. Judge the result by the full wait and summed runner time over several changes.
 
 On a disposable copy a malformed blog module made the real Phase 3 command fail at its first live check. Simulating a failure in each race command stopped that shell step. The following step retained the non-race environment. A stale blog view still failed the separate generation check. Verify both parts of the combined job on [the proposed merge](AGENTS.md#which-checks-to-expect). Follows sections 4, 5 and 12.
+
+### Verify four Linux jobs
+
+[Section 5, invariant 8](VISION.md#5-architectural-invariants) names Linux, including WSL2, as the reference environment and excludes native Windows from support and testing. This supersedes native Windows checks in D27, D29 and the earlier D38 decisions. Keep their measurements as history. A separate native runner would test a platform outside that scope.
+
+Require the same four Linux jobs on each proposed merge and on `main`. The [reference workflow](.github/workflows/reference.yml) runs the blog, the combined race and Phase 3 job, and formatting and analysis. The [section 10 benchmark](.github/workflows/gaps.yml) starts from an empty directory. Keep both databases and the one-second limit for each Linux save. Hosted runners exercise Linux. Record local WSL2 measurements separately.
 
 ## D39. CI toolchain patches
 

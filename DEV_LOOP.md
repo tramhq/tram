@@ -2,7 +2,7 @@
 
 > Earlier Tram revisions, module versions, PR numbers and CI runs refer to private development. Use the checkout to try Tram. The earlier IDs are historical only. See [current checks](README.md#checks) to test it locally.
 
-Run `go run ./internal/check devloop viewloop watchloop` from the repository root. The first two checks break down the cost of rebuilding and restarting the blog. The third measures actual saves through a running `tram dev`. Each uses a disposable copy and checks the changed heading over HTTP. On Linux, including WSL2, all five warm edits of each kind must take **less than 1,000 ms each**. A fast median cannot hide a slow save. Other platforms report the same measurements and enforce the HTTP checks without gating on duration ([D29](DECISIONS.md#d29-linux-is-the-reference-environment)).
+Run `go run ./internal/check devloop viewloop watchloop` from the repository root. The first two checks break down the cost of rebuilding and restarting the blog. The third measures actual saves through a running `tram dev`. Each uses a disposable copy and checks the changed heading over HTTP. On Linux, including WSL2, all five warm edits of each kind must take **less than 1,000 ms each**. A fast median cannot hide a slow save. See the [current Linux checks](DECISIONS.md#verify-four-linux-jobs). Earlier measurements on other platforms are historical.
 
 To investigate a slow live save, run `go run ./internal/check watchtrace` separately. Read [the trace](DECISIONS.md#trace-a-running-build) alongside the saved HTTP timings. The four intervals divide the build. The optional install numbers split the last interval further. The trace adds file operations and keeps the same one-second limit. A failed check still reports the later saves when it can.
 
@@ -98,7 +98,7 @@ The same two headings and HTTP assertions now exercise a shared layout, the byli
 | In-process module path lookup | 498, 497, 502, 509, 493 | 503, 493, 525, 514, 521 | 4, 5, 4, 5, 5 |
 | Handover rerun | 497, 491, 525, 499, 492 | 494, 486, 498, 539, 517 | 5, 4, 5, 4, 5 |
 
-The view median went from 442 ms for the original Go-string view to 514 ms for HTML including generation. The app and build graph also changed. The two round 2 rows isolate the cost of invoking the Go command more closely, though build and link times vary between runs. No native Windows timing was available locally. The [Windows job](.github/workflows/windows.yml) reports it on CI.
+The view median went from 442 ms for the original Go-string view to 514 ms for HTML including generation. The app and build graph also changed. The two round 2 rows isolate the cost of invoking the Go command more closely, though build and link times vary between runs. No native Windows timing was available locally. The [former Windows job](https://github.com/tramhq/tram/blob/c865fb0549c22c9ee9982c28b9220b355f2853c2/.github/workflows/windows.yml) reported it on CI.
 
 
 ## Round 4, inline comments
