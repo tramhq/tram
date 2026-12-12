@@ -16,7 +16,7 @@
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
-**Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. Verify all five jobs on the current proposed merge. The race job also runs Phase 3. Keep the split for now. The [first five reviews](DEV_LOOP.md#review-time-after-moving-phase-3) finished in a median of 287 seconds, with Windows finishing before the last Linux job each time. Prioritize Linux, including WSL2. Check every save against one second. Verify correctness and report timings on native Windows.
+**Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. Verify [four Linux jobs](AGENTS.md#which-checks-to-expect) on the proposed merge and on `main`. Check both the race detector and Phase 3. Every measured Linux save, including on WSL2, must reach HTTP in under one second.
 
 **Try next.** Start with `go -C blog tool tram generate --check`. Give a maintainer an unbuildable app and two disposable databases, one with a pending migration and one with an applied version the app lacks. Ask which work is pending and where to stop. Compare app files and database contents afterwards.
 

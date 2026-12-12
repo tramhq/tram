@@ -174,7 +174,7 @@ Each invariant states a promise and the reason for it. The reason is the part to
 
 8. **Sub-second dev loop.** Edit, save, refresh takes under one second on the reference app, on Linux. Codegen and compilation stay incremental; avoid heavyweight build graphs that break the flow.
    *Why:* the fast loop is half of why Rails feels like Rails. Once it slows down, people stop experimenting.
-   *Boundary:* Linux is the reference environment, and that includes WSL2, which is how Windows developers are expected to work with Tram, as with Rails. Other platforms, native Windows included, are measured and reported every round but are not part of the promise.
+   *Boundary:* Linux is the reference environment, including WSL2. The edit budget applies to every Linux save. Native Windows is outside Tram’s support and testing scope.
 
 9. **Every promise is checked by something that can fail.** Each invariant and each acceptance criterion is enforced by a test, a lint, a benchmark, or a script in the repo. A promise with no check is a wish: add the check before relying on the promise. Never weaken a check to make work pass. If a check is wrong, change it in the open and log why. If a promise cannot be met, report it with numbers.
    *Why:* prose drifts, and many agents will each read this doc a little differently. Checks are the one reading everyone shares.
