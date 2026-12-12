@@ -1,0 +1,13 @@
+package migrate
+
+import "github.com/tramhq/tram/db"
+
+func init() {
+	db.Migration("[[.Version]]", func(m *db.Migrator) error {
+		return m.CreateTable("[[.Table]]", func(t *db.Table) {
+			[[if .Parent]]t.References("[[.ParentKey]]").Null(false).ForeignKey(true)
+			[[end]][[range .Fields]]t.[[.Column]]("[[.Key]]").Null(false)
+			[[end]]t.Timestamps()
+		})
+	})
+}

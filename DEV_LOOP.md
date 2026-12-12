@@ -1,0 +1,1012 @@
+# Dev-loop measurements
+
+> Earlier Tram revisions, module versions, PR numbers and CI runs refer to private development. Use the checkout to try Tram. The earlier IDs are historical only. See [current checks](README.md#checks) to test it locally.
+
+Run `go run ./internal/check devloop viewloop watchloop` from the repository root. The first two checks break down the cost of rebuilding and restarting the blog. The third measures actual saves through a running `tram dev`. Each uses a disposable copy and checks the changed heading over HTTP. On Linux, including WSL2, all five warm edits of each kind must take **less than 1,000 ms each**. A fast median cannot hide a slow save. Other platforms report the same measurements and enforce the HTTP checks without gating on duration ([D29](DECISIONS.md#d29-linux-is-the-reference-environment)).
+
+Append each round's results below. Compare like hosts, Go versions and edits. Keep the measurements from earlier rounds when the app grows. Round 1 is a floor for planning. It has the smallest feature set and pays no generation or watcher cost.
+
+The current direct checks print a separate [save time](DECISIONS.md#tell-a-file-write-from-a-build). A five-number breakdown below is the source write, generation, Go build excluding the link action, link action and restart through HTTP. Earlier four-number rows group the write with the build. In either version the total is the time from the start of the save to the changed response. Durations round independently.
+
+## History
+
+All times are milliseconds. The middle four columns break down a median edit. Each duration is rounded independently. Build includes all time before restart outside generation and the Go link action. Restart includes the verified HTTP response.
+
+| Round | Environment | Edit | Generate | Build | Link | Restart | Median | Worst | Result |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | [Docker Linux](DECISIONS.md#d23-controller-edit-to-http), Go 1.27.5 | Controller | 0 | 215 | 309 | 9 | 532 | 568 | Pass |
+| 1 | [Windows native](DECISIONS.md#d23-controller-edit-to-http), Go 1.27.5 | Controller | 0 | 406 | 491 | 167 | 1,064 | 1,199 | Fail |
+| 1 | First GitHub Linux run, Go 1.27.4 | Controller | 0 | 214 | 289 | 6 | 509 | 522 | Pass |
+| 1 | GitHub Linux with declared routes, Go 1.27.4 | Controller | 0 | 197 | 251 | 5 | 453 | 509 | Pass |
+| 1 | Same GitHub Linux run, Go 1.27.4 | View | 0 | 180 | 255 | 5 | 440 | 446 | Pass |
+| 1 | Windows native with declared routes, Go 1.27.5 | Controller | 0 | 376 | 486 | 152 | 1,014 | 1,070 | Fail |
+| 1 | Same native Windows run | View | 0 | 405 | 485 | 157 | 1,047 | 1,115 | Fail |
+| 1 | PR Linux, Go 1.27.4 | Controller | 0 | 176 | 226 | 5 | 406 | 426 | Pass |
+| 1 | Same PR Linux run | View | 0 | 167 | 227 | 5 | 399 | 409 | Pass |
+| 1 | PR Windows, Go 1.27.4 | Controller | 0 | 355 | 357 | 130 | 842 | 976 | Pass |
+| 1 | Same PR Windows run | View | 0 | 362 | 404 | 77 | 844 | 932 | Pass |
+| 1 | Windows native after D28 and LF normalization, Go 1.27.5 | Controller | 0 | 391 | 538 | 170 | 1,098 | 1,146 | Fail |
+| 1 | Same native Windows run | View | 0 | 410 | 480 | 153 | 1,043 | 1,096 | Fail |
+| 1 | WSL2, Linux filesystem, `17d68b1`, Go 1.27.5 | Controller | 0 | 221 | 222 | 6 | 449 | 466 | Pass |
+| 1 | Same WSL2 run | View | 0 | 206 | 229 | 7 | 442 | 444 | Pass |
+| 2 | WSL2, Linux filesystem, Go 1.27.5 | Controller | 0 | 232 | 260 | 7 | 498 | 509 | Pass |
+| 2 | Same WSL2 run | HTML view | 5 | 235 | 268 | 6 | 514 | 525 | Pass |
+| 2 | WSL2 handover, `ea163c3`, Go 1.27.5 | Controller | 0 | 232 | 259 | 6 | 497 | 525 | Pass |
+| 2 | Same WSL2 run | HTML view | 5 | 225 | 261 | 7 | 498 | 539 | Pass |
+| 2 | GitHub Linux, `ea163c3`, Go 1.27.4 | Controller | 0 | 247 | 337 | 6 | 590 | 677 | Pass |
+| 2 | Same Linux run | HTML view | 7 | 229 | 341 | 6 | 583 | 594 | Pass |
+| 2 | PR Windows, `ea163c3`, Go 1.27.4 | Controller | 0 | 384 | 407 | 143 | 934 | 1,408 | Report only |
+| 2 | Same PR Windows run | HTML view | 16 | 372 | 521 | 122 | 1,031 | 1,122 | Report only |
+| 2 | Final PR Linux, `1830a91`, Go 1.27.5 | Controller | 0 | 164 | 249 | 4 | 417 | 429 | Pass |
+| 2 | Same Linux run | HTML view | 4 | 139 | 241 | 4 | 389 | 400 | Pass |
+| 2 | Final PR Windows, `1830a91`, Go 1.27.5 | Controller | 0 | 395 | 463 | 170 | 1,028 | 1,113 | Report only |
+| 2 | Same Windows run | HTML view | 19 | 388 | 529 | 143 | 1,080 | 1,338 | Report only |
+| 3 | WSL2, model validation and CLI, Go 1.27.5 | Controller | 0 | 224 | 257 | 7 | 487 | 547 | Pass |
+| 3 | Same WSL2 run | HTML view | 5 | 228 | 246 | 6 | 485 | 493 | Pass |
+| 3 | PR Linux, `21a6b0a`, Go 1.27.5 | Controller | 0 | 141 | 224 | 6 | 371 | 379 | Pass |
+| 3 | Same PR Linux run | HTML view | 5 | 133 | 231 | 5 | 373 | 375 | Pass |
+| 3 | PR Windows, `21a6b0a`, Go 1.27.5 | Controller | 0 | 557 | 502 | 148 | 1,208 | 1,215 | Report only |
+| 3 | Same PR Windows run | HTML view | 23 | 568 | 480 | 136 | 1,208 | 1,242 | Report only |
+| 4 | WSL2 with Turbo, Go 1.27.5 | Controller | 0 | 1,049 | 646 | 13 | 1,708 | 1,777 | Fail |
+| 4 | Same WSL2 run | HTML view | 7 | 967 | 530 | 40 | 1,543 | 1,618 | Fail |
+| 4 | WSL2, first paired comparison | Controller | 0 | 451 | 379 | 12 | 842 | 882 | Pass |
+| 4 | Same WSL2 run | HTML view | 7 | 358 | 371 | 10 | 746 | 960 | Pass |
+| 4 | PR Linux, `72007b8`, Go 1.27.5 | Controller | 0 | 185 | 295 | 6 | 486 | 512 | Pass |
+| 4 | Same PR Linux run | HTML view | 6 | 191 | 275 | 6 | 477 | 536 | Pass |
+| 4 | PR Windows, `72007b8`, Go 1.27.5 | Controller | 0 | 765 | 814 | 494 | 2,073 | 3,666 | Report only |
+| 4 | Same PR Windows run | HTML view | 16 | 322 | 467 | 149 | 953 | 1,040 | Report only |
+| 5 | WSL2, new app and scaffolds, Go 1.27.5 | Controller | 0 | 223 | 253 | 6 | 482 | 499 | Pass |
+| 5 | Same WSL2 run | HTML view | 5 | 228 | 260 | 7 | 499 | 528 | Pass |
+| 5 | PR Linux, `e4dd0eb`, Go 1.27.5 | Controller | 0 | 195 | 290 | 6 | 491 | 495 | Pass |
+| 5 | Same PR Linux run | HTML view | 6 | 190 | 290 | 6 | 492 | 494 | Pass |
+| 5 | PR Windows, `e4dd0eb`, Go 1.27.5 | Controller | 0 | 389 | 405 | 178 | 972 | 1,066 | Report only |
+| 5 | Same PR Windows run | HTML view | 18 | 384 | 389 | 118 | 910 | 1,071 | Report only |
+| 6 | WSL2, `09e12c8`, Go 1.27.5 | Controller | 0 | 219 | 250 | 7 | 476 | 481 | Pass |
+| 6 | Same WSL2 run | HTML view | 5 | 214 | 249 | 7 | 475 | 488 | Pass |
+| 6 | WSL2, `c2e6f5e`, Go 1.27.5 | Controller | 0 | 513 | 544 | 11 | 1,067 | 1,657 | Fail |
+| 6 | Same WSL2 run | HTML view | 7 | 418 | 420 | 11 | 857 | 1,018 | Fail |
+| 6 | Final PR Linux, `c2e6f5e` | Controller | 0 | 207 | 226 | 5 | 439 | 639 | Pass |
+| 6 | Same PR Linux run | HTML view | 5 | 137 | 214 | 5 | 361 | 655 | Pass |
+| 6 | Final PR Windows, `c2e6f5e` | Controller | 0 | 366 | 519 | 140 | 1,025 | 1,041 | Report only |
+| 6 | Same PR Windows run | HTML view | 17 | 479 | 514 | 150 | 1,159 | 1,274 | Report only |
+
+## Round 1, December 11, 2026
+
+The paired measurements use SQLite and the same `/posts` response. The [controller edit](blog/app/controllers/posts.go) changes “Posts”. The original view edit in `blog/app/views/posts/index.go` (now [HTML](blog/app/views/posts/index.html)) changes “New post”. The check requires the unique edited text inside the expected heading. No application sources in the checkout are modified.
+
+| Environment | Controller samples in order | View samples in order |
+| --- | --- | --- |
+| GitHub Linux, amd64 | 509, 481, 453, 447, 451 | 440, 440, 437, 444, 446 |
+| Windows, i7-10700K, NTFS | 1014, 1048, 1070, 1013, 987 | 1047, 1101, 1032, 1115, 1036 |
+| PR Linux, amd64, `8cf35e4` | 426, 400, 406, 407, 405 | 397, 409, 399, 396, 402 |
+| PR Windows, amd64, `8cf35e4` | 976, 840, 842, 860, 792 | 829, 844, 844, 812, 932 |
+| Windows, i7-10700K, NTFS, D28 checkout | 1056, 1124, 1146, 1089, 1098 | 1028, 1075, 1096, 1039, 1043 |
+| WSL2, amd64, `17d68b1` | 443, 466, 449, 451, 440 | 442, 438, 435, 442, 444 |
+
+[D23](DECISIONS.md#d23-controller-edit-to-http) records the original methodology. [D26](DECISIONS.md#d26-platform-scope-of-the-dev-loop) records the open question about supported platforms.
+
+
+## Round 2, December 11, 2026
+
+The same two headings and HTTP assertions now exercise a shared layout, the byline migration and the expanded router. Each [HTML edit](blog/app/views/posts/index.html) runs the prebuilt CLI as a new process after saving and before building. The timer includes reading the declarations, generating and formatting all ten outputs, comparing them and replacing the changed file. Controller edits need no generation. There is still no watcher.
+
+| WSL2, amd64, Go 1.27.5 | Controller samples in order | View samples in order | Generation per view edit |
+| --- | --- | --- | --- |
+| Initial implementation with `go mod edit -json` | 488, 495, 519, 496, 495 | 590, 615, 612, 611, 563 | 72, 72, 65, 74, 64 |
+| In-process module path lookup | 498, 497, 502, 509, 493 | 503, 493, 525, 514, 521 | 4, 5, 4, 5, 5 |
+| Handover rerun | 497, 491, 525, 499, 492 | 494, 486, 498, 539, 517 | 5, 4, 5, 4, 5 |
+
+The view median went from 442 ms for the original Go-string view to 514 ms for HTML including generation. The app and build graph also changed. The two round 2 rows isolate the cost of invoking the Go command more closely, though build and link times vary between runs. No native Windows timing was available locally. The [Windows job](.github/workflows/windows.yml) reports it on CI.
+
+
+## Round 4, inline comments
+
+The first WSL2 run missed the limit on every save. The controller edit had no generation step. Both compile and link costs increased. The unchanged check was repeated once, then run on clean copies of the previous code and the candidate in both orders. Times below are median / worst in milliseconds. The comparisons show substantial variation on both versions. They do not establish the cause of the original miss.
+
+| WSL2, Go 1.27.5 | Controller | HTML view |
+| --- | ---: | ---: |
+| First run with Turbo | 1,708 / 1,777 | 1,543 / 1,618 |
+| Immediate repeat | 994 / 1,233 | 822 / 994 |
+| Before, `21a6b0a` | 803 / 823 | 825 / 981 |
+| With Turbo | 842 / 882 | 746 / 960 |
+| With Turbo | 706 / 782 | 737 / 816 |
+| Before, `21a6b0a` | 685 / 763 | 709 / 742 |
+
+## Round 6, live saves
+
+[The live check](internal/check/watchloop.go) starts the CLI once after migration. Each timer begins immediately before writing the source and ends when HTTP returns the new heading on the original address. The first save of each kind uses a rename. After four controller saves the check introduces an undefined name. It requires the diagnostic and the last good page. The fifth controller save repairs the error with a new heading. The same check runs on the freshly scaffolded blog after deployment and browser verification.
+
+Live measurements in milliseconds include detection, generation, building, switching the app and polling HTTP. The build breakdown above is a separate run. Subtracting medians cannot isolate the watcher's overhead.
+
+| Environment | App | Controller median / worst | HTML median / worst | Result |
+| --- | --- | ---: | ---: | --- |
+| WSL2, `09e12c8`, Go 1.27.5 | Reference | 504 / 535 | 504 / 510 | Pass |
+| Same WSL2 run | New | 492 / 512 | 501 / 517 | Pass |
+| PR Linux, `771c251` | Reference | 607 / 609 | 610 / 1,088 | Fail |
+| Push Linux, same commit | Reference | 521 / 556 | 512 / 515 | Pass |
+| PR Linux, same commit | New | 594 / 600 | 579 / 585 | Pass |
+| PR Windows, same commit | Reference | 1,004 / 1,079 | 977 / 1,003 | Report only |
+| WSL2, `771c251`, first verification | Reference | 504 / 536 | 489 / 507 | Pass |
+| Same WSL2 run | New | 512 / 522 | 512 / 513 | Pass |
+| WSL2, `771c251`, later comparison | Reference | 1,769 / 1,825 | 1,760 / 2,090 | Fail |
+| WSL2, two matching reads, overlapping run | Reference | 1,686 / 1,823 | 1,580 / 1,923 | Fail |
+| WSL2, `c2e6f5e` | Reference | 860 / 965 | 829 / 892 | Pass |
+| Same WSL2 run | New | 709 / 802 | 677 / 741 | Pass |
+| PR Linux, `c2e6f5e` | Reference | 427 / 446 | 431 / 441 | Pass |
+| Push Linux, same commit | Reference | 682 / 717 | 658 / 719 | Pass |
+| PR Linux, same commit | New | 494 / 525 | 488 / 509 | Pass |
+| PR Windows, same commit | Reference | 1,308 / 3,907 | 1,099 / 1,137 | Report only |
+
+Independent review held an upload open across two edits. On `e040b82` the saves took 512 ms and 5.47 s. The second build waited for the original request to drain. [The fix](internal/dev/dev.go) retires the previous app in the background. On `09e12c8` the same experiment took 533 ms and 644 ms. This separate probe started just after writing and polled every 20 ms. `TestSwitchDuringRequest` checks the ordering deterministically.
+
+The first failed PR run recorded six successful rebuilds for five HTML saves. The first of those saves followed the controller repair. A watcher reading during truncation can see a partial file even when the compiler sees the final one. `TestWatchCoalescesPartialSaves` reproduces that extra attempt. The hosted log cannot establish which file triggered it. Confirm changed inputs with a second read 5 ms later. Keep the pre-build snapshot so another edit during compilation still counts.
+
+The slower WSL2 comparison showed a different pattern. The unmodified controller check without a watcher took 1,391–1,622 ms. HTML took 1,506–1,893 ms including 8–12 ms for generation. Only the live measurements overlapped another live run. They showed one rebuild per edit. These numbers cannot isolate a change in the watcher's cost.
+
+The separate controller and HTML build checks on `c2e6f5e` also missed the budget while both live apps passed. Temporary trials varying Go parallelism on `771c251` did not fix slow builds. The default, four, two, eight and default settings gave controller medians of 1,612, 1,602, 2,050, 1,764 and 1,629 ms. No defaults changed. A later alternating comparison of clean copies on WSL2 passed all 80 samples. Both versions sped up. Worst times in milliseconds follow in run order.
+
+| Revision | Controller build through HTTP | HTML build through HTTP | Live controller | Live HTML |
+| --- | ---: | ---: | ---: | ---: |
+| `771c251` | 559 | 567 | 629 | 583 |
+| `c2e6f5e` | 593 | 568 | 600 | 596 |
+| `c2e6f5e` | 597 | 569 | 595 | 552 |
+| `771c251` | 568 | 522 | 562 | 551 |
+
+## View recovery and Phase 2 baseline
+
+PR 7 extended the live check with a real view rename, deletion and recovery after the ten timed saves. The Linux benchmark reached the saved browser reply in 14.401 seconds. Each pair below gives median / worst in milliseconds. For the two build checks, parentheses split the median into generation, compilation, link and restart through HTTP.
+
+| Environment | Controller build | HTML build | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 457 / 556 (0, 211, 241, 5) | 383 / 406 (7, 141, 230, 5) | 441 / 446 | 438 / 447 | Pass |
+| Push Linux | — | — | 659 / 691 | 650 / 661 | Pass |
+| New app on Linux | — | — | 560 / 570 | 550 / 553 | Pass |
+| Windows | 1,069 / 1,843 (0, 426, 531, 112) | 1,093 / 1,223 (23, 445, 492, 133) | 1,226 / 1,528 | 1,077 / 1,222 | Report only |
+| WSL2, reference | 1,654 / 1,978 (0, 999, 612, 43) | 1,535 / 1,677 (9, 853, 662, 11) | 1,694 / 1,848 | 1,625 / 1,791 | Fail |
+| Same WSL2 run, new app | — | — | 1,752 / 2,132 | 1,803 / 1,914 | Fail |
+
+The WSL2 run failed on build time even without a watcher. Aggregate host CPU usage reached 100% during investigation. That observation alone does not identify a cause. The same reference tree later passed all live saves in the comparisons below. The one-second limit and system configuration stayed unchanged.
+
+## Choosing the notification queue
+
+All live checks used Go 1.27.5 on WSL2. First, adding a minimal River v0.51.2 worker to an already slow baseline increased controller median / worst from 1,688 / 2,089 to 2,456 / 2,722 ms. HTML went from 1,521 / 1,876 to 2,228 / 2,591 ms. A separate run of the check authoring branch alongside other work reached 992 ms for controllers and 1,215 ms for HTML. These runs cannot isolate the worker's cost.
+
+A second comparison used an early integrated River worker. An unmodified blog reached 646 / 714 ms for controllers and 691 / 1,037 ms for HTML. With River the two pairs were 891 / 1,187 and 998 / 1,059, then 904 / 946 and 940 / 960. The original blog finished at 677 / 792 and 665 / 730. Both versions missed at least once.
+
+The final comparison held other test work and ran the same check in the order shown below. Both notification candidates used identical controllers, mail, migration wiring, dev CLI and view sources. Only the jobs package and module dependencies differed. The baseline is `24302d0`. Package counts include the standard library. Binary sizes are bytes with cgo disabled and default link flags.
+
+| Live check | Controller median / worst | HTML median / worst | Packages | Binary bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 552 / 568 | 553 / 565 | 250 | 21,124,626 |
+| SQL | 573 / 641 | 581 / 618 | 255 | 21,327,490 |
+| River | 823 / 919 | 742 / 816 | 344 | 30,131,427 |
+| River | 728 / 758 | 706 / 723 | 344 | 30,131,427 |
+| SQL | 526 / 543 | 524 / 541 | 255 | 21,327,490 |
+| Baseline | 524 / 531 | 530 / 537 | 250 | 21,124,626 |
+
+All 60 saves passed in this series. [D53](DECISIONS.md#d53-commit-a-comment-and-its-notification-together) keeps SQL. Preserve the failed samples above when assessing the remaining budget.
+
+## Queued replies
+
+| Environment | Controller build | HTML build | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| WSL2, `95a840d` | 595 / 606 (0, 265, 321, 9) | 542 / 559 (5, 248, 281, 8) | 579 / 1,247 | 554 / 703 | Fail |
+| Same run, new app | — | — | 538 / 659 | 557 / 597 | Pass |
+| WSL2, `95a840d` again | — | — | 583 / 702 | 546 / 595 | Pass |
+| WSL2, `24302d0` | — | — | 561 / 590 | 528 / 557 | Pass |
+| WSL2, `95a840d` again | — | — | 524 / 547 | 562 / 624 | Pass |
+| WSL2, preview link, `1549d3b` | 533 / 632 (0, 244, 282, 7) | 519 / 531 (6, 223, 283, 7) | 546 / 594 | 542 / 596 | Pass |
+| Same run, new app | — | — | 518 / 559 | 528 / 531 | Pass |
+
+The initial miss was the first controller rename. The log showed one rebuild per save. Another developer test ran during that suite. The three subsequent live checks ran serially with other builds paused, including the same first rename. The full suite with the preview link passed. It included both databases, deployment, browser, the empty-directory benchmark and both notification checks.
+
+### First hosted queue checks
+
+| Environment, `81760e2` | Controller build | HTML build | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 592 / 613 (0, 239, 345, 8) | 601 / 661 (9, 237, 348, 7) | 664 / 682 | 668 / 761 | Pass |
+| Push Linux | 494 / 509 (0, 194, 294, 6) | 493 / 558 (7, 178, 302, 6) | 554 / 581 | 546 / 567 | Pass |
+| New app on Linux | — | — | 389 / 395 | 375 / 390 | Pass |
+| Windows | 1,229 / 1,278 (0, 454, 554, 220) | 1,674 / 3,206 (36, 547, 781, 310) | 1,289 / 1,440 | 1,349 / 1,565 | Report only |
+
+The Linux new app saved a browser reply in 5.251 seconds. The 3,206 ms Windows sample spent 1,739 ms restarting through HTTP.
+
+### Final queue checks with text validation
+
+| Environment, `2205e93` | Controller build | HTML build | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| WSL2 | 513 / 522 (0, 243, 264, 7) | 522 / 589 (6, 235, 273, 8) | 558 / 615 | 540 / 719 | Pass |
+| WSL2, new app | — | — | 533 / 559 | 528 / 580 | Pass |
+| PR Linux | 479 / 493 (0, 191, 283, 6) | 456 / 468 (7, 173, 271, 6) | 507 / 533 | 500 / 523 | Pass |
+| Push Linux | 481 / 509 (0, 188, 286, 6) | 493 / 615 (7, 179, 301, 6) | 552 / 569 | 522 / 537 | Pass |
+| New app on Linux | — | — | 656 / 998 | 624 / 642 | Pass |
+| Windows | 920 / 1,013 (0, 415, 382, 124) | 934 / 947 (21, 389, 412, 112) | 990 / 1,109 | 992 / 1,053 | Report only |
+
+Time from empty directory to a saved reply was 3.803 seconds on WSL2 and 7.174 seconds in the Linux PR check. Its 998 ms controller sample leaves little margin. Retain the full fresh-app test for new dependencies.
+
+## Installed CLI and separate app
+
+The new check installs the CLI from a temporary module proxy. It runs separately from the timed fresh-app benchmark. Code identifying the framework version runs during `tram new`. The watcher, generation and app sources in the initial PR were unchanged. Numbers below use WSL2 and Go 1.27.5.
+
+| Version and run | Live reference controller | Live reference HTML | Live new controller | Live new HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `ae19b4f` | 552 / 583 | 532 / 538 | 683 / 835 | 635 / 2,086 | Fail |
+| Same candidate, serial | — | — | 540 / 552 | 549 / 573 | Pass |
+| `2205e93` | — | — | 547 / 609 | 518 / 562 | Pass |
+| Same baseline | — | — | 569 / 603 | 545 / 553 | Pass |
+| `ae19b4f` | — | — | 591 / 1,314 | 559 / 576 | Fail |
+| `dbb55fc`, timing diagnostics | 587 / 594 | 542 / 559 | 546 / 557 | 562 / 1,079 | Fail |
+| Same candidate, full rerun | 545 / 557 | 573 / 596 | 531 / 600 | 562 / 586 | Pass |
+
+The initial slow HTML rename preceded a generation error on the next in-place save (1,227 ms). The log showed eleven successful starts for startup and ten edits. The later 1,314 ms controller save had no corresponding generation error. Neither miss can be attributed to an extra successful rebuild. The build checks without the watcher stayed under budget, with worst times of 517 and 666 ms in the first run.
+
+Live checks now retain the durations of generation, Go build and child startup in the log printed on failure. This leaves normal CLI output, the timer and verified HTTP response unchanged. The 1,079 ms edit spent 2 ms generating, 1,042 ms building and 7 ms starting. The remaining time includes writing the file, watcher detection and HTTP. The subsequent full rerun took 5.873 seconds to save a browser reply. The separate build checks peaked at 575 ms for controllers and 535 ms for HTML.
+
+A disposable comparison varied compiler flags only for the app's own packages. All 60 saves passed. Three earlier attempts to launch Chrome stopped before any timed saves because its temporary library directory was missing from the process environment. Rerun with that directory restored. The variants showed no repeatable advantage across both apps. Keep the existing flags and normal compiler optimizations.
+
+| App | Additional compiler flags | Live controller | Live HTML |
+| --- | --- | ---: | ---: |
+| Reference | `-N -l -dwarf=false` | 510 / 519 | 510 / 518 |
+| Reference | `-dwarf=false` | 596 / 666 | 579 / 599 |
+| Reference | None | 589 / 610 | 586 / 609 |
+| New | None | 543 / 578 | 567 / 575 |
+| New | `-dwarf=false` | 566 / 574 | 551 / 568 |
+| New | `-N -l -dwarf=false` | 556 / 602 | 554 / 566 |
+
+### Installed CLI on GitHub
+
+PR 9 used Go 1.27.5. The separate app kept its post and reply through the migration on both Linux jobs. The fresh-app browser reply took 7.537 seconds. Pairs are median / worst in milliseconds. Parentheses give generation, compile, link and restart for the median sample.
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 448 / 483 (0, 184, 259, 5) | 449 / 483 (9, 173, 261, 6) | 499 / 504 | 501 / 506 | Pass |
+| Push Linux | 562 / 632 (0, 233, 322, 7) | 564 / 589 (8, 227, 321, 8) | 625 / 665 | 619 / 632 | Pass |
+| New app on Linux | — | — | 583 / 763 | 583 / 637 | Pass |
+| Windows | 1,195 / 1,409 (0, 502, 569, 124) | 1,191 / 1,224 (24, 491, 547, 129) | 1,255 / 1,297 | 1,294 / 1,411 | Report only |
+
+## Scheduled work
+
+The [editor's digest](blog/app/jobs/digest.go) runs in the same binary as HTTP and the mail worker. On WSL2 with Go 1.27.5 the combined change at `18d8a7a` took 4.339 seconds from an empty directory to a saved reply. Two recurring deliveries after restart passed with no visits on both database engines.
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| WSL2 | 570 / 572 (0, 258, 302, 9) | 513 / 535 (6, 225, 274, 8) | 551 / 600 | 572 / 585 | Pass |
+| WSL2, new app | — | — | 596 / 638 | 552 / 560 | Pass |
+| PR Linux | 538 / 542 (0, 238, 293, 8) | 536 / 537 (8, 227, 293, 7) | 612 / 630 | 602 / 636 | Pass |
+| Push Linux | 543 / 553 (0, 218, 318, 6) | 538 / 546 (8, 207, 317, 6) | 623 / 629 | 610 / 645 | Pass |
+| New app on Linux | — | — | 649 / 658 | 618 / 631 | Pass |
+| Windows | 1,274 / 1,296 (0, 436, 616, 223) | 1,284 / 1,292 (28, 451, 638, 167) | 1,322 / 1,345 | 1,317 / 1,341 | Report only |
+
+The hosted fresh app on PR 10 took 45.741 seconds to reach a saved reply. All ten live saves passed. The slowest live reference save on the two hosted Linux runs was 645 ms. Windows passed the correctness checks and exceeded one second in both kinds of edit.
+
+## Author sessions
+
+The reference blog now includes session lookup, login and sign-out forms, and password verification. The live edit checks read the same public page. A separate browser check signs in and publishes. At `63f8339` on WSL2 and Go 1.27.5, the empty directory benchmark took 4.713 seconds to save a reply.
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| WSL2 | 646 / 695 (0, 281, 355, 10) | 639 / 654 (9, 275, 346, 9) | 689 / 740 | 631 / 672 | Pass |
+| WSL2, new app | — | — | 610 / 619 | 655 / 704 | Pass |
+| PR Linux | 501 / 528 (0, 197, 298, 7) | 528 / 564 (8, 212, 302, 6) | 557 / 564 | 586 / 612 | Pass |
+| Push Linux | 552 / 553 (0, 242, 303, 8) | 563 / 567 (9, 241, 306, 8) | 628 / 961 | 629 / 651 | Pass |
+| New app on Linux | — | — | 601 / 606 | 579 / 586 | Pass |
+| Windows | 928 / 976 (0, 387, 419, 121) | 975 / 1,025 (20, 401, 404, 149) | 1,002 / 1,109 | 1,004 / 1,028 | Report only |
+
+The PR 11 fresh app took 18.356 seconds to save a reply. Native Windows passed correctness. On the preceding scheduled-work merge, Chrome failed to start before its 25-second deadline. It had reached the standalone binary build but no saves. The same commit on rerun reached the browser reply in 26.348 seconds and every live save passed in at most 396 ms.
+
+## Password recovery
+
+WSL2 with Go 1.27.5. The result column covers the edit timings. The first app at `212a56c` missed the HTML budget on one rebuild. Of the 1,050 ms, 7 went to generation, 735 to work outside the link action during the build, 299 to linking and 9 to restart and HTTP. The build figure includes Go package loading and cache checks. The empty app took 6.534 seconds to save its reply.
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| First recovery | 679 / 869 (0, 279, 391, 9) | 581 / 1,050 (7, 269, 295, 10) | 633 / 880 | 661 / 770 | Fail |
+| First recovery, new app | — | — | 629 / 684 | 625 / 645 | Pass |
+| Form renewal | 677 / 753 (0, 297, 371, 9) | 629 / 796 (9, 280, 329, 12) | 663 / 671 | 622 / 674 | Pass |
+| Form renewal, new app | — | — | 582 / 591 | 590 / 665 | Pass |
+| Full rerun | 676 / 881 (0, 263, 401, 12) | 615 / 987 (9, 304, 294, 8) | 615 / 656 | 693 / 940 | Pass |
+| Full rerun, new app | — | — | 658 / 710 | 724 / 807 | Pass |
+| PR Linux | 587 / 654 (0, 248, 332, 7) | 589 / 625 (10, 248, 323, 8) | 681 / 693 | 657 / 672 | Pass |
+| Push Linux | 407 / 429 (0, 162, 238, 6) | 427 / 432 (7, 162, 252, 6) | 473 / 513 | 478 / 495 | Pass |
+| New app on Linux | — | — | 508 / 567 | 502 / 650 | Pass |
+| Windows | 1,307 / 1,421 (0, 600, 562, 146) | 1,302 / 1,314 (31, 591, 540, 140) | 1,421 / 1,501 | 1,347 / 1,390 | Report only |
+
+Two additional runs with sign-in alone bracketed two runs with recovery. All 80 samples passed with worst edits of 912, 720, 569 and 612 ms in that order. Eight action graphs showed two compiler invocations per edit. Work before the first compiler took 179–221 ms. In a disposable six-build comparison, median warm HTML build time with both drivers was 538 ms, with SQLite alone 527 ms and with PostgreSQL alone 426 ms. Those build times exclude generation, restart and HTTP. Retain both drivers and the full gate.
+
+After form renewal, the empty app saved a reply in 4.364 seconds. In the same run one SQLite scheduled-mail check received one reply and only one spaced digest within 15 seconds. We could not reproduce this in six more runs per engine. The full rerun on the same source passed including both recurring deliveries. The empty app reached a saved reply in 6.124 seconds. Keep both the timeout and the timing miss visible.
+
+In PR 12 the fresh app saved a reply in 9.11 seconds. Windows passed correctness. The slowest live Linux edit on the PR was a 693 ms controller save.
+
+## Reversible Rails read and generated account access
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 382 / 520 (0, 158, 219, 5) | 386 / 400 (7, 152, 222, 5) | 426 / 429 | 409 / 433 | Pass |
+| Push Linux | 607 / 660 (0, 256, 341, 10) | 609 / 647 (10, 253, 338, 8) | 697 / 737 | 674 / 718 | Pass |
+| New app on Linux | — | — | 440 / 454 | 434 / 445 | Pass |
+| Windows | 1,014 / 1,026 (0, 433, 435, 147) | 1,073 / 1,160 (27, 410, 480, 156) | 1,091 / 1,256 | 1,070 / 1,101 | Report only |
+| WSL2, generated accounts | 562 / 636 (0, 253, 301, 8) | 585 / 592 (10, 253, 307, 15) | 617 / 691 | 588 / 629 | Pass |
+| WSL2, new app | — | — | 562 / 678 | 596 / 782 | Pass |
+
+PR 13 changed no default build paths. The new app saved its first reply in 19.591 seconds. Windows passed correctness. On the account generator branch, WSL2 with Go 1.27.5 reached the same point in 4.689 seconds. The optional Rails trial again matched 20 links at each checkpoint and caught the draft visibility change.
+
+## File attachments
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 599 / 616 (0, 256, 335, 7) | 616 / 749 (12, 251, 345, 8) | 691 / 721 | 696 / 703 | Pass |
+| Push Linux | 445 / 479 (0, 188, 252, 6) | 450 / 460 (7, 185, 252, 5) | 496 / 522 | 487 / 531 | Pass |
+| New app on Linux | — | — | 633 / 671 | 632 / 635 | Pass |
+| Windows | 1,025 / 1,051 (0, 317, 504, 204) | 1,075 / 1,249 (20, 327, 527, 200) | 1,028 / 1,065 | 1,002 / 1,030 | Report only |
+| WSL2, first upload | 573 / 591 (0, 273, 292, 8) | 520 / 539 (7, 239, 266, 8) | 555 / 566 | 554 / 574 | Pass |
+| WSL2, new app | — | — | 530 / 2,322 | 528 / 533 | Fail |
+| WSL2, repeat | 552 / 742 (0, 244, 301, 7) | 537 / 541 (7, 236, 286, 8) | 557 / 572 | 539 / 571 | Pass |
+| WSL2, new app | — | — | 548 / 619 | 553 / 672 | Pass |
+| WSL2, checked ownership | 523 / 548 (0, 246, 270, 8) | 543 / 595 (7, 246, 282, 8) | 585 / 1,907 | 555 / 558 | Fail |
+| WSL2, new app | — | — | 551 / 619 | 540 / 570 | Pass |
+| WSL2, rerun | 585 / 821 (0, 288, 289, 8) | 567 / 596 (8, 254, 297, 8) | 577 / 583 | 619 / 688 | Pass |
+| WSL2, new app | — | — | 546 / 556 | 524 / 565 | Pass |
+
+PR 14 reached a saved browser reply in 7.597 seconds. Windows passed correctness. The four WSL2 runs used Go 1.27.5. Each pair used the same application code. The fresh apps reached a saved reply in 3.620, 3.614, 4.023 and 7.191 seconds respectively. After the first run, four additional fresh apps alternated the baseline and upload revisions in the order baseline, upload, upload, baseline. All 40 edits passed with worst times of 619, 602, 554 and 530 ms.
+
+Two timed runs failed. The third controller save in the first new app spent 2.290 of 2.322 seconds building. The third live controller save in the blog after the foreign key change spent 1.887 of 1.907 seconds building. The same changes passed on rerun. Neither miss recorded a Go action graph.
+
+In a separate instrumented run, an HTML save took 1,112 ms. Before its first recorded action Go spent 528 ms compared with 103 and 120 ms on the neighboring edits. The two compiler commands took 39 ms each. The link action took 348 ms. Host I/O pressure during that build was under 1 ms. A temporary in-memory build directory reduced median writes from about 16 MiB to under 1 MiB without improving median latency. This evidence cannot identify the cause of the two earlier controller misses. Keep the default directory and one-second limit.
+
+## Local files and the S3 adapter
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 507 / 515 (0, 210, 290, 7) | 525 / 526 (8, 216, 295, 6) | 610 / 625 | 578 / 629 | Pass |
+| Push Linux | 580 / 589 (0, 257, 315, 8) | 587 / 593 (10, 254, 316, 7) | 653 / 676 | 679 / 827 | Pass |
+| New app on Linux | — | — | 492 / 513 | 487 / 539 | Pass |
+| Windows | 1,184 / 1,230 (0, 475, 560, 149) | 1,224 / 1,247 (35, 477, 571, 142) | 1,275 / 1,305 | 1,271 / 1,302 | Report only |
+| WSL2 with S3 | 603 / 621 (0, 265, 329, 8) | 620 / 649 (7, 268, 337, 9) | 640 / 665 | 638 / 671 | Pass |
+| WSL2, new app | — | — | 538 / 552 | 540 / 553 | Pass |
+
+PR 15 reached a saved reply in 11.739 seconds. Windows passed correctness. The S3 candidate on WSL2 with Go 1.27.5 reached a saved reply in 3.781 seconds.
+
+Before integration we linked four variants into the same blog. We exercised each provider with a local HTTP transport and built with cgo off. The directory version and MinIO Go with the updated compression library were 21,709,973 and 24,722,541 bytes. The AWS client with explicit credentials and the full configuration chain were 30,590,068 and 34,910,282 bytes. The command-line tool imports none of those SDKs.
+
+Of 80 live saves in the Go 1.27.5 comparison, two directory HTML saves took 1,178 and 1,140 ms and one controller save in the AWS configuration variant took 1,016 ms. The 30 MinIO saves across Go 1.27.5 and 1.26.12 passed, including the updated compression dependency. These are short comparisons on a variable host. See [D64](DECISIONS.md#d64-change-the-object-store-at-startup) for the choice.
+
+## The complete blog journey
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 597 / 622 (0, 239, 350, 8) | 598 / 630 (9, 230, 352, 7) | 652 / 720 | 661 / 716 | Pass |
+| Push Linux | 620 / 661 (0, 244, 368, 7) | 623 / 651 (9, 238, 368, 8) | 698 / 726 | 697 / 721 | Pass |
+| New app on Linux | — | — | 390 / 407 | 393 / 403 | Pass |
+| Windows | 1,211 / 1,283 (0, 415, 619, 177) | 1,184 / 1,210 (25, 391, 599, 169) | 1,254 / 1,396 | 1,174 / 1,500 | Report only |
+| WSL2 first | 632 / 686 (0, 287, 335, 10) | 636 / 651 (8, 272, 348, 9) | 641 / 679 | 642 / 1,067 | Fail |
+| WSL2, new app | — | — | 535 / 567 | 523 / 531 | Pass |
+| WSL2 repeat | 591 / 602 (0, 257, 326, 9) | 608 / 628 (7, 265, 327, 9) | 620 / 633 | 616 / 670 | Pass |
+| WSL2, new app | — | — | 530 / 544 | 560 / 1,701 | Fail |
+| WSL2 third | 614 / 638 (0, 268, 337, 8) | 625 / 664 (7, 256, 352, 10) | 673 / 689 | 659 / 664 | Pass |
+| WSL2, new app | — | — | 568 / 602 | 605 / 619 | Pass |
+
+PR 16 reached a saved browser reply in 21.208 seconds. Windows passed correctness. The WSL2 runs used Go 1.27.5 and the same app code. New apps took 3.713, 3.788 and 4.270 seconds to reach a saved reply. The fifth live HTML save in the blog took 1,067 ms including 1,037 ms to build. On the repeat, the fifth live HTML save in the new app took 1,701 ms including 1,658 ms to build. All saves met the limit on the third run. The cause of the long builds is still open.
+
+Go 1.26.12 passed the whole Phase 2 journey on both databases. Two additional SQLite test runs failed during heavy local I/O. Competing schedulers and workers hit a busy database. In the second run a worker saw a temporary mail failure and still had one message pending at the ten-second deadline. Neither timeout changed. The full tests passed on both engines with temporary files on a memory-backed filesystem and again on the original filesystem. The competing scheduler test also passed on the original filesystem in 4.727 seconds and 20 times in memory-backed files. In a separate recovery probe a writer held SQLite for 5.5 seconds. The worker reported the lock, retried and delivered once, with zero pending, in 6.345 seconds. The probe does not explain the earlier missed digest.
+
+## WSL2 tool lookup during a save
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 571 / 684 (0, 222, 342, 7) | 563 / 594 (8, 220, 328, 7) | 641 / 658 | 635 / 638 | Pass |
+| Push Linux | 554 / 589 (0, 218, 328, 7) | 560 / 573 (8, 217, 327, 8) | 620 / 648 | 618 / 683 | Pass |
+| New app on Linux | — | — | 541 / 577 | 539 / 547 | Pass |
+| Windows | 1,414 / 1,452 (0, 589, 683, 142) | 1,483 / 1,537 (29, 608, 709, 137) | 1,521 / 1,642 | 1,558 / 1,622 | Report only |
+| WSL2, probe once | 656 / 754 (0, 270, 377, 9) | 673 / 695 (8, 263, 391, 11) | 657 / 701 | 729 / 731 | Pass |
+| WSL2, omit drive paths | 633 / 648 (0, 234, 390, 9) | 621 / 639 (7, 232, 372, 9) | 755 / 770 | 737 / 800 | Pass |
+| WSL2, unchanged | 960 / 1,041 (0, 459, 487, 14) | 787 / 856 (9, 323, 444, 12) | 765 / 796 | 785 / 834 | Fail |
+| WSL2, probe commit | 628 / 659 (0, 220, 397, 10) | 648 / 777 (9, 249, 381, 9) | 603 / 623 | 629 / 756 | Pass |
+| WSL2, integrated | 529 / 549 (0, 201, 316, 11) | 559 / 634 (7, 203, 340, 9) | 569 / 580 | 560 / 581 | Pass |
+| WSL2, new app | — | — | 475 / 492 | 469 / 477 | Pass |
+
+PR 17 reached a saved browser reply in 15.473 seconds. Windows passed correctness. For the three local comparisons we used the app at `ce16d39` with Go 1.27.5. First we queried Go for the optional compiler once and avoided repeating a missing-tool search. Then we tried removing only mounted Windows drive paths from the child build. Finally we ran unmodified Tram. All 20 measured saves in each trial variant passed. The third controller edit with the unmodified app took 1,041 ms, including 576 ms linking. These sequential runs held the app constant. They could not hold host load constant.
+
+**Where the delays occur.** During a slower period we took 131 diagnostic samples after changing a generated view in the live discussion branch. Each change forced a fresh build. This excludes the watcher, regeneration, restart and HTTP. Every build in that period exceeded one second. We sampled waits in 91 builds. All 37 using the inherited search path waited on the WSL filesystem bridge. None of 54 controls did. In one 3,506 ms build, 1,798 ms elapsed before the first Go action. In another, with only Linux directories, 2,432 ms elapsed between the first compilation and linking. Compiler commands accounted for 285 ms, with repeated waits for local filesystem buffers.
+
+In a separate set of 40 builds without thread sampling, excluding Windows drives lowered median time before the first action from 467 to 96 ms. Median build time went from 1,689 to 1,389 ms. Moving the temporary files and output to memory lowered it to 1,312 ms. An explicit path for the missing optional compiler gave a median 92 ms before the first action. Four-way parallelism and a smaller process limit gave little benefit in the earlier tests. This identifies one avoidable source of latency. It does not assign a cause to past misses or explain the sustained time spent linking.
+
+The follow-up run at `5b5f320` exercised the chosen build environment. The integrated run at `f2d7427` also included the additional diagnostic output for slow builds. Both passed all blog edits. The integrated run reached a saved reply in the new app in 3.595 seconds.
+
+## Live replies and public downloads
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 503 / 545 (0, 181, 316, 6) | 506 / 523 (6, 175, 319, 6) | 568 / 591 | 549 / 557 | Pass |
+| Push Linux | 486 / 491 (0, 178, 302, 6) | 491 / 513 (6, 178, 301, 6) | 526 / 549 | 528 / 533 | Pass |
+| New app on Linux | — | — | 682 / 689 | 666 / 698 | Pass |
+| Windows | 1,166 / 1,214 (0, 413, 605, 147) | 1,197 / 1,271 (23, 404, 580, 191) | 1,214 / 1,251 | 1,269 / 1,319 | Report only |
+| Merged Linux | 643 / 647 (0, 275, 359, 8) | 680 / 979 (16, 290, 364, 10) | 740 / 758 | 727 / 1,039 | Fail |
+| Merged Linux repeat | 527 / 532 (0, 218, 302, 7) | 511 / 518 (7, 201, 296, 6) | 579 / 586 | 565 / 597 | Pass |
+| WSL2 first | 625 / 998 (0, 268, 347, 10) | 625 / 3,061 (7, 264, 345, 9) | 676 / 696 | 654 / 731 | Fail |
+| WSL2, new app | — | — | 555 / 651 | 556 / 619 | Pass |
+| WSL2 repeat | 600 / 3,254 (0, 269, 322, 9) | 669 / 708 (9, 283, 369, 8) | 663 / 734 | 645 / 743 | Fail |
+| WSL2, new app | — | — | 1,897 / 2,250 | 1,682 / 1,962 | Fail |
+| WSL2, compiler probe | 1,140 / 1,261 (0, 430, 680, 30) | 1,237 / 1,346 (11, 455, 749, 23) | 1,183 / 1,520 | 1,128 / 1,167 | Fail |
+| WSL2, new app | — | — | 893 / 1,025 | 746 / 848 | Fail |
+| WSL2, live files | 538 / 583 (0, 194, 335, 9) | 585 / 662 (7, 194, 376, 8) | 611 / 627 | 571 / 2,064 | Fail |
+| WSL2, new app | — | — | 508 / 570 | 488 / 497 | Pass |
+| WSL2, same live files | 532 / 541 (0, 201, 322, 9) | 525 / 600 (7, 192, 317, 8) | 537 / 544 | 527 / 544 | Pass |
+| WSL2, new app | — | — | 454 / 482 | 461 / 477 | Pass |
+
+PR 18 reached a saved reply in 5.811 seconds. Windows passed correctness. On merged main (`692f08f`) the fourth live HTML edit took 1,039 ms, including a 997 ms build. This stopped the job before its browser checks. On the same commit, the repeated job completed all checks with a worst edit of 597 ms. The separate empty-app run on main took 6.907 seconds to a saved reply and met both edit limits.
+
+**Live discussion on WSL2.** The successive new apps reached a saved reply in 3.717, 11.670, 6.449, 5.661 and 3.521 seconds. The first two runs preceded the compiler lookup change. A 3,061 ms HTML edit and a 3,254 ms controller edit spent 2,688 and 2,896 ms of the build outside the link step. [D66](DECISIONS.md#d66-keep-an-open-discussion-current) records two browser failures in these runs. After the lookup change all 20 measured blog edits in one run still exceeded a second. The ten direct builds spent 73–116 ms before the first action and 668–802 ms linking. After adding live downloads the first live HTML save took 2,064 ms with just 524 ms accounted for by generation, build and startup. Another run of the timing checks on that same tree passed. The misses remain unexplained.
+
+**What we tried.** On the blog with the new cache and container work, 76 warm diagnostic builds all completed under a second on this host. This excludes generation, the watcher, startup and HTTP. An experiment limiting compiler optimizations in app code and raising the child process garbage collection target saved 4.2% on paired controller edits and 7.4% on views. Peak memory rose by roughly 25 MiB. With both storage and database adapters the median of four controller builds was 534 ms. With just local storage it was 466 ms, without SQLite 429 ms and dropping both 360 ms. We kept the adapters and existing build flags. These experiments do not reproduce sustained slow linking.
+
+## Public reply cache and ordered updates
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR before cancellation fix | 789 / 811 (0, 295, 486, 8) | 788 / 940 (10, 279, 491, 8) | 874 / 912 | 857 / 901 | Pass |
+| Push before fix | 498 / 547 (0, 186, 305, 7) | 507 / 561 (8, 195, 297, 7) | 528 / 531 | 530 / 551 | Pass |
+| New app before fix | — | — | 610 / 626 | 605 / 606 | Pass |
+| Windows before fix | 1,249 / 1,302 (0, 473, 628, 148) | 1,271 / 1,395 (28, 459, 619, 164) | 1,310 / 1,340 | 1,324 / 1,357 | Report only |
+| PR Linux | 449 / 466 (0, 175, 268, 6) | 453 / 643 (7, 170, 270, 6) | 497 / 516 | 499 / 532 | Pass |
+| Push Linux | 597 / 669 (0, 228, 362, 8) | 615 / 638 (9, 232, 366, 9) | 672 / 703 | 681 / 705 | Pass |
+| New app on Linux | — | — | 476 / 520 | 465 / 475 | Pass |
+| Windows | 2,694 / 3,787 (0, 1,149, 1,101, 444) | 4,151 / 12,007 (46, 1,782, 1,714, 609) | 5,575 / 6,219 | 2,012 / 2,980 | Report only |
+| WSL2 live fix | 529 / 534 (0, 195, 326, 9) | 521 / 551 (7, 196, 310, 8) | 796 / 866 | 555 / 574 | Pass |
+| WSL2, new app | — | — | 472 / 475 | 474 / 479 | Pass |
+| WSL2 first cache | 546 / 3,235 (0, 203, 334, 9) | 524 / 540 (7, 193, 315, 9) | 548 / 591 | 560 / 564 | Fail |
+| WSL2, new app | — | — | 499 / 558 | 470 / 474 | Pass |
+| WSL2 cache with fix | 524 / 543 (0, 204, 311, 9) | 519 / 549 (7, 192, 312, 8) | 548 / 556 | 606 / 630 | Pass |
+| WSL2, new app | — | — | 457 / 474 | 461 / 518 | Pass |
+
+PR 19 reached a saved reply in 19.227 seconds before the cancellation fix and 14.507 seconds after it. Windows passed correctness both times. The second Windows runner reported a 12,007 ms HTML save, with 7,728 ms for restart and HTTP and 3,060 ms in the link action. The revised live branch on WSL2 reached a saved reply in 4.800 seconds.
+
+**Caching.** New apps reached a saved reply in 3.665 and 7.156 seconds on WSL2. The first run’s slow controller edit on the blog took 3,235 ms. Go spent 49 ms before its first action, 952 ms between the first action and linking, 317 ms in the link action and 1,905 ms after it. The second run used the revised cancellation path and passed. These samples do not establish a connection between cancellation and build speed.
+
+## Package a single executable
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 687 / 742 (0, 286, 392, 9) | 705 / 735 (11, 290, 395, 9) | 786 / 793 | 783 / 795 | Pass |
+| Push Linux | 608 / 736 (0, 250, 351, 8) | 599 / 634 (9, 245, 339, 7) | 681 / 705 | 666 / 693 | Pass |
+| New app on Linux | — | — | 552 / 557 | 569 / 680 | Pass |
+| Windows | 1,548 / 1,561 (0, 537, 793, 219) | 1,580 / 1,603 (33, 532, 800, 215) | 1,639 / 1,741 | 3,226 / 4,466 | Report only |
+| WSL2 packaging | 537 / 579 (0, 197, 331, 9) | 567 / 584 (7, 211, 341, 9) | 574 / 598 | 574 / 636 | Pass |
+| WSL2, new app | — | — | 466 / 483 | 492 / 579 | Pass |
+
+PR 20 reached a saved reply in 16.169 seconds. Windows passed correctness. The slowest live HTML edit took 4,466 ms there. On WSL2 the packaging branch used Go 1.27.5 and reached a saved reply in 4.062 seconds. Its slowest reference edit took 636 ms.
+
+## Upgrade an installed app
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 437 / 444 (0, 171, 259, 8) | 436 / 444 (7, 164, 259, 6) | 484 / 500 | 479 / 507 | Pass |
+| Push Linux | 552 / 584 (0, 219, 326, 7) | 554 / 584 (9, 217, 320, 7) | 625 / 663 | 620 / 623 | Pass |
+| New app on Linux | — | — | 583 / 653 | 569 / 601 | Pass |
+| Windows | 1,460 / 1,812 (0, 667, 652, 140) | 1,527 / 1,561 (34, 703, 648, 142) | 1,617 / 1,697 | 1,609 / 1,637 | Report only |
+| WSL2 upgrading | 541 / 610 (0, 215, 318, 8) | 520 / 528 (7, 194, 310, 9) | 549 / 1,721 | 558 / 575 | Fail |
+| WSL2, new app | — | — | 465 / 493 | 566 / 658 | Pass |
+| WSL2 repeat | 521 / 527 (0, 195, 318, 8) | 549 / 591 (7, 206, 327, 9) | 554 / 555 | 551 / 572 | Pass |
+
+PR 21 reached a saved reply in 5.636 seconds. The Phase 3 job passed on both databases. Windows passed correctness. Its slowest edit took 1,812 ms.
+
+The journal upgrade check on WSL2 reached a saved reply in 3.603 seconds. Repairing a broken controller on the blog took 1,721 ms, with 4 ms generating, 1,689 ms building and 7 ms starting. The ten other live saves in the fresh app all passed. A repeat of `devloop viewloop watchloop` on the identical source passed with a worst time of 591 ms. The extra test dependency lives only in a disposable module built later during the consumer check. We have no evidence that it affected the missed edit.
+
+## Locate delays in a live edit
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 502 / 525 (0, 182, 313, 7) | 490 / 497 (7, 177, 299, 6) | 533 / 547 | 544 / 575 | Pass |
+| Push Linux | 434 / 436 (0, 169, 260, 6) | 441 / 456 (7, 170, 259, 6) | 477 / 499 | 488 / 516 | Pass |
+| New app on Linux | — | — | 513 / 519 | 502 / 512 | Pass |
+| Windows | 1,545 / 1,576 (0, 638, 695, 212) | 1,540 / 1,564 (36, 676, 682, 146) | 1,590 / 1,699 | 1,648 / 1,694 | Report only |
+| WSL2 diagnostics | 526 / 554 (0, 195, 322, 9) | 551 / 622 (7, 202, 333, 8) | 588 / 685 | 597 / 636 | Pass |
+| WSL2, new app | — | — | 490 / 506 | 469 / 498 | Pass |
+| WSL2 after upgrade | 538 / 2,197 (0, 214, 316, 8) | 540 / 616 (7, 206, 318, 9) | 570 / 579 | 604 / 1,102 | Fail |
+| WSL2, new app | — | — | 474 / 516 | 484 / 513 | Pass |
+| WSL2 repeat | 530 / 553 (0, 198, 322, 9) | 599 / 853 (7, 205, 375, 12) | 594 / 723 | 558 / 706 | Pass |
+
+PR 22 reached a saved reply in 7.321 seconds. The worst Linux edit across both reference jobs took 575 ms. Windows passed correctness and reported a slowest edit of 1,699 ms.
+
+**WSL2, Go 1.27.5.** For the two local runs the new app reached a saved reply in 8.852 and 3.949 seconds. On the second run the direct controller edit took 2,197 ms including 1,726 ms before Go’s first action. The second live HTML save took 1,102 ms. Of the 498 ms before the successful generation, 474 ms elapsed during the write itself. The watcher initially saw an incomplete file. Generation then took 4 ms, the build 589 ms, startup 7 ms and the wait for the new HTTP response 4 ms. Repeating the 20 blog edits on the same source took at most 853 ms.
+
+**Check the accounting.** In a disposable copy, adding a 1,500 ms pause before generation failed the HTML edit at 2,067 ms. The log attributed 1,528 ms to waiting for generation, 4 to generating, 522 to building, 7 to startup and 6 to the final HTTP wait. The process swap took less than half a millisecond.
+
+Alternate the old command (`173ecc3`) and instrumented one (`1f524b0`) in the order below. The third controller save on the second instrumented run took 2,184 ms. It spent 18 ms before generation, under half a millisecond of it writing, then 4 ms generating, 2,150 ms building, 8 ms starting and 3 ms waiting for HTTP. All 39 other saves passed. One missed build cannot establish the effect of the diagnostics.
+
+| Live run | Controller median / worst | HTML median / worst |
+| --- | ---: | ---: |
+| Original | 595 / 679 | 577 / 621 |
+| Instrumented | 599 / 684 | 570 / 576 |
+| Instrumented | 556 / 2,184 | 552 / 576 |
+| Original | 565 / 590 | 582 / 766 |
+
+**What costs time before restart.** In a separate build-only experiment at `98d65cc`, alternate the normal output and temporary files with those on a memory-backed filesystem. Keep the Go cache on disk. For 20 warm builds each, medians and worst times were 516 / 567 ms and 520 / 641 ms. Median block output fell from about 20 MiB to 0.89 MiB. A concurrent sampler used about 13 ms per run.
+
+With other tests running, 5 of 50 disk builds and 6 of 50 memory-backed builds missed a second. Median and worst times were 600 / 3,190 and 626 / 2,091 ms. The slowest disk build spent 2,691 ms before its first action. The Go process was sampled 101 times waiting on a metadata lookup and system-wide full I/O stall time rose by 2,285 ms. The 2,091 ms build spent 1,784 ms in the link action. In 52 consecutive samples the Go process was blocked truncating a cache file. Six of the eleven misses had no observed uninterruptible wait. These observations cannot identify a single cause.
+
+**Does moving the cache help?** At `3f35865`, warm three caches with both database drivers. In each of 24 trials change the controller title once, build the same change with all three caches and delete each output. Repeat all six possible orders four times. Only `GOCACHE` changes. The existing shared cache took 538 / 666 ms median and worst. Fresh disk and memory-backed caches took 530 / 858 ms and 540 / 630 ms. All 72 finished in under a second. The two private caches grew to 225 and 224 MiB. Preparing them took 26 and 14 seconds respectively, once each in that order. Neither experiment includes generation, restart or HTTP. Keep the default cache and temporary directory.
+
+## Before the first migration
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 616 / 643 (0, 230, 378, 9) | 666 / 697 (9, 243, 406, 8) | 765 / 874 | 748 / 809 | Pass |
+| Push Linux | 692 / 696 (0, 290, 393, 9) | 671 / 695 (11, 282, 369, 9) | 769 / 1,025 | 752 / 758 | Fail |
+| Same push, repeat | 447 / 457 (0, 173, 268, 6) | 443 / 460 (7, 166, 264, 6) | 503 / 521 | 517 / 556 | Pass |
+| New app on Linux | — | — | 649 / 686 | 657 / 922 | Pass |
+| Windows | 1,513 / 1,683 (0, 647, 687, 179) | 1,495 / 1,631 (31, 658, 635, 171) | 1,653 / 1,813 | 1,624 / 1,744 | Report only |
+| WSL2, migration check | 531 / 563 (0, 199, 324, 9) | 530 / 578 (7, 199, 315, 8) | 583 / 602 | 532 / 548 | Pass |
+| WSL2, new app | — | — | 470 / 500 | 461 / 485 | Pass |
+
+PR 23 reached a saved browser reply in 6.246 seconds. Windows passed correctness. The first live controller edit in the push job at `7f578b8` took 1,025 ms. Waiting for generation took 13 ms including the rename, then generation took 9 ms, the Go build 991 ms and startup 7 ms. HTTP took another 5 ms. The job continued through both full journeys and the race checks. On the repeat, the same source passed with a worst edit of 556 ms.
+
+At `2cebf93` on WSL2 with Go 1.27.5, the blog and new app both passed. The new app took 7.162 seconds to reach a saved browser reply. A separate Phase 2 trial on SQLite timed out during publishing, recovery and upload while several other checks were running. A mail queue warning preceded the timeout. The same version passed on both engines when run alone. We could not establish the cause.
+
+## Monthly archives and existing links
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 452 / 468 (0, 171, 275, 7) | 459 / 504 (7, 167, 278, 6) | 543 / 563 | 625 / 1,039 | Fail |
+| Same PR, repeat | 593 / 628 (0, 216, 367, 10) | 560 / 563 (9, 206, 337, 8) | 665 / 681 | 668 / 736 | Pass |
+| Push Linux | 511 / 546 (0, 201, 303, 7) | 511 / 543 (8, 198, 298, 7) | 565 / 586 | 547 / 554 | Pass |
+| New app on Linux | — | — | 696 / 946 | 512 / 572 | Pass |
+| Windows | 1,483 / 1,499 (0, 662, 635, 186) | 1,514 / 1,543 (32, 660, 657, 164) | 1,650 / 1,726 | 1,629 / 1,703 | Report only |
+| WSL2, archive | 657 / 740 (0, 237, 409, 10) | 752 / 809 (9, 264, 466, 13) | 694 / 885 | 820 / 824 | Pass |
+| WSL2, new app | — | — | 539 / 609 | 491 / 517 | Pass |
+| WSL2, upgrade | 608 / 653 (0, 243, 356, 10) | 744 / 777 (9, 261, 462, 11) | 578 / 718 | 576 / 596 | Pass |
+| WSL2, new app | — | — | 493 / 1,968 | 516 / 520 | Fail |
+| WSL2 new app repeat | — | — | 520 / 528 | 499 / 571 | Pass |
+| WSL2, guarded archive | 537 / 577 (0, 211, 317, 10) | 529 / 555 (8, 197, 316, 9) | 598 / 601 | 595 / 624 | Pass |
+| WSL2, new app | — | — | 452 / 464 | 452 / 551 | Pass |
+
+On PR 24 the first live HTML edit took 1,039 ms. The build alone took 994 ms. The repeat used the same revision and topped out at 736 ms. On the push the slowest edit took 586 ms. The new app reached a saved reply in 13.841 s.
+
+For the monthly archive on WSL2, the first controller save in the second new app took 1,968 ms. Writing and renaming the file took 1,486 ms. Generation started after 1,493 ms. A repeat from the same source stayed within the budget. The [migration guard](README.md#choose-a-migration-target) and archive together passed all 30 edits. The four new apps reached a saved reply in 3.785, 3.671, 3.465 and 7.430 s respectively.
+
+In a separate Go 1.26.12 run, a live SQLite reply timed out after 5.014 s. The server answered an asset request but did not answer the posts index in time. Two repeats on the same source passed on both databases. The cause remains open.
+
+## A guide in each installed app
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 719 / 1,067 (0, 295, 414, 9) | 691 / 703 (11, 289, 382, 9) | 771 / 780 | 766 / 812 | Fail |
+| Same PR, repeat | 575 / 612 (0, 200, 367, 8) | 542 / 599 (8, 192, 334, 7) | 642 / 646 | 583 / 623 | Pass |
+| Push Linux | 682 / 710 (0, 274, 401, 7) | 701 / 719 (9, 273, 411, 8) | 741 / 752 | 767 / 778 | Pass |
+| New app on Linux | — | — | 551 / 556 | 523 / 541 | Pass |
+| Windows | 1,108 / 1,135 (0, 377, 544, 187) | 1,282 / 1,334 (20, 374, 639, 248) | 1,152 / 1,229 | 1,174 / 1,203 | Report only |
+| WSL2, first guide | 572 / 925 (0, 219, 344, 9) | 569 / 611 (8, 204, 349, 8) | 590 / 625 | 616 / 717 | Pass |
+| WSL2, new app | — | — | 483 / 499 | 644 / 1,442 | Fail |
+| WSL2 new app repeat | — | — | 487 / 496 | 545 / 639 | Pass |
+| WSL2 with guard | 560 / 2,425 (0, 217, 334, 9) | 544 / 651 (7, 203, 325, 9) | 694 / 764 | 590 / 612 | Fail |
+| WSL2, new app | — | — | 492 / 511 | 481 / 537 | Pass |
+| WSL2 blog repeat | 542 / 580 (0, 200, 333, 9) | 554 / 562 (7, 203, 334, 9) | 576 / 603 | 559 / 609 | Pass |
+
+PR 25 took 11.16 s to a saved reply in a new app. The controller missed on a direct build at 1,067 ms. Go spent 127 ms before the first action, 358 ms from there to linking, 562 ms linking and 7 ms after that. The slowest live edit took 812 ms. A repeat of all four checks on the same PR stayed at or below 646 ms.
+
+On WSL2 the new app reached a saved reply in 3.886 s. The first two HTML saves took 1,347 and 1,442 ms, including 840 and 867 ms writing the file. The same source reached a reply in 4.692 s on repeat and passed all edits. With the guard the new app reached a reply in 3.673 s. The blog then missed on two direct controller builds. On the 2,425 ms save, Go spent 2,037 ms between its first action and linking. On the 1,215 ms save, 732 ms passed before the first action. All 20 blog edits passed on repeat.
+
+## Concurrent reads of one discussion
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 684 / 705 (0, 292, 383, 9) | 689 / 730 (12, 287, 382, 9) | 769 / 814 | 771 / 821 | Pass |
+| Push Linux | 669 / 678 (0, 252, 410, 8) | 670 / 691 (9, 254, 399, 8) | 733 / 773 | 737 / 764 | Pass |
+| New app on Linux | — | — | 451 / 458 | 441 / 450 | Pass |
+| Windows | 1,598 / 1,606 (0, 710, 743, 144) | 1,624 / 1,655 (40, 713, 733, 138) | 1,789 / 1,847 | 1,724 / 1,797 | Report only |
+| WSL2, reference | 553 / 965 (0, 212, 332, 9) | 573 / 680 (7, 222, 334, 9) | 569 / 574 | 580 / 610 | Pass |
+| WSL2, new app | — | — | 484 / 495 | 536 / 655 | Pass |
+
+PR 26 reached a saved reply from an empty directory in 7.052 seconds on GitHub. With [duplicate database cache writes suppressed](DECISIONS.md#avoid-rewriting-a-live-cache-entry) on WSL2, the new app took 14.332 seconds and the reference app's slowest edit took 965 ms. These are save-to-page measurements. The separate cache experiment counted committed writes and cannot predict edit latency.
+
+## Following old chapter links through a switch back
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 558 / 568 (0, 211, 340, 7) | 554 / 864 (8, 189, 350, 7) | 644 / 663 | 628 / 937 | Pass |
+| Push Linux | 584 / 593 (0, 243, 334, 7) | 597 / 633 (9, 230, 350, 8) | 645 / 677 | 655 / 683 | Pass |
+| New app on Linux | — | — | 477 / 497 | 557 / 584 | Pass |
+| Windows | 1,510 / 5,187 (0, 487, 686, 337) | 1,368 / 1,448 (29, 491, 642, 205) | 1,406 / 1,708 | 1,548 / 1,795 | Report only |
+| WSL2, chapter trial | 543 / 787 (0, 217, 318, 8) | 539 / 660 (7, 212, 312, 8) | 548 / 1,666 | 549 / 590 | Fail |
+| WSL2, new app | — | — | 498 / 606 | 450 / 567 | Pass |
+| WSL2, repeat | 639 / 908 (0, 231, 398, 9) | 532 / 708 (8, 202, 315, 9) | 571 / 603 | 633 / 660 | Pass |
+
+PR 27 reached a saved reply on GitHub in 5.089 seconds. One Windows controller build took 3,412 ms between its first action and linking, with another 790 ms in the linker. Windows timings are informational.
+
+On WSL2 the [chapter replay](internal/check/testdata/rails/) candidate reached a saved reply from an empty directory in 8.269 seconds. The fifth live controller edit repaired an intentionally broken build in 1,666 ms. Of that, 1,116 ms went to the direct file write, 25 ms to waiting for generation, 4 ms to generating, 513 ms to building, 7 ms to startup and 1 ms to seeing the page. A build during the save reported an empty file. The previous good app kept running. The complete 20-edit repeat passed on the same revision.
+
+**How the file was saved.** In a separate diagnostic copy, alternate direct writes and writing a temporary file then renaming it over the original. Keep the same running server and change the heading on every save. Check the old page during eight deliberate errors and repair four using each method. Time open, write, close and rename separately.
+
+| Save method | Saves | File median / worst (ms) | Save to page median / worst (ms) |
+| --- | ---: | ---: | ---: |
+| Open and truncate | 20 | 0.072 / 37.925 | 617 / 734 |
+| Temporary file and rename | 20 | 0.104 / 0.458 | 615 / 831 |
+
+All 40 arrived in under a second. Three direct saves took more than a millisecond. For the slowest, opening and truncating the file took 37.848 ms. Host and guest counters sampled the underlying hard drive and Linux virtual disk during the run. The volume was busy but these samples span multiple writes and cannot attribute a single delay to a physical device. This trial did not reproduce the 1,116 ms pause. Keep both save styles in the regular check and count the whole save.
+
+## Finding an earlier post
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Main Linux, first | 716 / 734 (0, 296, 410, 9) | 716 / 738 (12, 292, 403, 9) | 773 / 786 | 817 / 1,033 | Fail |
+| Main Linux, repeat | 591 / 602 (0, 237, 346, 8) | 614 / 632 (10, 234, 362, 8) | 710 / 715 | 661 / 732 | Pass |
+| PR Linux | 536 / 557 (0, 203, 325, 7) | 547 / 551 (8, 202, 330, 7) | 601 / 635 | 579 / 607 | Pass |
+| Push Linux | 542 / 564 (0, 218, 316, 7) | 553 / 578 (8, 210, 328, 7) | 608 / 672 | 605 / 622 | Pass |
+| New app on Linux | — | — | 535 / 641 | 544 / 560 | Pass |
+| Windows | 1,262 / 1,404 (0, 495, 612, 156) | 1,357 / 1,525 (29, 527, 616, 185) | 1,372 / 1,586 | 1,353 / 1,400 | Report only |
+| WSL2, author pages | 538 / 803 (0, 205, 324, 8) | 565 / 862 (10, 218, 328, 9) | 592 / 730 | 594 / 608 | Pass |
+| WSL2, new app | — | — | 496 / 739 | 472 / 540 | Pass |
+
+On main at `412f078`, the fifth live HTML save took 1,033 ms. We measured 24 ms to generation including 1 ms writing, 7 ms generation, 988 ms build, 10 ms startup and 4 ms to the response. All other steps passed. The same commit passed on a repeat with a worst edit of 732 ms. Keep both runs. A faster disk on a developer's machine cannot address this GitHub result.
+
+PR 28 reached a saved reply in 25.197 seconds on Linux. The author pages at `64b8b23` reached it in a new app in 7.686 seconds on WSL2 with Go 1.27.5. On both databases we also ran the blog journeys, browser history, private storage and the Go 1.26.12 app and upgrade checks.
+
+## One condition in the posts view
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 497 / 526 (0, 192, 298, 7) | 551 / 567 (9, 195, 339, 8) | 594 / 604 | 602 / 622 | Pass |
+| Push Linux | 603 / 624 (0, 241, 354, 8) | 609 / 617 (9, 250, 342, 7) | 665 / 683 | 683 / 825 | Pass |
+| New app on Linux | — | — | 567 / 581 | 580 / 646 | Pass |
+| Windows | 1,484 / 1,514 (0, 692, 652, 140) | 1,535 / 1,573 (34, 728, 631, 142) | 1,629 / 1,677 | 1,614 / 1,660 | Report only |
+| WSL2, first view trial | 581 / 602 (0, 248, 325, 9) | 619 / 675 (8, 238, 363, 9) | 560 / 2,154 | 565 / 575 | Fail |
+| WSL2, new app | — | — | 458 / 466 | 462 / 466 | Pass |
+| WSL2, repeat | 554 / 587 (0, 226, 319, 9) | 589 / 607 (9, 236, 335, 9) | 597 / 622 | 599 / 735 | Pass |
+| WSL2, with cache fix | 567 / 678 (0, 214, 344, 8) | 600 / 653 (9, 236, 346, 9) | 554 / 626 | 598 / 621 | Pass |
+| WSL2, new app | — | — | 473 / 593 | 456 / 475 | Pass |
+
+PR 29 reached a saved reply on Linux in 7.865 seconds. Its slowest save across the push, PR and new app was 825 ms. The preceding merge passed on the first run.
+
+On WSL2 the first view trial at `c0445e8` took 2,154 ms for a controller repair. Of the 1,618 ms until generation, 1,596 ms went to the save itself. The repair passed on repeat. A new app reached a reply in 5.13 seconds. The later run at `3f324d9` includes the fix from PR 27. All edits passed and the new app reached a reply in 3.632 seconds. Both complete blog journeys passed on SQLite and PostgreSQL. The timing experiment cannot assign the difference to the cache change.
+
+### What helped on WSL2
+
+The intermittent file delays affect more than one command. On a separate run of 40 changes to the live blog, an in-place save took 0.072 ms at the median and 37.925 ms at worst. Writing a temporary file and renaming it took 0.104 and 0.458 ms. Those 20 saves per method included eight repairs after deliberate errors. The slowest responses took 734 and 831 ms respectively. We did not reproduce the multi-second write. Keep testing both methods. These samples cannot attribute an earlier problem to the host drive.
+
+We tried two build changes with Go 1.27.5. Neither provided a reliable improvement.
+
+* **Compiler debug information.** At `178e98d`, alternate the normal stripped build and one adding `-gcflags=all=-dwarf=false` in the order A, B, B, A. Each round covered five controller and five HTML edits in the live blog and again in a new app. The extra flag rebuilt 318 packages on first use and took 12.8 s. A normal warm-up rebuilt 29 and took 1.05 s. Blog HTML medians were 567, 516, 525 and 580 ms. New-app controller medians were 455, 453, 467 and 483 ms. One of 80 edits missed. In the last normal round a new-app controller change took 2,076 ms, including 2,039 ms in the build.
+* **Compiler memory.** At `d6b2ac9`, pair the default Go build with a child process given `GOGC=400`, alternating which went first. Eight pairs per file gave 32 saves through generation, build, restart and HTTP without the watcher. All passed. With the higher setting the median paired difference was 11 ms faster on HTML and 18 ms slower on controllers. The median of the largest individual process's peak resident memory rose from about 249 to 278 MiB. No change to the environment or flags shipped.
+
+## Opening an older archive
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 610 / 706 (0, 243, 359, 8) | 635 / 677 (10, 243, 374, 8) | 672 / 707 | 660 / 698 | Pass |
+| Push Linux | 682 / 726 (0, 292, 381, 9) | 692 / 729 (12, 295, 377, 9) | 784 / 833 | 774 / 827 | Pass |
+| New app on Linux | — | — | 638 / 677 | 644 / 678 | Pass |
+| Windows | 1,533 / 1,575 (0, 672, 689, 172) | 1,614 / 1,670 (42, 678, 723, 171) | 1,701 / 1,707 | 1,633 / 1,788 | Report only |
+| WSL2, older archive | 604 / 1,318 (0, 261, 335, 9) | 611 / 892 (7, 271, 324, 8) | 700 / 1,106 | 648 / 945 | Fail |
+| WSL2, new app | — | — | 507 / 544 | 469 / 796 | Pass |
+| WSL2, repeat | 676 / 773 (0, 301, 367, 9) | 601 / 683 (8, 255, 330, 8) | 685 / 748 | 618 / 1,926 | Fail |
+| WSL2, reader guide | 617 / 758 (0, 268, 340, 9) | 565 / 597 (8, 216, 333, 9) | 613 / 713 | 583 / 606 | Pass |
+| WSL2, new app | — | — | 531 / 574 | 500 / 565 | Pass |
+
+PR 30 reached a saved reply on GitHub in 7.659 seconds. The slowest edit on Linux across the PR, push and new app took 833 ms.
+
+On WSL2 with Go 1.27.5, the first archive trial at `ea10b02` took 6.145 seconds to a saved reply. During a 1,318 ms controller rebuild, 785 ms elapsed before the first build action. One watched controller edit also missed. Its wait before generation took 9 ms. The local run overlapped other test work. During a repeat, the second watched HTML edit took 1,926 ms including 1,885 ms of build time. We also observed a separate failure after a development reply. The POST redirected in 633 ms and the next GET was still waiting after 4,386 ms. The asset responded during that pause and another database-backed request timed out.
+
+With the upgrade instructions at `b37629e`, the new app reached a reply in 12.055 seconds. The entire check passed, including the live development reply and the same timing limits. That update changes the instructions printed in a new app's README. It cannot explain faster controller builds.
+
+## Testing an older schema
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 822 / 1,080 (0, 369, 444, 9) | 719 / 753 (12, 300, 398, 9) | 874 / 974 | 893 / 900 | Fail |
+| PR Linux, repeat | 622 / 660 (0, 280, 333, 8) | 592 / 613 (10, 238, 337, 7) | 701 / 713 | 629 / 660 | Pass |
+| Push Linux | 471 / 519 (0, 208, 256, 6) | 442 / 444 (7, 174, 255, 6) | 522 / 533 | 492 / 511 | Pass |
+| New app on Linux | — | — | 663 / 782 | 624 / 658 | Pass |
+| Windows | 1,337 / 1,457 (0, 583, 625, 129) | 1,268 / 1,342 (26, 527, 587, 128) | 1,447 / 1,553 | 1,307 / 1,343 | Report only |
+| WSL2, reader tests | 588 / 944 (0, 239, 339, 9) | 652 / 680 (8, 317, 318, 9) | 684 / 852 | 601 / 666 | Pass |
+| WSL2, new app | — | — | 498 / 548 | 508 / 588 | Pass |
+
+PR 31 reached a saved reply on GitHub in 6.223 seconds. The fifth direct controller edit missed by 80 ms. Go took 128 ms before its first action, 412 ms from there to linking, 524 ms in the link action and 6 ms afterward. The remaining steps including the watcher, both integrated journeys and race checks passed. The push job on the same source passed. The unchanged PR run passed on repeat, with a slowest edit of 713 ms. This delay was on a GitHub Linux host, independently of the local filesystem.
+
+On WSL2, Go 1.27.5 at `65599db` reached a saved reply in 8.617 seconds. The full default check passed. The separate Phase 2 journey passed. During Phase 3 a SQLite development reply took 4,632 ms to redirect and the next GET was still waiting after another 384 ms. The script asset responded, but another request for posts did not. There was no timing failure in the 30 development edits. An unchanged repeat of Phase 3 including replacement of the container passed.
+
+During that successful repeat the host disk queue peaked at 233 requests. WSL2 reported periods of high I/O pressure. The samples covered only the repeat. They cannot identify the cause of the earlier delay.
+
+## Reading time on an existing post
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 680 / 703 (0, 293, 380, 8) | 663 / 696 (13, 278, 364, 8) | 771 / 817 | 706 / 794 | Pass |
+| Push Linux | 682 / 723 (0, 293, 381, 8) | 637 / 655 (11, 246, 374, 7) | 764 / 806 | 678 / 690 | Pass |
+| New app on Linux | — | — | 577 / 689 | 712 / 827 | Pass |
+| Windows | 1,094 / 1,234 (0, 411, 527, 156) | 1,060 / 1,134 (21, 369, 500, 171) | 1,200 / 1,257 | 1,051 / 1,095 | Report only |
+| WSL2, reading time | 591 / 866 (0, 261, 319, 10) | 752 / 1,979 (28, 358, 356, 9) | 624 / 680 | 624 / 913 | Fail |
+| WSL2, new app | — | — | 492 / 498 | 506 / 608 | Pass |
+| WSL2, repeat | 634 / 711 (0, 289, 336, 9) | 599 / 655 (9, 233, 347, 10) | 626 / 628 | 640 / 749 | Pass |
+| WSL2, New post | 654 / 706 (0, 272, 373, 9) | 651 / 665 (10, 257, 375, 9) | 695 / 910 | 590 / 636 | Pass |
+| WSL2, new app | — | — | 481 / 493 | 518 / 530 | Pass |
+| WSL2, both discussions | 603 / 649 (0, 259, 334, 9) | 563 / 617 (8, 216, 330, 9) | 622 / 731 | 586 / 611 | Pass |
+| WSL2, new app | — | — | 506 / 516 | 598 / 641 | Pass |
+| WSL2, validation | 670 / 713 (0, 276, 385, 9) | 647 / 750 (9, 248, 380, 11) | 785 / 867 | 774 / 799 | Pass |
+| WSL2, new app | — | — | 620 / 1,019 | 601 / 658 | Fail |
+| WSL2, new app repeat | — | — | 494 / 549 | 505 / 521 | Pass |
+
+PR 32 reached a saved browser reply on GitHub in 6.204 seconds. The slowest Linux edit was 827 ms in that new app. The slowest live edit in the existing blog took 817 ms.
+
+On WSL2 with Go 1.27.5, `f28f400` reached a reply in 9.971 seconds. Its first direct HTML edit took 1,979 ms. Go spent 102 ms before its first action, 175 ms from there to the link, 345 ms linking and 1,339 ms after the link action. Most of the delay came after linking. Repeating all 20 blog edits without a code change gave a worst time of 749 ms.
+
+At `df9a0bd` and `ddf4294`, which changed the handling of unsent form fields in Chrome, the new apps reached a saved reply in 3.957 and 7.2 seconds. All 30 edits in each run passed. On the first run the SQLite mail worker logged a temporary database error and the scheduled delivery check passed.
+
+At `93ebbb2` the validation retry form worked and all 20 blog edits passed. A newly generated app reached a saved reply in 7.014 seconds, then missed on the first controller edit at 1,019 ms. The write and rename together rounded to zero. Generation started after 9 ms, took 4 ms and was followed by a 993 ms build, 7 ms startup and 5 ms until the verified HTTP response. Durations are rounded independently. The same benchmark passed on repeat in a fresh app, with a reply in 7.406 seconds and a slowest edit of 549 ms. The later form changes apply only to the reference blog. They do not explain the new app's build time.
+
+## Back on a shared browser
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 485 / 552 (0, 215, 264, 6) | 470 / 500 (8, 189, 267, 6) | 545 / 551 | 501 / 512 | Pass |
+| Push Linux | 638 / 673 (0, 259, 371, 8) | 613 / 624 (13, 219, 373, 8) | 724 / 754 | 687 / 703 | Pass |
+| New app on Linux | — | — | 606 / 614 | 625 / 821 | Pass |
+| Windows | 1,425 / 1,683 (0, 686, 563, 175) | 1,474 / 1,741 (26, 498, 672, 278) | 1,698 / 2,163 | 1,641 / 1,728 | Report only |
+| WSL2, full Chrome | 603 / 628 (0, 258, 337, 9) | 583 / 595 (8, 236, 330, 8) | 734 / 773 | 820 / 2,281 | Fail |
+| WSL2, new app | — | — | 553 / 631 | 681 / 797 | Pass |
+| WSL2, repeat | 595 / 645 (0, 267, 319, 9) | 565 / 594 (9, 230, 316, 9) | 637 / 1,870 | 609 / 711 | Fail |
+| WSL2, live repeat | — | — | 625 / 665 | 604 / 650 | Pass |
+
+Both initial GitHub Linux runs of PR 33 passed the timing checks. A new app reached the saved reply in 13.522 seconds. The two reference jobs then failed in Chrome. The next reader could see an unsent reply after switching accounts and going Back. [D79](DECISIONS.md#when-back-restores-the-whole-page) records why the old test timed out.
+
+On WSL2, `3d7f421` passed the updated author check in full Chrome 158 on both databases. A new app reached the reply in 8.939 seconds. The last live HTML edit took 2,281 ms. The write rounded to zero. The development log showed a 2,234 ms build at that point, though the automatic match between the save and reload was unavailable.
+
+At `fbec6ba`, with added checks of the browser history entries, all direct edits passed. The fourth controller save in the running app took 1,870 ms. Generation began after 31 ms including a write that rounded to zero. Generating took 5 ms, building took 1,825 ms and starting took 7 ms. The HTTP check followed the swap by 3 ms. Durations round independently. Another ten live saves at the same commit passed. The two misses remain unexplained.
+
+## Adding an invoice to an existing app
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 679 / 700 (0, 316, 355, 7) | 636 / 671 (9, 274, 345, 7) | 742 / 783 | 698 / 730 | Pass |
+| New app on Linux | — | — | 648 / 656 | 640 / 654 | Pass |
+| Windows | 1,317 / 1,526 (0, 544, 595, 178) | 1,254 / 1,366 (28, 539, 535, 152) | 1,356 / 1,412 | 1,323 / 1,523 | Report only |
+| Push Linux | 739 / 961 (0, 363, 367, 9) | 703 / 737 (12, 313, 369, 9) | 844 / 893 | 792 / 834 | Pass |
+| WSL2, invoices | 626 / 656 (0, 256, 361, 9) | 562 / 569 (8, 232, 313, 8) | 647 / 658 | 622 / 1,637 | Fail |
+| WSL2, new app | — | — | 567 / 600 | 518 / 533 | Pass |
+| WSL2, repeat | 608 / 636 (0, 263, 336, 8) | 614 / 748 (8, 246, 351, 9) | 608 / 627 | 580 / 613 | Pass |
+| WSL2, login guide | 628 / 643 (0, 265, 355, 9) | 632 / 1,044 (9, 241, 372, 10) | 648 / 667 | 606 / 629 | Fail |
+| WSL2, new app | — | — | 489 / 511 | 503 / 521 | Pass |
+| WSL2, repeat | 702 / 739 (0, 294, 398, 9) | 610 / 618 (8, 241, 352, 9) | 677 / 761 | 597 / 688 | Pass |
+| WSL2, sign-in | 646 / 674 (0, 311, 327, 9) | 635 / 709 (9, 242, 374, 9) | 650 / 659 | 582 / 824 | Pass |
+| WSL2, new app | — | — | 490 / 684 | 664 / 3,022 | Fail |
+| WSL2, new app repeat | — | — | 496 / 579 | 491 / 774 | Pass |
+| WSL2, field check | 657 / 1,157 (0, 265, 382, 11) | 619 / 1,123 (8, 226, 375, 9) | 705 / 833 | 666 / 9,324 | Fail |
+| WSL2, new app | — | — | 654 / 992 | 508 / 535 | Pass |
+| WSL2, repeat | 677 / 971 (0, 321, 348, 8) | 744 / 1,007 (9, 393, 333, 9) | 657 / 716 | 668 / 841 | Fail |
+
+Both GitHub Linux jobs passed after the shared browser fix. The new app reached a saved reply in 7.286 seconds and the slowest Linux save in all three jobs took 961 ms.
+
+At `75870c4` on WSL2 the reply took 4.662 seconds. The third live HTML save took 1,637 ms including 1,078 ms writing the file. The SQLite scheduler test stopped on a busy database after 23.27 seconds. One browser timed out with two of three replies visible. The POST had taken 1.002 seconds and its GET was still pending after another 4.012 seconds. Repeating the suites without code changes passed, with 748 ms worst for the blog. Separate trials that held a write or a commit on SQLite and then released it each delivered one message and left no pending job. They do not explain the original delays.
+
+At `9ce9dd0` the new app reached a reply in 3.661 seconds. The direct HTML miss took 1,044 ms. Go spent 494 ms before its first action, 178 ms from there to linking, 347 ms linking and 6 ms afterward. All 20 blog edits passed on repeat with a slowest edit of 761 ms.
+
+The installed app check at `a3bf9bc` passed on SQLite and PostgreSQL, including a change of reader in full Chrome 158. Local install checks overlapped the SQLite suite. Its queue tests took 160.235 seconds and passed. This is a reason to avoid simultaneous cold installs when testing locally. A new app reached a saved reply in 9.395 seconds. The fourth HTML save took 3,022 ms. The write accounted for 2,524 ms. An unchanged repeat reached a reply in 12.325 seconds and the slowest save took 774 ms.
+
+At `dea955a` every new app edit passed, the slowest at 992 ms. The first reply took 13.772 seconds. In the existing blog, direct controller and HTML edits took 1,157 and 1,123 ms. Before its first action Go spent 567 and 163 ms respectively. From there to the link it took 245 and 581 ms. The slowest live HTML save took 9,324 ms. The write rounded to zero and the development log showed a 9,287 ms build at that point. Automatic correlation was unavailable. All ten live saves passed on repeat. A direct HTML edit took 1,007 ms on that repeat, 617 ms between Go's first action and the link. At 11 samples during that edit the Linux disk queue never exceeded one request. A large queue does not explain every miss. Five further HTML edits measured 624 ms at the median and 672 ms worst.
+
+### What delayed saves on WSL2
+
+We tried three local comparisons using disposable apps. None changes the Linux budget.
+
+* In a Git checkout, eight pairs of warm controller builds with 98 tracked files took 700 ms at the median with Go's normal version stamp and 678 ms without it. With 4,000 more files outside the app, the medians were 718 and 710 ms. Git took 6 ms on a 1,125 ms build. Disabling the stamp loses the revision in the binary and gave little benefit here.
+* In 36 live saves at `8dd0c98` with Go's action graph enabled, three missed. The slowest took 5,123 ms. The source write took less than a millisecond. The build driver spent 4,384 ms after installing the binary, including repeated waits on a memory page. The host drive's observed queue reached 255 requests and WSL recorded I/O stalls at the same time. Another build overlapped this save and the graph itself adds writes. This cannot isolate a cause.
+* In a quieter trial without the graph we alternated the development binary and Go work directory between regular temporary storage and memory. The app, cache, request checks and source writes stayed on the same paths. All 32 saves passed. The controller median went from 673 to 662 ms and HTML from 617 to 600 ms. The worst saves were 830 and 707 ms on disk and in memory respectively. We could not reproduce the long stall under either condition. Keep the usual Go and temporary directory settings.
+
+## Two views of the same title
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 772 / 812 (0, 370, 393, 9) | 758 / 794 (13, 320, 415, 9) | 963 / 975 | 844 / 868 | Pass |
+| New app on Linux | — | — | 635 / 649 | 630 / 640 | Pass |
+| Windows | 1,258 / 1,409 (0, 445, 583, 230) | 1,090 / 1,139 (22, 403, 522, 143) | 1,222 / 1,242 | 1,149 / 1,244 | Report only |
+| Push Linux | 569 / 576 (0, 239, 323, 7) | 559 / 566 (8, 212, 332, 7) | 638 / 654 | 589 / 617 | Pass |
+| WSL2, two tabs | 692 / 2,215 (0, 287, 395, 10) | 636 / 789 (9, 298, 321, 8) | 593 / 763 | 584 / 632 | Fail |
+| WSL2, new app | — | — | 491 / 597 | 597 / 896 | Pass |
+| WSL2, repeat | 584 / 602 (0, 265, 310, 8) | 701 / 3,260 (8, 352, 332, 9) | 640 / 668 | 566 / 830 | Fail |
+| WSL2, revision limit | 634 / 891 (0, 268, 355, 10) | 754 / 1,096 (9, 406, 330, 9) | 988 / 1,154 | 798 / 1,033 | Fail |
+| WSL2, new app | — | — | 506 / 1,534 | 492 / 521 | Fail |
+| WSL2, repeat | 599 / 6,062 (0, 270, 319, 9) | 673 / 1,689 (9, 319, 336, 9) | 699 / 957 | 618 / 703 | Fail |
+| WSL2, new app | — | — | 509 / 650 | 489 / 504 | Pass |
+
+PR 34 reached a saved browser reply from an empty directory in 13.452 seconds on GitHub. The slowest live controller change on the PR took 975 ms. Windows passed correctness.
+
+The title correction trial on WSL2 used `50c5130`. A new app reached a saved reply in 17.093 seconds. Across two runs all 20 live edits to the blog passed. Direct builds missed on the fourth controller edit (2,215 ms) and on a repeat with the fourth and fifth HTML edits (2,607 and 3,260 ms). Between Go’s first action and linking the builds took 1,545, 2,205 and 160 ms respectively. Before that first action the last build spent 2,762 ms. All three link steps took at most 331 ms. Five more direct HTML changes passed with median 662 ms and worst 929 ms.
+
+At `76c7594` the new app took 9.640 seconds to a saved reply. The direct HTML miss included 684 ms between Go’s first action and linking. The second live controller edit took 1,097 ms with a 1,066 ms build. The fifth took 1,154 ms. Its build log showed 1,106 ms after a broken edit, though the automatic match was unavailable. A live HTML save took 1,033 ms, including 987 ms building. In the new app the fifth controller edit took 1,534 ms with 1,495 ms building. For these four live misses the source writes rounded to zero.
+
+Repeating the same commands reached a saved reply in 10.070 seconds. All ten live edits in each app passed. Three direct edits missed. The first controller edit spent 5,041 ms linking and 606 ms after the link. The second took 1,828 ms, including 1,286 ms before Go's first action. An HTML save took 1,689 ms with 1,125 ms before that action. Timing misses have different causes. The next comparison varies where a temporary Go build cache lives.
+
+**A cache comparison.** In a separate instrumented trial, 40 unique controller edits reached the expected HTTP response on WSL2. Keep the source, executable, SQLite database and diagnostic graph on ext4. Alternate a private Go cache and temporary work directory between ext4 and memory. On Go 1.27.5, with a Linux-only search path and explicit `GCCGO`, ext4 measured 631 ms median and 923 ms worst. Memory measured 699 ms median and 1,232 ms worst. The miss took 0.06 ms to write the source and 652 ms before Go's first action. The build driver was waiting on a memory page while opening a file in 15 samples.
+
+In the second half of the comparison, all nine waits over 100 ms before the first action coincided with a file opened for writing and truncation as the Go action graph fell to zero bytes. We did not capture its path from the system call. Go 1.27.5 writes that diagnostic file twice, once before any actions and again with the timings. The live `tram dev` build does not request this file. This observation cannot explain either the 5,041 ms link or the live misses. Keep the existing defaults.
+
+### Isolate the timing file for each build
+
+The [direct check](internal/check/devloop.go) asks Go to record its action graph. At `76c7594`, the warm build and all five edits in each check used the same file. In the [new check](internal/check/devloop_test.go), leaving a valid warm graph and omitting the next one made the old naming rule accept timings from the previous binary.
+
+On WSL2 we alternated the existing name and a fresh name on the same ext4 filesystem in groups of four (old, fresh, fresh, old). All 40 edits returned the expected HTTP response. Each row has ten unique edits. Times are median / worst in milliseconds.
+
+| Direct build | Shared name | Fresh name | Misses with shared / fresh |
+| --- | ---: | ---: | ---: |
+| Controller | 693 / 3,884 | 571 / 627 | 2 / 0 |
+| HTML | 582 / 1,168 | 569 / 593 | 2 / 0 |
+
+Both file writes completed in every case. On two misses, the graph was open for about 632 and 450 ms before the first Go action. On a third, it was open for 578 ms after linking. All three coincided with a wait on a memory page during truncation. The fourth miss included a 3,622 ms link action. We sampled the linker child only in its first 292 ms. Later samples showed the Go driver blocked in a different file operation. That action can include work after the linker process finishes. We could not identify that file.
+
+**Change to the check.** At `f3c1c5a`, use a graph next to each corresponding binary, including the warm build. Keep both graph writes inside the timed interval, the same edits, every HTTP assertion, the one-second maximum and all earlier measurements. A missing or malformed graph still fails. This change prevents reusing a previous build's file. It adds a few temporary files. It cannot prevent Go's second write to the same graph or remove unrelated I/O stalls. The running dev server and its checks are unchanged.
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| WSL2, separate graphs | 594 / 632 (0, 238, 347, 9) | 565 / 924 (9, 224, 324, 8) | 640 / 684 | 577 / 602 | Pass |
+| WSL2, new app | — | — | 641 / 691 | 515 / 529 | Pass |
+
+The first standard run using separate files on WSL2 at `f3c1c5a` reached a saved reply in 18.888 seconds. All 30 edits passed. It was one run. The direct check now separates its records, and the performance of the untouched live check continues to vary.
+
+## A stable Markdown address
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 579 / 593 (0, 271, 301, 7) | 550 / 560 (9, 237, 297, 7) | 659 / 703 | 621 / 626 | Pass |
+| Windows | 1,537 / 1,575 (0, 634, 732, 171) | 1,488 / 1,628 (32, 566, 731, 160) | 1,629 / 1,713 | 1,569 / 1,585 | Report only |
+| New app on Linux | — | — | 666 / 670 | 649 / 657 | Pass |
+| Push Linux, first | 749 / 803 (0, 370, 370, 9) | 715 / 735 (13, 320, 372, 9) | 860 / 889 | 888 / 1,188 | Fail |
+| Push Linux, repeat | 607 / 625 (0, 266, 334, 8) | 577 / 595 (9, 228, 331, 8) | 680 / 741 | 642 / 707 | Pass |
+| WSL2, dated download | 686 / 806 (0, 327, 350, 9) | 587 / 621 (9, 221, 348, 9) | 591 / 647 | 715 / 846 | Pass |
+| WSL2, new app | — | — | 477 / 538 | 450 / 531 | Pass |
+
+PR 35 ran the same revision on two GitHub Linux runners. The PR job peaked at 703 ms. On the first push job, live HTML save four took 1,188 ms. The time to generation was 9 ms, including a file write that rounded to zero. Generation took 11 ms, the Go build 1,149 ms, startup 9 ms and the wait from swap to the correct HTTP response 10 ms. The live server does not write an action graph, so we cannot split that build into compile and link time. Repeating the failed job on the same commit peaked at 741 ms. The new app on GitHub reached a saved reply in 7.445 seconds.
+
+The [dated download](DECISIONS.md#d83-keep-a-public-markdown-address) at `eca4188` took 9.782 seconds from an empty directory on WSL2. The slowest of 30 edits was 846 ms. Keep the live miss above in the record. Separate timing files only address contention in the direct check.
+
+## Return a Writebook link to Rails
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 622 / 688 (0, 288, 326, 7) | 588 / 601 (10, 247, 324, 8) | 700 / 710 | 666 / 724 | Pass |
+| Windows | 1,589 / 1,614 (0, 792, 645, 152) | 1,555 / 1,594 (36, 704, 667, 147) | 1,724 / 1,752 | 1,642 / 1,696 | Report only |
+| New app on Linux | — | — | 503 / 539 | 478 / 485 | Pass |
+| Push Linux | 760 / 797 (0, 369, 381, 10) | 714 / 759 (13, 315, 377, 9) | 857 / 867 | 840 / 859 | Pass |
+| WSL2, Writebook | 587 / 795 (0, 252, 326, 9) | 601 / 634 (9, 225, 358, 9) | 681 / 1,876 | 646 / 743 | Fail |
+| WSL2, new app | — | — | 509 / 540 | 527 / 672 | Pass |
+| WSL2, repeat | 637 / 919 (0, 294, 334, 9) | 675 / 822 (10, 264, 392, 9) | 655 / 864 | 634 / 925 | Pass |
+| WSL2, new app | — | — | 531 / 649 | 503 / 927 | Pass |
+
+PR 36 reached a saved reply on GitHub in 16.542 seconds. The slowest edit was 867 ms on Linux and 1,752 ms on Windows. The preceding merge on Linux peaked at 705 ms. On Windows the preceding merge took up to 9,122 ms for one live controller save. Both returned the edited page. Windows timings remain informational.
+
+[The Writebook trial](internal/check/testdata/writebook/) added only checks and guides to the dated download. On WSL2 the first controller save by rename took 659 ms. The fourth live controller edit took 1,876 ms. The wait to generation took 13 ms, including a write that rounded to zero. Generation took 5 ms, the Go build 1,847 ms, startup 7 ms and the final HTTP wait 4 ms. The fresh apps reached a saved reply in 5.572 seconds and 18.262 seconds. The repeat passed all 30 edits at 927 ms worst. No thresholds or app code changed.
+
+## One commit per preview
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 797 / 831 (0, 376, 412, 9) | 764 / 785 (13, 322, 420, 9) | 936 / 971 | 851 / 859 | Pass |
+| Windows | 1,683 / 1,705 (0, 846, 692, 145) | 1,684 / 1,701 (39, 741, 712, 192) | 1,912 / 1,997 | 1,720 / 1,766 | Report only |
+| New app on Linux | — | — | 652 / 723 | 620 / 643 | Pass |
+| Push Linux | 683 / 817 (0, 320, 355, 8) | 655 / 664 (11, 276, 360, 8) | 771 / 787 | 705 / 768 | Pass |
+| WSL2, preview | 612 / 643 (0, 263, 340, 9) | 1,112 / 1,603 (9, 250, 800, 54) | 606 / 623 | 578 / 636 | Fail |
+| WSL2, new app | — | — | 564 / 3,757 | 582 / 602 | Fail |
+| WSL2, repeat | 693 / 710 (0, 309, 374, 9) | 640 / 655 (10, 248, 373, 10) | 651 / 876 | 628 / 684 | Pass |
+| WSL2, new app | — | — | 527 / 563 | 500 / 505 | Pass |
+
+After the dated download merged, Linux peaked at 676 ms. Windows served all ten live edits, worst 3,662 ms, then missed the diagnostic for deleting a view. Of the 15 seconds shared by rename, removal and restoration, the rename used 12,770 ms, including 23 ms to generate, 5,990 ms to build and 6,757 ms to start. The unchanged rerun passed both errors, the last working page and all three file operations, worst edit 1,748 ms.
+
+PR 37 reached a saved reply in 6.465 seconds on GitHub. On WSL2 the [mail preview change](jobs/queue.go) at `7838aaa` reached it in 10.218 seconds. The third through fifth HTML saves took 1,112, 1,603 and 1,164 ms, including 800, 813 and 588 ms in the link action. In the new app, the fourth controller save took 3,757 ms. Writing the file used 2,862 ms and the rest of the breakdown was unavailable. The fifth took 1,446 ms, including 934 ms to write. On the same code the repeat reached a saved reply in 4.738 seconds and passed all 30 edits.
+
+Two other local checks hit their browser deadlines on SQLite, one signing in after a password reset and one uploading a file. A separate build was running and the host reported high I/O pressure. Neither trace identifies what consumed the entire deadline. Both complete journeys passed on both databases when repeated separately with Chrome 159. Keep the existing deadlines and measure delivery separately as in D85.
+
+## Check the submitted view
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 567 / 589 (0, 244, 317, 6) | 540 / 569 (8, 209, 318, 6) | 638 / 644 | 592 / 596 | Pass |
+| Windows | 1,360 / 1,744 (0, 596, 594, 169) | 1,296 / 1,396 (27, 495, 606, 168) | 1,490 / 1,495 | 1,461 / 1,669 | Report only |
+| New app on Linux | — | — | 458 / 476 | 453 / 462 | Pass |
+| Push Linux | 676 / 689 (0, 300, 367, 8) | 634 / 716 (11, 261, 354, 8) | 794 / 826 | 746 / 836 | Pass |
+| WSL2, generation check | 569 / 574 (0, 242, 318, 9) | 575 / 638 (9, 234, 323, 9) | 602 / 618 | 560 / 589 | Pass |
+| WSL2, new app | — | — | 472 / 477 | 467 / 496 | Pass |
+
+The Writebook merge on Linux peaked at 825 ms, Windows at 2,089 ms. The new app took 7.105 seconds to a saved reply. On PR 38, setup took 16.653 seconds. The slowest edit took 836 ms on Linux and 1,744 ms on Windows.
+
+The [generation check](README.md#check-a-change-before-testing-it) passed before any regeneration at `7278ab1` on WSL2. This is a separate step when reviewing an app. It adds no command to an ordinary save in development. All 30 edits passed, worst 638 ms, with 4.886 seconds from an empty directory to a saved reply.
+
+## Keep uploads out of the watcher
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 692 / 722 (0, 305, 379, 8) | 661 / 673 (11, 266, 376, 8) | 793 / 838 | 769 / 775 | Pass |
+| New app on Linux | — | — | 521 / 557 | 537 / 559 | Pass |
+| Windows | 1,666 / 1,777 (0, 806, 684, 175) | 1,586 / 1,659 (36, 694, 672, 184) | 1,757 / 1,857 | 1,693 / 1,799 | Report only |
+| Push Linux | 820 / 918 (0, 387, 422, 10) | 789 / 817 (13, 340, 426, 10) | 967 / 988 | 908 / 925 | Pass |
+| WSL2, default storage | 628 / 661 (0, 0, 284, 336, 9) | 610 / 658 (0, 9, 227, 365, 9) | 675 / 725 | 567 / 606 | Pass |
+| WSL2, new app | — | — | 499 / 661 | 482 / 751 | Pass |
+
+After the preview change merged, the slowest edit took 781 ms on Linux and 4,136 ms on Windows. The new app reached a saved reply in 14.751 seconds. PR 39 reached that point in 14.688 seconds. All 50 scored Linux edits passed. One live controller save took 988 ms.
+
+The new five-number breakdown starts with the WSL2 run at `f8338fd`. A zero for a source write means it rounded below half a millisecond. The new app took 4.692 seconds. All 30 saves passed, worst 751 ms. These are ordinary blog and new app measurements. [The separate upload trial](DECISIONS.md#d88-let-developers-edit-the-blog-without-scanning-uploads) used 4,000 stored objects and measured CPU while waiting for edits.
+
+## A returning reader
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 587 / 611 (0, 0, 245, 334, 7) | 596 / 640 (0, 9, 231, 346, 10) | 672 / 702 | 607 / 639 | Pass |
+| New app on Linux | — | — | 475 / 479 | 451 / 467 | Pass |
+| Windows | 1,680 / 1,732 (0, 0, 822, 644, 213) | 1,384 / 1,715 (0, 32, 586, 662, 105) | 1,516 / 1,583 | 1,404 / 1,434 | Report only |
+| Push Linux | 650 / 736 (0, 0, 298, 344, 8) | 621 / 654 (0, 11, 258, 344, 8) | 729 / 748 | 716 / 890 | Pass |
+| WSL2, returning reader | 699 / 1,025 (0, 0, 324, 365, 9) | 619 / 870 (0, 10, 240, 361, 9) | 677 / 997 | 650 / 725 | Fail |
+| WSL2, new app | — | — | 521 / 534 | 540 / 787 | Pass |
+| WSL2, repeat | 665 / 914 (0, 0, 267, 388, 11) | 623 / 763 (0, 9, 244, 361, 9) | 694 / 903 | 628 / 826 | Pass |
+| WSL2, new app | — | — | 515 / 555 | 479 / 482 | Pass |
+
+After PR 39 merged, Linux peaked at 753 ms and Windows at 1,251 ms. The new app reached a saved reply in 5.408 seconds. PR 40 took 14.680 seconds and its 50 Linux edits all passed, worst 890 ms.
+
+On WSL2 at `fea9ff2`, the fifth direct controller edit took 1,025 ms. The source write rounded to zero. The build took 298 ms outside the link and 715 ms in the link action. Restart through the response took 11 ms. The slowest live edit took 997 ms. An unchanged repeat passed all 30 edits, worst 914 ms. The new app took 20.973 and 13.486 seconds. The first miss remains a failure.
+
+A separate run of the full author journey reached Chrome’s 25-second limit while publishing on SQLite. Other local builds were running. The log reports the navigation and no HTTP status. The same source passed in isolation on both databases. The browser, recovery and upload checks and the full live discussion and container checks passed on the first run. The traces cannot identify the cause of the timeout.
+
+## Which browser action stopped
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 743 / 780 (0, 0, 328, 406, 9) | 703 / 844 (0, 11, 285, 399, 8) | 811 / 838 | 764 / 787 | Pass |
+| New app on Linux | — | — | 639 / 678 | 625 / 646 | Pass |
+| Windows | 1,698 / 1,983 (1, 0, 703, 696, 298) | 1,452 / 1,578 (1, 27, 531, 758, 135) | 1,487 / 1,908 | 1,523 / 1,902 | Report only |
+| Push Linux, rerun | 543 / 569 (0, 0, 234, 303, 6) | 523 / 547 (0, 8, 206, 303, 6) | 620 / 636 | 572 / 588 | Pass |
+| First push Linux | 733 / 765 (0, 0, 339, 386, 7) | 716 / 749 (0, 10, 297, 400, 8) | 828 / 849 | 790 / 944 | Pass |
+| WSL2, reply diagnostics | 616 / 1,151 (0, 0, 259, 348, 9) | 619 / 853 (0, 9, 244, 356, 9) | 670 / 818 | 754 / 893 | Fail |
+| WSL2, new app | — | — | 527 / 1,015 | 517 / 802 | Fail |
+| WSL2, unchanged | 692 / 719 (0, 0, 265, 419, 9) | 604 / 747 (0, 9, 238, 348, 9) | 623 / 716 | 569 / 630 | Pass |
+| WSL2, new app | — | — | 471 / 501 | 475 / 813 | Pass |
+
+On the first post-merge Linux run for private PR 40 all edits passed, worst 812 ms. The SQLite browser check hit its 25-second deadline and logged a Chrome document warning. The unchanged rerun passed, worst 736 ms. Windows peaked at 1,880 ms. The new app took 5.163 seconds to save a browser reply.
+
+On private PR 41 the first branch run passed every edit, worst 944 ms. The standalone browser check timed out starting Chrome on SQLite within its 25-second allowance. The author checks passed. The same commit passed the repeated job, worst 636 ms. The PR saved its first reply from an empty directory in 8.046 seconds. Windows peaked at 1,983 ms.
+
+On WSL2 at `5664853` the fourth direct controller edit took 1,151 ms including a link action of 898 ms. The third controller edit on a newly generated app took 1,015 ms including a 986 ms build. Both writes rounded to zero. The new app saved a reply in 11.220 seconds. An unchanged run passed all 30 saves. Its slowest edit took 813 ms and the new app took 17.105 seconds.
+
+## Keeping a database out of the schema dump
+
+| Host | Controller | HTML | Live controller | Live HTML | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PR Linux | 546 / 577 (0, 0, 234, 306, 6) | 521 / 532 (0, 8, 203, 304, 6) | 597 / 613 | 568 / 580 | Pass |
+| New app on Linux | — | — | 550 / 555 | 552 / 558 | Pass |
+| Windows | 1,427 / 1,726 (1, 0, 598, 694, 135) | 1,389 / 1,455 (0, 33, 531, 715, 109) | 2,149 / 2,741 | 3,004 / 3,973 | Report only |
+| Push Linux | 757 / 814 (0, 0, 364, 384, 9) | 745 / 755 (0, 13, 318, 405, 9) | 883 / 901 | 836 / 859 | Pass |
+| WSL2, private PR 42 merge | 610 / 656 (0, 0, 269, 331, 9) | 578 / 608 (0, 9, 224, 335, 9) | 617 / 644 | 579 / 596 | Pass |
+| WSL2, new app | — | — | 486 / 763 | 472 / 659 | Pass |
+| Windows, local private PR 42 merge | 1,326 / 1,374 (1, 0, 664, 569, 92) | 1,256 / 1,355 (1, 46, 596, 522, 92) | 1,310 / 1,456 | 1,255 / 1,529 | Report only |
+| WSL2, first guard | 593 / 668 (0, 0, 251, 333, 8) | 609 / 634 (0, 9, 253, 338, 9) | 624 / 632 | 597 / 631 | Pass |
+| WSL2, new app | — | — | 463 / 489 | 501 / 5,354 | Fail |
+| WSL2, unchanged | 567 / 729 (0, 0, 240, 319, 8) | 554 / 575 (0, 9, 226, 310, 9) | 630 / 641 | 623 / 678 | Pass |
+| WSL2, new app | — | — | 471 / 507 | 466 / 485 | Pass |
+| WSL2, companion files | 643 / 694 (0, 0, 264, 370, 10) | 596 / 644 (0, 9, 234, 344, 9) | 657 / 905 | 625 / 652 | Pass |
+| WSL2, new app | — | — | 508 / 558 | 506 / 737 | Pass |
+| WSL2, guide | 599 / 657 (0, 0, 278, 312, 9) | 561 / 580 (0, 9, 219, 325, 8) | 593 / 652 | 578 / 593 | Pass |
+| WSL2, new app | — | — | 527 / 582 | 462 / 493 | Pass |
+| Windows, local guide | 1,184 / 1,379 (1, 0, 604, 490, 89) | 1,255 / 1,417 (1, 45, 582, 535, 92) | 1,362 / 1,630 | 1,301 / 1,465 | Report only |
+
+On the post-merge Linux run for private PR 41 the slowest edit took 775 ms. The new app saved its first reply in 16.096 seconds. Windows peaked at 1,590 ms. On private PR 42 both browser jobs passed on the first run. Linux peaked at 901 ms and the new app reached a saved reply in 15.340 seconds. Windows peaked at 3,973 ms.
+
+The post-merge reference and acceptance jobs at `a808bdb` never started. All four jobs have zero executed steps. The merge and tested PR head `6ce4dc6` have the same Git tree. A fresh WSL2 archive of the merge passed all thirty saves, worst 763 ms, and saved a reply from an empty directory in 12.532 seconds. Hosted verification of the merge remains open.
+
+At `dcf3b38` all reference edits on WSL2 passed. In a fresh app one live HTML edit took 5,354 ms including 4,300 ms writing the source. An unchanged run peaked at 729 ms. The new app reached a saved reply in 4.700 and 4.547 seconds. After extending the check to SQLite companion files, `09d92fb` peaked at 905 ms with the new app saving a reply in 5.378 seconds. With updated starter instructions at `3dcaef3`, all 30 edits passed. The slowest took 657 ms. A fresh app reached a saved reply in 4.369 seconds.
+
+On SQLite, Chrome 159 reached the sign-in page after the password change but the local receiver timed out waiting ten seconds for the confirmation email. The complete Phase 2 journey passed unchanged on both databases in isolation. Phase 3 passed both engines including container replacement on the first run. No deadline changed.
+
+Native Windows used Go 1.27.5 in a temporary directory on a local SSD. On `a808bdb` and `3dcaef3` the generated files matched first, then `test d3 cgo devloop viewloop watchloop` passed. The slowest Windows saves took 1,529 ms and 1,630 ms respectively. The operating systems, file access and workloads differ. These measurements cannot isolate disk speed.
+
+All forty Windows saves exceeded one second. The first local Windows run omitted Git from the isolated search path. `TestStarter/AutoCRLF` passed on both revisions with Git in fresh copies. Windows could not create symbolic links with the available privileges. Nine generator cases and the new `TestSQLiteOutputLinks` therefore skipped. The two hard-link checks passed. The Linux suites cover the symbolic links and PostgreSQL.
+
+## Checking a change once on Windows
+
+The [workflow change](DECISIONS.md#run-windows-on-the-proposed-merge) kept every job and changed its trigger. These local tests used the same app as the preceding main, before the schema dump fix. Times are median / worst in milliseconds on Go 1.27.5. Each cell covers five saves. The new app starts in an empty directory.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| WSL2 | 1,245 / 1,468 | 1,353 / 4,984 | 776 / 843 | 731 / 2,803 |
+| WSL2 new app | — | — | 672 / 10,994 | 1,329 / 4,218 |
+| WSL2 unchanged | 643 / 786 | 670 / 804 | 698 / 791 | 620 / 659 |
+| WSL2 new app unchanged | — | — | 502 / 530 | 526 / 640 |
+| Native Windows | 1,509 / 1,789 | 1,434 / 9,799 | 1,419 / 1,554 | 1,340 / 1,459 |
+| Native Windows unchanged code | 1,387 / 1,416 | 1,651 / 2,161 | 1,806 / 1,962 | 1,418 / 1,490 |
+
+On WSL2 three controller edits took 1,328, 1,468 and 1,245 ms. Three view edits took 1,510, 1,353 and 4,984 ms. On the slowest view edit, Go took 4,267 ms before its first recorded build action. Another cold build overlapped part of this run. The fourth live view edit took 2,803 ms. The new app missed on the fifth controller edit and the first four view edits at 10,994, 4,218, 1,329, 2,600 and 1,011 ms respectively. The browser reached a saved reply in 6.425 seconds. The unchanged repeat ran separately and reached it in 4.070 seconds. Keep the one-second check.
+
+The first Windows run failed at `TestGenerateAuthWithCustomStartup` because the local module proxy lacked test dependencies. It still ran all 20 edits. Repeating with the full dependency set passed correctness. Every edit in both runs exceeded a second. Windows reports timings under D29.

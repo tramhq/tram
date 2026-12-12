@@ -1,0 +1,171 @@
+package db
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tramhq/tram/internal/testdb"
+)
+
+func migrationTarget(t *testing.T) *Database {
+	t.Helper()
+	name := testdb.URL(t)
+	if name == ":memory:" {
+		name = filepath.Join(t.TempDir(), "app.sqlite3")
+	}
+	t.Setenv("DATABASE_URL", name)
+	d, err := Open(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+func runSQL(t *testing.T, d *Database, statements ...string) {
+	t.Helper()
+	for _, statement := range statements {
+		if _, err := d.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func wantRefusal(t *testing.T, reason string) {
+	t.Helper()
+	original := migrations
+	defer func() { migrations = original }()
+	Migration("pending", func(*Migrator) error {
+		t.Fatal("ran app migration")
+		return nil
+	})
+	err := Migrate(t.Context(), "", func(context.Context, *Database) ([]string, error) {
+		t.Fatal("installed system tables")
+		return nil, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), reason) || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("expected refusal with recovery instructions, got %v", err)
+	}
+}
+
+func TestUntrackedTables(t *testing.T) {
+	for _, name := range []string{"labels", "_tram_mail", "tram_archives"} {
+		t.Run(name, func(t *testing.T) {
+			d := migrationTarget(t)
+			runSQL(t, d, "CREATE TABLE "+name+" (id INTEGER PRIMARY KEY)")
+			wantRefusal(t, "no Tram migration history")
+			if _, err := d.ExecContext(t.Context(), "SELECT version FROM tram_migrations"); err == nil {
+				t.Fatal("created migration tracker")
+			}
+			if err := Apply(t.Context(), d); err != nil {
+				t.Fatal(err)
+			}
+			wantRefusal(t, "no Tram migration history")
+		})
+	}
+}
+
+func TestInvalidHistory(t *testing.T) {
+	for name, setup := range map[string][]string{
+		"view":         {"CREATE VIEW tram_migrations AS SELECT '01' AS version"},
+		"wrong column": {"CREATE TABLE tram_migrations (id INTEGER PRIMARY KEY)"},
+		"wrong type":   {"CREATE TABLE tram_migrations (version INTEGER PRIMARY KEY)", "INSERT INTO tram_migrations VALUES (1)"},
+		"no key":       {"CREATE TABLE tram_migrations (version TEXT)", "INSERT INTO tram_migrations VALUES ('01')"},
+		"extra column": {"CREATE TABLE tram_migrations (version TEXT PRIMARY KEY, other TEXT)"},
+		"blank":        {"CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)", "INSERT INTO tram_migrations VALUES ('01'), ('  ')"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := migrationTarget(t)
+			runSQL(t, d, "CREATE TABLE posts (id INTEGER PRIMARY KEY)")
+			runSQL(t, d, setup...)
+			wantRefusal(t, "invalid Tram migration history")
+		})
+	}
+}
+
+func TestInvalidVersionStorage(t *testing.T) {
+	d := migrationTarget(t)
+	runSQL(t, d, "CREATE TABLE posts (id INTEGER PRIMARY KEY)", "CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)")
+	if d.IsPostgres() {
+		runSQL(t, d, "CREATE TABLE child () INHERITS (tram_migrations)", "INSERT INTO child VALUES ('01')")
+	} else {
+		runSQL(t, d, "INSERT INTO tram_migrations VALUES (NULL)")
+		wantRefusal(t, "invalid Tram migration history")
+		runSQL(t, d, "DELETE FROM tram_migrations", "INSERT INTO tram_migrations VALUES (x'3031')")
+	}
+	wantRefusal(t, "invalid Tram migration history")
+}
+
+func TestMigrationRetry(t *testing.T) {
+	d := migrationTarget(t)
+	ctx := t.Context()
+	original := migrations
+	defer func() { migrations = original }()
+	fail := true
+	Migration("01", func(m *Migrator) error {
+		if fail {
+			return context.Canceled
+		}
+		return m.CreateTable("posts", func(*Table) {})
+	})
+	if Migrate(ctx, "") == nil {
+		t.Fatal("expected failed first migration")
+	}
+	fail = false
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	Migration("02", func(m *Migrator) error { return m.AddString("posts", "title") })
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, d, "INSERT INTO posts (title) VALUES ('retried')")
+}
+
+func TestPostgresTarget(t *testing.T) {
+	d := migrationTarget(t)
+	if !d.IsPostgres() {
+		t.Skip("PostgreSQL search path")
+	}
+	other := migrationTarget(t)
+	runSQL(t, other, "CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)", "INSERT INTO tram_migrations VALUES ('01')")
+	u, err := url.Parse(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal("invalid test database URL")
+	}
+	var local string
+	if err := d.QueryRowContext(t.Context(), "SELECT current_schema()").Scan(&local); err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	setPath := func(path string) {
+		q.Set("search_path", path)
+		u.RawQuery = q.Encode()
+		t.Setenv("DATABASE_URL", u.String())
+	}
+	for _, path := range []string{local + "," + q.Get("search_path"), "pg_catalog", "information_schema", "pg_temp", "pg_temp," + local, `"pg_temp",` + local} {
+		setPath(path)
+		// Never attempt a write to a system schema, even on a regression.
+		target, err := Open(t.Context(), u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = checkTarget(t.Context(), target)
+		target.Close()
+		if err == nil || !strings.Contains(err.Error(), "ambiguous PostgreSQL") {
+			t.Errorf("expected ambiguous target for %q, got %v", path, err)
+		}
+	}
+	setPath(local + ",pg_catalog,information_schema")
+	if err := Migrate(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM tram_migrations").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("expected a fresh local tracker, got %d versions, %v", n, err)
+	}
+}

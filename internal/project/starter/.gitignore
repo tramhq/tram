@@ -1,0 +1,6 @@
+*.sqlite3
+*.sqlite3-*
+/APP_NAME
+!/APP_NAME/
+/APP_NAME.exe
+/var/storage/

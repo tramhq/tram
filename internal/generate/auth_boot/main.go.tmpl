@@ -1,0 +1,45 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"slices"
+
+	_ "APP/db/migrate"
+	"APP/db/setup"
+	"APP/internal/router"
+	"github.com/tramhq/tram/auth"
+	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/jobs"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if slices.Equal(args, []string{"migrate"}) {
+		return db.Migrate(ctx, "", setup.Systems...)
+	}
+	development := slices.Equal(args, []string{"account:add", "--dev"})
+	addAccount := development || slices.Equal(args, []string{"account:add"})
+	if len(args) != 0 && !addAccount {
+		return fmt.Errorf("usage: APP_NAME [migrate | account:add [--dev]]")
+	}
+	database, err := db.Open(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	if addAccount {
+		return auth.AddAccount(ctx, database, development)
+	}
+	return jobs.Serve(ctx, os.Getenv("ADDR"), database, router.New(database))
+}

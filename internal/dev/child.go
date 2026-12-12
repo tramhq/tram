@@ -1,0 +1,188 @@
+package dev
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tramhq/tram/internal/generate"
+	"github.com/tramhq/tram/internal/serve"
+)
+
+type child struct {
+	proxy       http.Handler
+	mailPreview bool
+	cancel      context.CancelFunc
+	done        chan error
+	remove      func()
+	requests    sync.WaitGroup
+	workerPipe  io.Closer
+
+	started                        time.Time
+	generation, buildTime, startup time.Duration
+}
+
+func (c *child) stop() {
+	c.cancel()
+	<-c.done
+	c.remove()
+}
+
+func (env *BuildEnv) build(ctx context.Context, dir, work string, public net.Addr, log io.Writer, removals *sync.WaitGroup) (*child, error) {
+	start := time.Now()
+	if err := generate.Run(ctx, dir); err != nil {
+		return nil, fmt.Errorf("generate: %w", err)
+	}
+	generated := time.Now()
+	// Windows cannot replace a running executable. Each build keeps its
+	// own directory only until its process has been reaped.
+	scratch, err := os.MkdirTemp(work, "build-*")
+	if err != nil {
+		return nil, err
+	}
+	// Windows may keep an executable locked briefly after Wait. Retry
+	// off the reload path. Run reports failures left at final cleanup.
+	remove := func() {
+		removals.Go(func() {
+			err := os.RemoveAll(scratch)
+			for delay := 50 * time.Millisecond; err != nil && delay <= time.Second; delay *= 2 {
+				time.Sleep(delay)
+				err = os.RemoveAll(scratch)
+			}
+		})
+	}
+	binary := filepath.Join(scratch, "app.exe")
+	cmd := exec.CommandContext(ctx, "go", "build", "-ldflags=-s -w", "-o", binary, ".")
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0")
+	env.Apply(ctx, cmd)
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Run(); err != nil {
+		remove()
+		return nil, fmt.Errorf("go build: %w", err)
+	}
+	built := time.Now()
+	app := &child{remove: remove, done: make(chan error, 1)}
+	if err := app.start(ctx, dir, binary, public, log); err != nil {
+		remove()
+		return nil, err
+	}
+	app.started = start
+	app.generation = generated.Sub(start)
+	app.buildTime = built.Sub(generated)
+	app.startup = time.Since(built)
+	return app, nil
+}
+
+// The child always listens on loopback. Only the actual public listener
+// determines whether local-only features may be exposed through the proxy.
+func localListener(public net.Addr) bool {
+	addr, ok := public.(*net.TCPAddr)
+	return ok && addr != nil && addr.IP.IsLoopback()
+}
+
+func localFlag(public net.Addr) string {
+	if localListener(public) {
+		return "_TRAM_DEV_LOCAL=1"
+	}
+	return "_TRAM_DEV_LOCAL=0"
+}
+
+func (c *child) previewURL(public net.Addr) string {
+	if !c.mailPreview || !localListener(public) {
+		return ""
+	}
+	return "http://" + public.String() + serve.MailPreviewPath
+}
+
+func (c *child) start(ctx context.Context, dir, binary string, public net.Addr, log io.Writer) error {
+	ctx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(ctx, binary)
+	cmd.Dir = dir
+	marker := rand.Text()
+	cmd.Env = append(cmd.Environ(), "ADDR=127.0.0.1:0", serve.DevMarkerEnv+"="+marker, serve.DevWorkerPipeEnv+"="+marker, localFlag(public))
+	cmd.Stderr = log
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return err
+	}
+	// No bytes travel on this pipe. Apps using jobs.Serve observe EOF
+	// when they retire. Cmd.Wait also closes it if the child exits first.
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		out.Close()
+		cancel()
+		return err
+	}
+	c.workerPipe = pipe
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return err
+	}
+
+	c.cancel = cancel
+	ready := make(chan string, 1)
+	go func() {
+		// Only the marked loopback announcement is a readiness signal.
+		// Keep draining stdout for the whole process, including user logs.
+		reader := bufio.NewReader(out)
+		for {
+			line, err := reader.ReadString('\n')
+			// User output immediately before Serve may lack a newline.
+			if prefix, addr, ok := strings.Cut(line, marker+serve.Listening); ok {
+				addr, preview := strings.CutSuffix(strings.TrimSpace(addr), serve.MailPreviewPath)
+				ap, parseErr := netip.ParseAddrPort(addr)
+				if parseErr == nil && ap.Addr().IsLoopback() && ap.Port() != 0 {
+					if prefix != "" {
+						fmt.Fprintln(log, prefix)
+					}
+					c.mailPreview = preview
+					ready <- addr
+					io.Copy(log, reader)
+					break
+				}
+			}
+			fmt.Fprint(log, line)
+			if err != nil {
+				break
+			}
+		}
+		err := cmd.Wait()
+		c.done <- err
+		close(c.done)
+	}()
+
+	select {
+	case addr := <-ready:
+		c.proxy = &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+			// Change the destination only. Browser origin checks need the
+			// Host the user actually visited, including the public port.
+			r.Out.URL.Scheme, r.Out.URL.Host = "http", addr
+		}}
+		return nil
+	case err := <-c.done:
+		cancel()
+		return fmt.Errorf("app exited before listening: %v", err)
+	case <-time.After(10 * time.Second):
+		cancel()
+		<-c.done
+		return fmt.Errorf("app did not announce a listener within 10s")
+	case <-ctx.Done():
+		cancel()
+		<-c.done
+		return ctx.Err()
+	}
+}

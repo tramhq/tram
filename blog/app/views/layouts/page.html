@@ -1,0 +1,51 @@
+{{ view Page(title string, content view.HTML) }}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · Tram Journal</title>
+<script type="module" src="/_tram/turbo.js"></script>
+<script type="module" src="/_tram/streams.js"></script>
+<style>
+* { box-sizing: border-box }
+body { margin: auto; max-width: 66rem; padding: 0 5% 4rem; background: #fcfbf7; color: #1f2d30; font: 1rem/1.5 system-ui,sans-serif; overflow-wrap: anywhere }
+header { padding: 1.3rem 0; border-bottom: 2px solid; margin-bottom: 3rem }
+header a { color: inherit; font-weight: 800; text-decoration: none; letter-spacing: -.03em; font-size: 1.25rem }
+header a::before { content: ""; display: inline-block; margin-right: .65rem; height: .85rem; width: .4rem; border-inline: .25rem solid #b43c21; transform: skew(-18deg) }
+a { color: #953519; text-underline-offset: .18em; text-decoration-thickness: 1px }
+a:hover { text-decoration-thickness: 2px }
+h1,h2,p { font-family: Georgia,serif }
+h1,h2 { line-height: 1.15; letter-spacing: -.03em; margin: 0 }
+h1 { font-size: clamp(2.4rem,6vw,3.6rem) }
+h2 { font-size: 1.7rem }
+h2 a { color: inherit }
+p { font-size: 1.2rem; line-height: 1.65; white-space: pre-wrap }
+article { padding: 1.6rem 0; border-bottom: 1px solid #d6d7ce }
+time,.publication { display: block; color: #596663; font-size: .85rem; margin-bottom: .6rem }
+.publication time { display: inline }
+.columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(17rem,40%); align-items: start; gap: 3rem }
+.story { max-width: 40rem; margin: auto }
+turbo-frame { display: block }
+[role="alert"] { color: #953519; font-weight: 600 }
+.story section { padding-top: 1.6rem }
+.story section p { font: 1rem/1.6 system-ui,sans-serif; padding-bottom: 1rem; border-bottom: 1px solid #d6d7ce }
+form { background: #eeefe8; padding: 1.5rem; border-radius: .5rem }
+label { display: block; margin: 1rem 0; font-size: .9rem; font-weight: 600 }
+input,textarea,button { font: 1rem/1.5 system-ui,sans-serif; padding: .65rem; border-radius: .3rem }
+input,textarea { width: 100%; display: block; margin-top: .35rem; border: 1px solid #88928d; resize: vertical }
+button { padding-inline: 1.3rem; cursor: pointer; border: 0; background: #9f351d; color: white; font-weight: 600 }
+button:hover { background: #74230f }
+.publishing { background: #eeefe8; padding: 1.5rem; border-radius: .5rem }
+.publishing p { margin-bottom: 0 }
+.publishing form { padding: 0 }
+.account { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; font-size: .9rem }
+.account button { padding-inline: 0; background: none; color: #953519; text-decoration: underline; text-underline-offset: .18em }
+.account-form { max-width: 27rem; margin: auto }
+.account-form .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem }
+.account-form p { font: inherit }
+@media (max-width: 44rem) { .columns { grid-template-columns: 100%; gap: 2rem } header { margin-bottom: 2rem } }
+</style>
+</head>
+<body data-turbo="false"><header><a href="{{ routes.PostsPath() }}">Tram Journal</a></header>
+<main>{{ render content }}</main></body></html>

@@ -1,0 +1,10 @@
+{{ view Index(post models.Post, replies models.Discussion, messages ...string) }}
+{{ layout layouts.Page("Comments on " + post.Title) }}
+<div class="story">
+  <a href="{{ routes.PostPath(post.ID) }}">← Read the post</a>
+  <h1>Comments on {{ post.Title }}</h1>
+  {{ if post.Byline != "" }}
+    <p>By {{ post.Byline }}</p>
+  {{ end }}
+  {{ render partials.Discussion(post, replies, messages...) }}
+</div>

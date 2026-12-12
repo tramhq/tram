@@ -1,0 +1,16 @@
+{{ view Discussion(post models.Post, replies models.Discussion, messages ...string) }}
+<turbo-frame id="comments" data-turbo="true">
+  <tram-stream src="{{ routes.PostCommentsPath(post.ID) }}"></tram-stream>
+  <section>
+    <div id="{{ post.RepliesID() }}" data-tram-versioned>
+      {{ render Replies(replies) }}
+    </div>
+    <form method="post" action="{{ routes.PostCommentsPath(post.ID) }}" autocomplete="off">
+      {{ for _, message := range messages }}
+        <div role="alert">{{ message }}</div>
+      {{ end }}
+      <label>New comment<textarea data-tram-draft name="body" rows="3" required></textarea></label>
+      <button>Add comment</button>
+    </form>
+  </section>
+</turbo-frame>

@@ -1,0 +1,17 @@
+{{ view Index(token string, messages ...string) }}
+{{ layout layouts.Page("New password") }}
+<form class="account-form" method="post" action="{{ routes.PasswordResetsPath() }}" aria-labelledby="new-password">
+  <h1 id="new-password">New password</h1>
+  <p>If the address matches an account, check your email. Paste the newest code in the browser where you requested it. Codes expire after 10 minutes.</p>
+  {{ for _, message := range messages }}
+    <div role="alert">{{ message }}</div>
+  {{ end }}
+  <input type="hidden" name="_csrf" value="{{ token }}">
+  <label>Reset code<input type="text" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required></label>
+  <label>New password (at least 15 characters)<input type="password" name="password" autocomplete="new-password" required></label>
+  <label>Confirm password<input type="password" name="confirmation" autocomplete="new-password" required></label>
+  <div class="actions">
+    <button>Change password</button>
+    <a href="{{ routes.PasswordsPath() }}">Request a new code</a>
+  </div>
+</form>

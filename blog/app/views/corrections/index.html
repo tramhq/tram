@@ -1,0 +1,20 @@
+{{ view Index(post models.Post, token string, draft string, revision int64, message string) }}
+{{ layout layouts.Page("Correct title") }}
+<div class="story">
+  <a href="{{ routes.PostPath(post.ID) }}">← Back to post</a>
+  <section>
+    <div class="publication">Published title</div>
+    <h1>{{ post.Title }}</h1>
+  </section>
+  <section>
+    <form method="post" action="{{ routes.PostCorrectionsPath(post.ID) }}" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{ token }}">
+      <input type="hidden" name="revision" value="{{ revision }}">
+      {{ if message != "" }}
+        <div role="alert">{{ message }}</div>
+      {{ end }}
+      <label>Correct title<input name="title" value="{{ draft }}" required></label>
+      <button>Save title</button>
+    </form>
+  </section>
+</div>

@@ -1,0 +1,69 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"slices"
+
+	blogjobs "example.com/blog/app/jobs"
+	_ "example.com/blog/db/migrate"
+	"example.com/blog/db/setup"
+	"example.com/blog/internal/router"
+	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/auth"
+	"github.com/tramhq/tram/cache"
+	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/jobs"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "archive" {
+		return archive(ctx, args[1:], os.Stdout)
+	}
+	if slices.Equal(args, []string{"migrate"}) {
+		return db.Migrate(ctx, "", setup.Systems...)
+	}
+	development := slices.Equal(args, []string{"author:add", "--dev"})
+	addAuthor := development || slices.Equal(args, []string{"author:add"})
+	if len(args) != 0 && !addAuthor {
+		return fmt.Errorf("usage: blog [migrate | author:add [--dev] | archive YYYY-MM]")
+	}
+	database, err := db.Open(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	if addAuthor {
+		return auth.AddAccount(ctx, database, development)
+	}
+	schedule := os.Getenv("BLOG_DIGEST_CRON")
+	if schedule == "" {
+		schedule = "0 8 * * *"
+	}
+	store, err := attachmentStore(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	handler := app.WithStorage(router.New(database), store)
+	switch os.Getenv("BLOG_CACHE") {
+	case "", "memory":
+		handler = cache.WithStore(handler, cache.Memory())
+	case "database":
+		handler = cache.WithStore(handler, cache.Database())
+	default:
+		return fmt.Errorf("BLOG_CACHE must be memory or database")
+	}
+	return jobs.Serve(ctx, os.Getenv("ADDR"), database, handler,
+		jobs.Cron(schedule, blogjobs.EditorDigest))
+}

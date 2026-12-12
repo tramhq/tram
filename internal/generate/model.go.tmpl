@@ -1,0 +1,70 @@
+package models
+
+{{if .HasTime}}import (
+	"time"
+
+	"github.com/tramhq/tram/db"
+){{else}}import "github.com/tramhq/tram/db"{{end}}
+
+type {{.Name}} struct {
+	{{range .Fields}}{{.}}
+	{{end}}
+}
+
+{{if .Parent}}type {{.Name}}Query struct {
+	{{.ParentID}} int64
+}
+
+func (p {{.Parent}}) {{.Collection}}() {{.Name}}Query { return {{.Name}}Query{ {{.ParentID}}: p.ID} }
+{{else}}type {{.Name}}Query struct{}
+
+func {{.Collection}}() {{.Name}}Query { return {{.Name}}Query{} }
+{{end}}
+type {{.Name}}Params struct {
+	{{range .Params}}{{.}}
+	{{end}}
+}
+
+const {{.Columns}} = `{{columns .Names}}`
+
+func scan{{.Name}}(row db.Scanner) ({{.Name}}, error) {
+	var {{.Var}} {{.Name}}
+	err := row.Scan({{join .Scan}})
+	return {{.Var}}, err
+}
+
+func ({{if .Parent}}q {{end}}{{.Name}}Query) Create(ctx db.Context, params {{.Name}}Params) ({{.Name}}, error) {
+	if err := params.Validate(); err != nil {
+		return {{.Name}}{}, err
+	}
+	{{if .TextArgs}}if err := db.ValidateText({{join .TextArgs}}); err != nil {
+		return {{.Name}}{}, err
+	}
+	{{end}}return scan{{.Name}}(ctx.DB().QueryRowContext(ctx,
+		`INSERT INTO "{{.Table}}" ({{columns .Insert}}) VALUES ({{join .Placeholders}}) RETURNING `+{{.Columns}}, {{join .Args}}))
+}
+
+{{if .Parent}}func (q {{.Name}}Query) Last(ctx db.Context) ({{.Name}}, error) {
+	return scan{{.Name}}(ctx.DB().QueryRowContext(ctx,
+		`SELECT `+{{.Columns}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id DESC LIMIT 1`, q.{{.ParentID}}))
+}
+
+func (q {{.Name}}Query) All(ctx db.Context) ([]{{.Name}}, error) {
+	rows, err := ctx.DB().QueryContext(ctx,
+		`SELECT `+{{.Columns}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id`, q.{{.ParentID}})
+{{else}}func ({{.Name}}Query) Find(ctx db.Context, id int64) ({{.Name}}, error) {
+	return scan{{.Name}}(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Columns}}+` FROM "{{.Table}}" WHERE id = $1`, id))
+}
+
+func ({{.Name}}Query) Last(ctx db.Context) ({{.Name}}, error) {
+	return scan{{.Name}}(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Columns}}+` FROM "{{.Table}}" ORDER BY id DESC LIMIT 1`))
+}
+
+func ({{.Name}}Query) All(ctx db.Context) ([]{{.Name}}, error) {
+	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+{{.Columns}}+` FROM "{{.Table}}" ORDER BY id DESC`)
+{{end -}}
+	if err != nil {
+		return nil, err
+	}
+	return db.Collect(rows, scan{{.Name}})
+}

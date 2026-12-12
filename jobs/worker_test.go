@@ -1,0 +1,189 @@
+package jobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+
+	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
+)
+
+func TestJobFailureRollsBackAndRetries(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	database := open(t, url)
+	exec(t, database, "CREATE TABLE effects (id INTEGER PRIMARY KEY)")
+	attempt := 0
+	job := Define("summary", func(tx *app.Tx) error {
+		attempt++
+		if _, err := tx.DB().ExecContext(tx, "INSERT INTO effects VALUES (1)"); err != nil {
+			return err
+		}
+		if err := message("digest").DeliverLater(tx); err != nil {
+			return err
+		}
+		switch attempt {
+		case 1:
+			panic("private detail")
+		case 2:
+			// On PostgreSQL this also poisons the transaction.
+			_, err := tx.DB().ExecContext(tx, "INSERT INTO effects VALUES (1)")
+			return err
+		}
+		return nil
+	})
+	p := start(t, queue{database, previewQueue}, Cron("@daily", job))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
+	must(t, p.tick(ctx))
+	for i := int64(1); i <= 2; i++ {
+		before := integer(t, database, "SELECT "+p.now())
+		must(t, p.perform(ctx))
+		var attempts, due, after int64
+		must(t, database.QueryRowContext(ctx, "SELECT attempts, available_at, "+p.now()+" FROM _tram_jobs").Scan(&attempts, &due, &after))
+		if attempts != i || due < before+1<<i || due > after+1<<i {
+			t.Fatalf("attempt %d did not schedule a %d second retry", i, 1<<i)
+		}
+		if integer(t, database, "SELECT count(*) FROM effects") != 0 || integer(t, database, "SELECT count(*) FROM _tram_mail") != 0 {
+			t.Fatal("failed attempt committed writes")
+		}
+		exec(t, database, "UPDATE _tram_jobs SET available_at = 0")
+	}
+	must(t, p.perform(ctx))
+	if integer(t, database, "SELECT count(*) FROM effects") != 1 || integer(t, database, "SELECT count(*) FROM _tram_mail WHERE queue='preview'") != 1 || integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 {
+		t.Fatal("successful retry did not commit all effects together")
+	}
+}
+
+func TestExplicitEnqueueAndCancellation(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	database := open(t, url)
+	worker, cancel := context.WithCancel(ctx)
+	defer cancel()
+	job := Define("summary", func(tx *app.Tx) error {
+		if err := message("digest").DeliverLater(tx); err != nil {
+			return err
+		}
+		cancel()
+		return nil
+	})
+	p := start(t, queue{database, mailQueue}, Cron("@daily", job))
+	tx, err := database.BeginTx(ctx, nil)
+	must(t, err)
+	defer tx.Rollback()
+	c := app.NewTx(ctx, tx, p)
+	if err := Define("unknown", job.work).PerformLater(c); err == nil {
+		t.Fatal("accepted an unregistered job")
+	}
+	must(t, job.PerformLater(c))
+	must(t, tx.Rollback())
+	if err := p.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("rollback left work pending")
+	}
+	tx, err = database.BeginTx(ctx, nil)
+	must(t, err)
+	defer tx.Rollback()
+	must(t, job.PerformLater(app.NewTx(ctx, tx, p)))
+	must(t, tx.Commit())
+	if err := p.perform(worker); err == nil || worker.Err() == nil {
+		t.Fatal("canceled job reported success")
+	}
+	if integer(t, database, "SELECT count(*) FROM _tram_mail") != 0 || integer(t, database, "SELECT count(*) FROM _tram_jobs") != 1 {
+		t.Fatal("canceled job changed durable state")
+	}
+	// A different set of handlers cannot acknowledge the pending job.
+	other := start(t, p.queue, Cron("@daily", Define("other", job.work)))
+	if err := other.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("consumed unknown work")
+	}
+	must(t, p.perform(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_mail") != 1 || integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 {
+		t.Fatal("failed to recover canceled work")
+	}
+}
+
+func TestCommitFailureDoesNotStarveOtherJobs(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	database := open(t, url)
+	exec(t, database, "CREATE TABLE parents (id INTEGER PRIMARY KEY)")
+	exec(t, database, "CREATE TABLE children (parent_id INTEGER REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED)")
+	p := start(t, queue{database, mailQueue},
+		Cron("@daily", Define("bad", func(tx *app.Tx) error {
+			_, err := tx.DB().ExecContext(tx, "INSERT INTO children VALUES (5)")
+			return err
+		})),
+		Cron("@daily", Define("good", func(tx *app.Tx) error { return message("good").DeliverLater(tx) })))
+	exec(t, database, "INSERT INTO _tram_jobs (queue,name,available_at) VALUES ('smtp','bad',0),('smtp','good',1)")
+	if err := p.perform(ctx); err == nil {
+		t.Fatal("expected commit failure")
+	}
+	must(t, p.perform(ctx))
+	// Neither an old failure nor a lost success response may change state.
+	must(t, p.retry(ctx, 1, 1))
+	must(t, p.retry(ctx, 2, 1))
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs") != 1 ||
+		integer(t, database, "SELECT attempts FROM _tram_jobs WHERE name='bad'") != 1 ||
+		integer(t, database, "SELECT count(*) FROM children") != 0 ||
+		integer(t, database, "SELECT count(*) FROM _tram_mail") != 1 {
+		t.Fatal("failed transaction blocked unrelated work or left partial writes")
+	}
+}
+
+func TestIdleQueuesOnlyRead(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	database := open(t, url)
+	p := start(t, queue{database, previewQueue}, Cron("@daily", Define("digest", func(tx *app.Tx) error { return nil })))
+	// Simulate another process holding the SQLite writer lock. Use a
+	// distant deadline so the test also works across a UTC day boundary.
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 9000000000")
+	writer, err := open(t, url).BeginTx(ctx, nil)
+	must(t, err)
+	defer writer.Rollback()
+	must(t, p.EnqueueMail(ctx, writer, message("uncommitted")))
+	must(t, p.tick(ctx))
+	if err := p.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("job poll: %v", err)
+	}
+	empty(t, p.queue)
+}
+
+func TestScheduleEditBetweenSelectionAndClaim(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	database := open(t, url)
+	old := start(t, queue{database, mailQueue}, Cron("@daily", Define("digest", func(tx *app.Tx) error {
+		t.Fatal("stale handler ran after a schedule edit")
+		return nil
+	})))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
+	must(t, old.tick(ctx))
+	var id int64
+	must(t, database.QueryRowContext(ctx, old.candidate, old.args...).Scan(&id))
+
+	// Another process commits a schedule change before the old worker
+	// acquires the write lock. Replay its earlier selection deterministically.
+	edited := start(t, queue{open(t, url), mailQueue}, Cron("@every 2s", Define("digest", func(tx *app.Tx) error {
+		return message("new").DeliverLater(tx)
+	})))
+	old.candidate = "SELECT j.id FROM _tram_jobs j WHERE j.id = $1"
+	old.args = []any{id}
+	if err := old.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected stale claim to be skipped, got %v", err)
+	}
+	if integer(t, database, "SELECT attempts FROM _tram_jobs") != 0 {
+		t.Fatal("stale worker advanced attempts")
+	}
+	must(t, edited.perform(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject='new'") != 1 {
+		t.Fatal("edited handler did not receive the pending job")
+	}
+}

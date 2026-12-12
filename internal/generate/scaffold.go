@@ -1,0 +1,264 @@
+package generate
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"go/format"
+	"io/fs"
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"text/template"
+	"time"
+
+	"github.com/tramhq/tram/internal/schema"
+	"github.com/tramhq/tram/route"
+)
+
+//go:embed seed/*.tmpl
+var seeds embed.FS
+
+var seedTemplates = template.Must(template.New("seed").Delims("[[", "]]").ParseFS(seeds, "seed/*.tmpl"))
+
+type seedField struct {
+	Key, Name, Label, Column, Sample string
+}
+
+func (f seedField) Integer() bool { return f.Column == "Integer" }
+
+// Scaffold fields are public. Leave common credential controls empty even
+// when their names appear on an ordinary resource instead of an auth form.
+func (f seedField) Refill() bool {
+	switch f.Key {
+	case "password", "password_confirmation", "current_password", "new_password", "token", "secret", "api_key":
+		return false
+	}
+	return true
+}
+
+type scaffold struct {
+	Module, Version                     string
+	Name, Key, Table, Collection        string
+	Label, PluralLabel, SingularLabel   string
+	Parent, ParentKey, ParentCollection string
+	ParentLabel                         string
+	Fields                              []seedField
+}
+
+// A resource called Item, for example, should not lose its name to a
+// local slice named items. Only alias the imports that would collide.
+func pagePackage(table string) string {
+	switch table {
+	case "models", "routes", "items", "messages", "errors":
+		return "pageViews"
+	}
+	return table
+}
+
+func (s scaffold) Pages() string { return pagePackage(s.Table) }
+
+func (s scaffold) RefillInteger() bool {
+	return slices.ContainsFunc(s.Fields, func(f seedField) bool { return f.Integer() && f.Refill() })
+}
+
+func (s scaffold) First() seedField  { return s.Fields[0] }
+func (s scaffold) Rest() []seedField { return s.Fields[1:] }
+
+func (s scaffold) StringFields() []seedField {
+	var fields []seedField
+	for _, f := range s.Fields {
+		if !f.Integer() {
+			fields = append(fields, f)
+		}
+	}
+	return fields
+}
+
+// Scaffold writes ordinary app files once. It reads the route declaration,
+// not a schema or built application: even the parent may be awaiting migration.
+func Scaffold(ctx context.Context, dir, name string, fields []string) ([]string, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	module, err := modulePath(root.FS())
+	if err != nil {
+		return nil, err
+	}
+	plan := newSeedPlan(root)
+	config, err := plan.read("config/routes.go")
+	if err != nil {
+		return nil, err
+	}
+	routes, err := readRoutes([]byte(config))
+	if err != nil {
+		return nil, fmt.Errorf("config/routes.go: %w", err)
+	}
+	s, err := describeScaffold(name, fields, routes)
+	if err != nil {
+		return nil, err
+	}
+	s.Module = module
+	s.Version, err = migrationVersion(root.FS(), s.Table, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+
+	config, err = appendRoutes(config, routes, s.Parent == "", s.routeEntry)
+	if err != nil {
+		return nil, err
+	}
+	plan.next["config/routes.go"] = config
+
+	base := "app/views/" + s.Table + "/"
+	files := map[string]string{
+		"db/migrate/" + s.Version + ".go":         "migration",
+		"app/models/" + s.Key + ".go":             "model",
+		"apptest/" + s.Key + "_fixtures.go":       "fixtures",
+		"app/controllers/" + s.Table + ".go":      "controller",
+		"app/controllers/" + s.Table + "_test.go": "controller_test",
+	}
+	if s.Parent == "" {
+		files[base+"input.go"] = "input"
+		files[base+"index.html"] = "index"
+		files[base+"show.html"] = "show"
+	} else {
+		files["app/views/partials/"+s.Key+"_input.go"] = "input"
+		files[base+"index.html"] = "nested"
+		files["app/views/partials/"+s.Table+".html"] = "partial"
+		if err := s.connectParent(plan, routes); err != nil {
+			return nil, err
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		var b strings.Builder
+		if err := seedTemplates.ExecuteTemplate(&b, files[path]+".tmpl", s); err != nil {
+			return nil, err
+		}
+		src := strings.TrimRight(b.String(), "\n") + "\n"
+		if strings.HasSuffix(path, ".go") {
+			code, err := format.Source([]byte(src))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			src = string(code)
+		}
+		plan.next[path] = src
+	}
+	return plan.apply(ctx, module)
+}
+
+var modelName = regexp.MustCompile(`^[A-Z][a-zA-Z0-9]*$`)
+
+func describeScaffold(name string, args []string, routes route.Map) (scaffold, error) {
+	var s scaffold
+	if !modelName.MatchString(name) {
+		return s, fmt.Errorf("expected a singular model name like BlogPost, got %q", name)
+	}
+	var key strings.Builder
+	for i, c := range name {
+		if i > 0 && c >= 'A' && c <= 'Z' {
+			key.WriteByte('_')
+		}
+		key.WriteRune(c)
+	}
+	s.Key = strings.ToLower(key.String())
+	s.Name, s.Table = name, s.Key+"s"
+	if !plural(s.Table) || exported(s.Key) != name {
+		return s, fmt.Errorf("unsupported model name %q", name)
+	}
+	s.Collection = exported(s.Table)
+	s.SingularLabel = strings.ReplaceAll(s.Key, "_", " ")
+	s.PluralLabel = s.SingularLabel + "s"
+	s.Label = label(s.Table)
+	switch s.Table {
+	case "partials", "layouts":
+		return s, fmt.Errorf("%s is reserved for shared views", s.Table)
+	}
+	for _, r := range routes {
+		if r.Name == s.Table {
+			return s, fmt.Errorf("resource %s already exists", s.Table)
+		}
+	}
+	seen := map[string]bool{"ID": true, "CreatedAt": true, "UpdatedAt": true, "Published": true, "Validate": true}
+	for _, arg := range args {
+		key, kind, ok := strings.Cut(arg, ":")
+		if !ok || len(key) > 63 || !identifier.MatchString(key) {
+			return s, fmt.Errorf("expected a field like title:string, got %q", arg)
+		}
+		f := seedField{Key: key, Name: exported(key), Label: label(key)}
+		switch kind {
+		case "string", "text", "integer":
+			f.Column = exported(kind)
+			if f.Integer() {
+				if err := schema.CheckIntegerName(key); err != nil {
+					return s, err
+				}
+				// Distinct values catch swapped fields in the generated test.
+				f.Sample = fmt.Sprint(4900 + len(s.Fields))
+			} else {
+				f.Sample = "Sample " + f.Label
+			}
+			s.Fields = append(s.Fields, f)
+		case "references":
+			if s.Parent != "" || len(key)+3 > 63 {
+				return s, fmt.Errorf("expected at most one parent with a valid reference column")
+			}
+			s.Parent, s.ParentKey = f.Name, key
+			s.ParentCollection, s.ParentLabel = exported(key+"s"), strings.ReplaceAll(key, "_", " ")
+			parent := slices.IndexFunc(routes, func(r route.Resource) bool {
+				return r.Name == key+"s" && r.Under == "" && r.Only&route.Show != 0 && len(r.Permit) > 0
+			})
+			if parent < 0 {
+				return s, fmt.Errorf("scaffold %s as a top-level resource before %s", s.Parent, name)
+			}
+			// Before migration, Permit tells us which parent fields already
+			// exist. The migration checks all columns, including private ones.
+			for _, field := range routes[parent].Permit {
+				if exported(field) == s.Collection {
+					return s, fmt.Errorf("parent field %q conflicts with %s.%s(). Rename the field or choose another model name", field, s.Parent, s.Collection)
+				}
+			}
+			f.Name += "ID"
+		default:
+			return s, fmt.Errorf("unsupported field %q, use string, text, integer or references", arg)
+		}
+		if seen[f.Name] {
+			return s, fmt.Errorf("duplicate or reserved field %q", key)
+		}
+		seen[f.Name] = true
+	}
+	if len(s.Fields) == 0 {
+		return s, fmt.Errorf("expected at least one string, text or integer field")
+	}
+	return s, nil
+}
+
+func label(key string) string {
+	return strings.ToUpper(key[:1]) + strings.ReplaceAll(key[1:], "_", " ")
+}
+
+func migrationVersion(src fs.FS, table string, now time.Time) (string, error) {
+	const layout = "20060102150405"
+	entries, err := fs.ReadDir(src, "db/migrate")
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		prefix, _, _ := strings.Cut(e.Name(), "_")
+		if strings.HasSuffix(e.Name(), "_create_"+table+".go") {
+			return "", fmt.Errorf("migration for %s already exists", table)
+		}
+		if stamp, err := time.Parse(layout, prefix); err == nil && stamp.Add(time.Second).After(now) {
+			now = stamp.Add(time.Second)
+		}
+	}
+	return now.Format(layout) + "_create_" + table, nil
+}

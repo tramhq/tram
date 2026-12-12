@@ -1,0 +1,76 @@
+package controllers_test
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"example.com/blog/app/models"
+	"example.com/blog/apptest"
+	"example.com/blog/routes"
+)
+
+func TestMonthlyArchive(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	publish := func(title string, date time.Time) models.Post {
+		t.Helper()
+		post, err := models.Posts().Create(s, models.PostParams{Title: title, Body: "Journal entry"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB().ExecContext(s, `UPDATE posts SET created_at = $1 WHERE id = $2`, date, post.ID); err != nil {
+			t.Fatal(err)
+		}
+		post.CreatedAt = date
+		return post
+	}
+	start := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)
+	publish("Last year", start.AddDate(-1, 0, 0))
+	// Still January on the Pacific coast when February begins in UTC.
+	post := publish("Notes <one>", start.In(time.FixedZone("PST", -8*60*60)))
+	publish("Leap day", start.AddDate(0, 1, 0).Add(-time.Second))
+	publish("Next month", start.AddDate(0, 1, 0))
+
+	path := routes.ArchivePath(post.ArchiveMonth())
+	if path != "/archive/2024/02" {
+		t.Fatalf("expected February in UTC, got %s", path)
+	}
+	index := s.Get(routes.PostsPath())
+	index.AssertContains(`<time datetime="2024-02-01">`)
+	index.AssertContains(`href="` + path + `">1 Feb 2024</a>`)
+	archive := s.Get(path).AssertStatus(http.StatusOK)
+	archive.AssertContains(`<time datetime="2024-02-01">`)
+	archive.AssertContains("<h1>February 2024</h1>")
+	archive.AssertContains(`href="` + routes.PostPath(post.ID) + `">Notes &lt;one&gt;</a>`)
+	archive.AssertNotContains(post.Title)
+	archive.AssertContains("Leap day")
+	archive.AssertNotContains("Last year")
+	archive.AssertNotContains("Next month")
+	s.Get(routes.PostPath(post.ID)).AssertContains(post.Body)
+
+	for _, month := range []string{
+		"0000/01", "2024/04", "2024/00", "2024/13", "2024/2", "024/02", "02024/02", "year/02",
+		"2024/02.html", "2024/02/", "2024/02.html/",
+	} {
+		s.Get("/archive/" + month).AssertStatus(http.StatusNotFound).AssertContains("404 page not found")
+	}
+}
+
+func TestArchiveFromExistingPosts(t *testing.T) {
+	t.Parallel()
+	reader, source := apptest.NewReader(t)
+	source.Exec("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, created_at TIMESTAMP)")
+	source.Exec("INSERT INTO posts VALUES (83, $1, '2024-02-29 12:00:00')", "Leap day <one>")
+
+	const path = "/archive/2024/02"
+	reader.Get(path).AssertContains(`href="/posts/83">Leap day &lt;one&gt;</a>`)
+
+	source.Exec("UPDATE posts SET title = $1 WHERE id = 83", "Revised")
+	page := reader.Get(path)
+	page.AssertContains(`href="/posts/83">Revised</a>`)
+	page.AssertNotContains("Leap day")
+
+	source.Exec("DELETE FROM posts WHERE id = 83")
+	reader.Get(path).AssertStatus(http.StatusNotFound).AssertNotContains("Revised")
+}

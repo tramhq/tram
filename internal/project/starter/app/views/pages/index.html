@@ -1,0 +1,10 @@
+{{ view Index() }}
+{{ layout layouts.Page("Welcome to Tram") }}
+<article>
+  <h1>Welcome to Tram</h1>
+  <p>Your app is running. Edit <code>app/views/pages/index.html</code> to make this page yours.</p>
+  <h2>Add your first resource</h2>
+  <pre><code>go tool tram generate scaffold Post title:string body:text
+go tool tram db:migrate
+go tool tram test</code></pre>
+</article>

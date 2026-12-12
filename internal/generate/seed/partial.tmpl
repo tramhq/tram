@@ -1,0 +1,15 @@
+{{ view [[.Collection]](parent models.[[.Parent]], items []models.[[.Name]], input [[.Name]]Input, message string) }}
+<turbo-frame id="[[.Table]]" data-turbo="true">
+  <section>
+    {{ if len(items) == 0 }}
+      <p>No [[.PluralLabel]] yet.</p>
+    {{ end }}
+    {{ for _, item := range items }}
+      <article>
+        <time>{{ item.Published() }}</time>
+[[range .Fields]]        <p>{{ item.[[.Name]] }}</p>
+[[end]]      </article>
+    {{ end }}
+  </section>
+  [[template "form.tmpl" .]]
+</turbo-frame>

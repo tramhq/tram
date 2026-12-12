@@ -1,0 +1,173 @@
+package generate
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/tramhq/tram/internal/schema"
+	"github.com/tramhq/tram/route"
+)
+
+func router(in input, out files) error {
+	var src strings.Builder
+	fmt.Fprintf(&src, `package router
+
+import (
+	"net/http"
+
+	%q
+`, in.Module+"/app/controllers")
+	for _, r := range in.Routes {
+		if !r.Form && r.Only&route.Create != 0 {
+			fmt.Fprintf(&src, "\t%q\n", in.Module+"/app/models")
+			break
+		}
+	}
+	fmt.Fprintf(&src, `	%q
+	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
+)
+
+func New(database *db.Database) http.Handler {
+	r := app.NewRouter(database)
+	draw(r.Handle)
+	return r
+}
+
+func draw(handle func(string, func(*app.Context) error)) {
+`, in.Module+"/routes")
+	for _, r := range in.Routes {
+		fmt.Fprintf(&src, "%s := new(controllers.%sController)\n", controllerVar(r), exported(r.Name))
+	}
+	for _, r := range in.Routes {
+		if r.Root {
+			fmt.Fprintf(&src, `handle("GET /{$}", func(ctx *app.Context) error {
+	return ctx.Redirect(routes.%sPath())
+})
+`, exported(r.Name))
+		}
+	}
+
+	for _, r := range in.Routes {
+		n := namesFor(r)
+		if r.Only&route.Index != 0 {
+			if r.Under == "" {
+				fmt.Fprintf(&src, "handle(\"GET \"+routes.%sPattern, %s.Index)\n", n.collection, controllerVar(r))
+			} else {
+				action(&src, r, "GET", n.collection, "Index", nil)
+			}
+		}
+		if r.Path != "" {
+			showAction(&src, r, n.member)
+		} else if r.Only&route.Show != 0 {
+			action(&src, r, "GET", n.member, "Show", nil)
+		}
+		if r.Only&route.Create != 0 {
+			fields, err := permittedFields(in, r)
+			if err != nil {
+				return err
+			}
+			action(&src, r, "POST", n.collection, "Create", fields)
+		}
+	}
+	src.WriteString("}\n")
+	out["internal/router/router_gen.go"] = src.String()
+	return nil
+}
+
+func controllerVar(r route.Resource) string {
+	switch r.Name {
+	case "controllers", "models", "routes":
+		return r.Name + "Controller"
+	}
+	return r.Name
+}
+
+// A new column must never expand the request allowlist on its own.
+func permittedFields(in input, r route.Resource) ([]schema.Column, error) {
+	var fields []schema.Column
+	columns, ok := in.Tables[r.Name]
+	if r.Form {
+		if ok {
+			return nil, fmt.Errorf("config/routes.go: %s has a table, remove Form or choose a different form name", r.Name)
+		}
+		for _, name := range r.Permit {
+			fields = append(fields, schema.Column{Name: name, Type: "text"})
+		}
+		return fields, nil
+	}
+	if !ok {
+		return nil, fmt.Errorf("config/routes.go: %s.Create needs a table in db/schema.json", r.Name)
+	}
+	for _, name := range r.Permit {
+		i := slices.IndexFunc(columns, func(c schema.Column) bool { return c.Name == name })
+		if i < 0 || !writable(columns[i]) {
+			return nil, fmt.Errorf("config/routes.go: %s.Permit: %q is not a writable column", r.Name, name)
+		}
+		fields = append(fields, columns[i])
+	}
+	return fields, nil
+}
+
+func action(src *strings.Builder, r route.Resource, method, pattern, name string, fields []schema.Column) {
+	fmt.Fprintf(src, "handle(%q+routes.%sPattern, func(ctx *app.Context) error {\n", method+" ", pattern)
+	args := "ctx"
+	id := func(variable, key string) {
+		fmt.Fprintf(src, `%s, err := ctx.ID(%q)
+if err != nil {
+	return err
+}
+`, variable, key)
+		args += ", " + variable
+	}
+	if r.Under != "" {
+		n := namesFor(r)
+		id(n.parentID, n.parentKey)
+	}
+	if name == "Show" {
+		id("id", "id")
+	}
+	if name == "Create" {
+		assignment := "form, err :="
+		if len(r.Permit) == 0 {
+			assignment = "_, err :="
+			if r.Under != "" {
+				assignment = "_, err ="
+			}
+		}
+		fmt.Fprintf(src, `%s ctx.Form()
+if err != nil {
+	return err
+}
+`, assignment)
+		for _, field := range fields {
+			if field.Type == "integer" {
+				fmt.Fprintf(src, `form%s, err := ctx.FormInt64(form, %q, %t)
+if err != nil {
+	return err
+}
+`, exported(field.Name), field.Name, field.Default == "0")
+			}
+		}
+	}
+
+	fmt.Fprintf(src, "return %s.%s(%s", controllerVar(r), name, args)
+	if name == "Create" && (!r.Form || len(r.Permit) > 0) {
+		pkg := "models"
+		if r.Form {
+			pkg = "controllers"
+		}
+		fmt.Fprintf(src, ", %s.%sParams{\n", pkg, exported(singular(r.Name)))
+		for _, field := range fields {
+			name := exported(field.Name)
+			if field.Type == "integer" {
+				fmt.Fprintf(src, "%s: form%s,\n", name, name)
+			} else {
+				fmt.Fprintf(src, "%s: form.Get(%q),\n", name, field.Name)
+			}
+		}
+		src.WriteString("}")
+	}
+	src.WriteString(")\n})\n")
+}

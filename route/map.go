@@ -1,0 +1,24 @@
+// Package route describes public resources without importing application code.
+// The declaration is input to tooling. HTTP dispatch uses typed Go calls.
+package route
+
+type Map []Resource
+
+type Resource struct {
+	Name        string // plural collection name, e.g. "comments"
+	Under       string // optional parent collection, e.g. "posts"
+	Only        Actions
+	Form        bool     // Create with optional controller params and no backing table
+	Permit      []string // request body fields accepted by Create
+	Path        string   // explicit Show path, e.g. "/{year}/posts/{id}.md" (extension required when present)
+	HTMLAliases bool     // also serve the path with .html, / or .html/
+	Root        bool     // redirect GET / to this top-level collection's index
+}
+
+type Actions uint8
+
+const (
+	Index Actions = 1 << iota
+	Show
+	Create
+)

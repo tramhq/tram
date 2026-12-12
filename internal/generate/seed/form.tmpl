@@ -1,0 +1,8 @@
+<form autocomplete="off" method="post" action="{{ routes.[[.Parent]][[.Collection]]Path([[if .Parent]]parent.ID[[end]]) }}">
+  [[if .Parent]]  [[end]]{{ if message != "" }}
+    [[if .Parent]]  [[end]]<div role="alert">{{ message }}</div>
+  [[if .Parent]]  [[end]]{{ end }}
+[[range .Fields]]  [[if $.Parent]]  [[end]]<label>[[.Label]][[if eq .Column "Text"]]<textarea name="[[.Key]]" rows="4" required>[[if .Refill]]
+{{ input.[[.Name]] }}[[end]]</textarea>[[else]]<input name="[[.Key]]"[[if .Refill]] value="{{ input.[[.Name]] }}"[[end]][[if .Integer]] pattern="[+\-]?[0-9]+" title="Enter a whole number such as -12, 0 or 42." data-tram-integer[[end]] required>[[end]]</label>
+[[end]]  [[if .Parent]]  [[end]]<button>Add [[.SingularLabel]]</button>
+[[if .Parent]]  [[end]]</form>

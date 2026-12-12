@@ -1,0 +1,142 @@
+// Command tram manages a Tram application from its module root.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+
+	"github.com/tramhq/tram/internal/dev"
+	"github.com/tramhq/tram/internal/generate"
+	"github.com/tramhq/tram/internal/project"
+)
+
+var usage = errors.New("usage: tram new NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | dev | test")
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:])
+	stop()
+	if err == nil {
+		return
+	}
+	if errors.Is(err, usage) {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	fmt.Fprintln(os.Stderr, "tram:", err)
+	os.Exit(1)
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 2 && args[0] == "new" {
+		if err := project.New(ctx, ".", args[1]); err != nil {
+			return err
+		}
+		fmt.Printf("Created %s. Run cd %s and go tool tram test.\n", args[1], args[1])
+		return nil
+	}
+	if len(args) >= 2 && args[0] == "generate" && args[1] == "auth" {
+		keep := len(args) == 3 && args[2] == "--keep-custom-startup"
+		if len(args) != 2 && !keep {
+			return usage
+		}
+		result, err := generate.Auth(ctx, ".", keep)
+		if err != nil {
+			return err
+		}
+		for _, name := range result.Files {
+			fmt.Println(name)
+		}
+		if len(result.StartupExamples) > 0 {
+			fmt.Println("\nTram kept your custom startup files. Merge these examples by hand before migrating. Keep your hooks and schedules.")
+			for _, example := range result.StartupExamples {
+				fmt.Printf("\n// %s\n%s", example.Name, example.Source)
+			}
+			fmt.Println("\nAfter merging the startup changes, run")
+		} else {
+			fmt.Println("\nReview these files, then run")
+		}
+		fmt.Println(`  go get ./cmd/migrate
+  go tool tram db:migrate
+  go tool tram test
+  go run . account:add --dev
+  go tool tram dev
+
+Sign in or sign out at http://127.0.0.1:3000/sessions
+Request a reset at /passwords and find the code at /_tram/mail.
+Public actions remain public. Call auth.Require(ctx) in each action you want to protect.`)
+		return nil
+	}
+	if len(args) == 2 && args[0] == "generate" && args[1] == "--check" {
+		return generate.Check(ctx, ".")
+	}
+	if len(args) == 2 && args[0] == "generate" && args[1] == "dockerfile" {
+		if err := generate.Dockerfile(ctx, "."); err != nil {
+			return err
+		}
+		fmt.Println("Dockerfile")
+		fmt.Println("Review the build and run commands at the top of Dockerfile.")
+		return nil
+	}
+	if len(args) >= 3 && args[0] == "generate" && args[1] == "scaffold" {
+		files, err := generate.Scaffold(ctx, ".", args[2], args[3:])
+		if err != nil {
+			return err
+		}
+		for _, name := range files {
+			fmt.Println(name)
+		}
+		fmt.Println("Scaffold actions stay public. Anyone can submit forms and see saved values. Use go tool tram generate auth for credentials.")
+		fmt.Println("Run go tool tram db:migrate after your last scaffold, then go tool tram test.")
+		return nil
+	}
+	if len(args) != 1 {
+		return usage
+	}
+	switch args[0] {
+	case "dev":
+		// A controlling process can close its pipe to stop dev, including on
+		// Windows. A terminal or a redirected file has no such meaning.
+		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeNamedPipe != 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			defer cancel()
+			go func() {
+				io.Copy(io.Discard, os.Stdin)
+				cancel()
+			}()
+		}
+		return dev.Run(ctx, ".", os.Getenv("ADDR"))
+	case "generate":
+		return generate.Run(ctx, ".")
+	case "db:migrate":
+		// Only the migration entry point must build. Even a no-op refreshes
+		// the dump, so the entire command can be retried after a failure.
+		if err := goCommand(ctx, "run", "./cmd/migrate"); err != nil {
+			return fmt.Errorf("migration or schema dump failed, fix it and retry go tool tram db:migrate: %w", err)
+		}
+		if err := generate.Run(ctx, "."); err != nil {
+			return fmt.Errorf("database migrated and schema saved, fix the input and run go tool tram generate: %w", err)
+		}
+		return nil
+	case "test":
+		if err := generate.Run(ctx, "."); err != nil {
+			return err
+		}
+		return goCommand(ctx, "test", "-count=1", "./...")
+	default:
+		return usage
+	}
+}
+
+func goCommand(ctx context.Context, args ...string) error {
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
+}

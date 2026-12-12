@@ -1,0 +1,13 @@
+package controllers_test
+
+import (
+	"testing"
+
+	"APP/apptest"
+	"APP/routes"
+)
+
+func TestWelcome(t *testing.T) {
+	t.Parallel()
+	apptest.New(t).Get(routes.PagesPath()).AssertContains("Welcome to Tram")
+}

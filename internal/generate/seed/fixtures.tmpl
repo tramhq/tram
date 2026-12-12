@@ -1,0 +1,10 @@
+package apptest
+
+import "[[.Module]]/app/models"
+
+func (f *Fixtures) [[.Name]](name string) models.[[.Name]] {
+	f.t.Helper()
+	return f.[[.Table]].Get(name, [[if .Parent]]f.[[.Parent]]("first")[[else]]models[[end]].[[.Collection]](), map[string]models.[[.Name]]Params{
+		"first": {[[range .Fields]][[.Name]]: [[if .Integer]]1[[else]]"First [[.Label]]"[[end]], [[end]]},
+	})
+}

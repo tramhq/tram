@@ -1,0 +1,4 @@
+	{Name: "sessions", Only: route.Index | route.Create, Form: true, Permit: []string{"email", "password"}},
+	{Name: "passwords", Only: route.Index | route.Create, Form: true, Permit: []string{"email"}},
+	{Name: "password_resets", Only: route.Index | route.Create, Form: true, Permit: []string{"code", "password", "confirmation"}},
+	{Name: "sign_outs", Only: route.Create, Form: true},

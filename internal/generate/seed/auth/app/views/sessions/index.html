@@ -1,0 +1,27 @@
+{{ view Index(loginToken string, email string, signOutToken string, passwordChanged bool, messages ...string) }}
+{{ layout layouts.Page("Sign in") }}
+<form class="account-form" method="post" action="{{ routes.SessionsPath() }}" aria-labelledby="sign-in">
+  <h1 id="sign-in">Sign in</h1>
+  {{ if email != "" }}
+    <p>Signed in as {{ email }}. To switch accounts, sign in below.</p>
+  {{ end }}
+  {{ if passwordChanged }}
+    <p role="status">Password changed. Sign in with your new password.</p>
+  {{ end }}
+  {{ for _, message := range messages }}
+    <div role="alert">{{ message }}</div>
+  {{ end }}
+  <input type="hidden" name="_csrf" value="{{ loginToken }}">
+  <label>Email<input type="email" name="email" maxlength="254" autocomplete="username" required></label>
+  <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+  <div class="actions">
+    <button>Sign in</button>
+    <a href="{{ routes.PasswordsPath() }}">Forgot password?</a>
+  </div>
+</form>
+{{ if email != "" }}
+  <form class="account-form" method="post" action="{{ routes.SignOutsPath() }}">
+    <input type="hidden" name="_csrf" value="{{ signOutToken }}">
+    <button>Sign out</button>
+  </form>
+{{ end }}

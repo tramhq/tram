@@ -1,0 +1,14 @@
+{{ view Show(title string, posts []models.PostSummary) }}
+{{ layout layouts.Page(title) }}
+<div class="story">
+  <a href="{{ routes.PostsPath() }}">← All posts</a>
+  <section>
+    <h1>{{ title }}</h1>
+    {{ for _, p := range posts }}
+      <article>
+        <time datetime="{{ p.PublishedDate() }}">{{ p.Published() }}</time>
+        <h2><a href="{{ routes.PostPath(p.ID) }}">{{ p.Title }}</a></h2>
+      </article>
+    {{ end }}
+  </section>
+</div>

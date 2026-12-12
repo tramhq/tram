@@ -1,0 +1,188 @@
+package controllers_test
+
+import (
+	"net/http"
+	"strconv"
+	"testing"
+
+	"example.com/blog/app/mailers"
+	"example.com/blog/app/models"
+	"example.com/blog/apptest"
+	"example.com/blog/routes"
+)
+
+func TestCreateComment(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	s.Get(routes.PostsPath()).AssertContains("No posts yet.")
+	post := s.Fixtures().Post("first")
+	other := s.Fixtures().Post("other")
+
+	res := s.Post(routes.PostCommentsPath(post.ID), apptest.Form{
+		"body":    "Hi <script>alert(1)</script>",
+		"post_id": strconv.FormatInt(other.ID, 10),
+	})
+
+	comment := apptest.Last(s, post.Comments())
+	res.AssertRedirect(routes.PostPath(post.ID))
+	s.AssertEmailEnqueued(mailers.CommentNotification(post, comment))
+	if comment.PostID != post.ID || comment.Body != "Hi <script>alert(1)</script>" {
+		t.Fatalf("unexpected associated comment: %+v", comment)
+	}
+	page := s.Get(routes.PostPath(post.ID))
+	page.AssertContains("Hi &lt;script&gt;alert(1)&lt;/script&gt;")
+	page.AssertContains(post.Published())
+	page.AssertContains(comment.Published())
+	s.Get(routes.PostPath(other.ID)).AssertContains("No comments yet.")
+}
+
+func TestCommentRollsBackWhenNotificationFails(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	post := s.Fixtures().Post("first")
+	s.FailMailEnqueues()
+
+	s.Post(routes.PostCommentsPath(post.ID), apptest.Form{"body": "A valid reply"}).
+		AssertStatus(http.StatusInternalServerError)
+	s.AssertNoEmailEnqueued()
+	replies, err := post.Comments().All(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replies) != 0 {
+		t.Fatalf("want no replies after failed notification, got %d", len(replies))
+	}
+	s.Get(routes.PostPath(post.ID)).AssertContains("No comments yet.")
+}
+
+func TestInvalidInput(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	s.As(s.LoginAccount("first"))
+	s.Post(routes.PostsPath()+"?title=spoofed", apptest.Form{"body": "No title"}).AssertStatus(http.StatusUnprocessableEntity)
+	s.Get(routes.PostsPath()).AssertContains("No posts yet.")
+	s.Get(routes.PostsPath() + "/invalid").AssertStatus(http.StatusNotFound)
+	s.Post(routes.PostsPath()+"/invalid/comments", apptest.Form{"body": "No parent"}).AssertStatus(http.StatusNotFound)
+
+	post := s.Fixtures().Post("first")
+	s.Post(routes.PostCommentsPath(post.ID), apptest.Form{"body": "  "}).AssertStatus(http.StatusUnprocessableEntity)
+	s.Get(routes.PostPath(post.ID)).AssertContains("No comments yet.")
+	s.Get(routes.PostPath(post.ID + 1)).AssertStatus(http.StatusNotFound)
+	s.Post(routes.PostCommentsPath(post.ID+1), apptest.Form{"body": "No parent"}).AssertStatus(http.StatusNotFound)
+	s.AssertNoEmailEnqueued()
+}
+
+func TestDiscussion(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	s.As(s.LoginAccount("first"))
+	s.Get(routes.PostsPath()).AssertContains(`name="byline"`)
+	const byline = "Ada & <friends> '); DROP TABLE posts; --"
+	res := s.Post(routes.PostsPath()+"?byline=spoofed", apptest.Form{
+		"title": "Tram <news>", "body": "First edition", "byline": byline,
+		"id": "-42", "created_at": "2001-01-01",
+	})
+	post := apptest.Last(s, models.Posts())
+	res.AssertRedirect(routes.PostPath(post.ID))
+	if post.Byline != byline || post.ID < 1 || post.CreatedAt.Year() == 2001 {
+		t.Fatalf("unexpected post: %+v", post)
+	}
+	path := routes.PostCommentsPath(post.ID)
+	s.Get(routes.PostPath(post.ID)).AssertContains(`href="` + path + `"`)
+	s.Get(path).AssertContains("No comments yet.")
+	s.Post(path, apptest.Form{"body": "One <reply>"}).AssertRedirect(routes.PostPath(post.ID))
+	page := s.Get(path)
+	page.AssertHeader("Cache-Control", "no-store")
+	page.AssertContains("<title>Comments on Tram &lt;news&gt; · Tram Journal</title>")
+	page.AssertContains("By Ada &amp; &lt;friends&gt;")
+	page.AssertContains("One &lt;reply&gt;")
+	page.AssertContains(`action="` + path + `"`)
+	s.Get(routes.PostCommentsPath(post.ID + 1)).AssertStatus(http.StatusNotFound)
+	s.Get("/posts/invalid/comments").AssertStatus(http.StatusNotFound)
+}
+
+func TestLiveDiscussion(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	post := s.Fixtures().Post("first")
+	other := s.Fixtures().Post("other")
+	path := routes.PostCommentsPath(post.ID)
+	source := `<tram-stream src="` + path + `"></tram-stream>`
+	target := `id="post-` + strconv.FormatInt(post.ID, 10) + `-replies"`
+	for _, url := range []string{routes.PostPath(post.ID), path} {
+		page := s.Get(url)
+		page.AssertContains(source)
+		page.AssertContains(target)
+		page.AssertContains(`data-tram-revision="0"`)
+		page.AssertContains(`<script type="module" src="/_tram/streams.js"></script>`)
+	}
+	invalid := s.Post(path, apptest.Form{"body": " "}).AssertStatus(http.StatusUnprocessableEntity)
+	invalid.AssertHeader("Cache-Control", "no-store")
+	invalid.AssertContains(source)
+	invalid.AssertContains(target)
+	invalid.AssertContains(`data-tram-revision="0"`)
+	invalid.AssertContains(`role="alert"`)
+
+	unrelated := s.Get(routes.PostPath(other.ID))
+	unrelated.AssertNotContains(source)
+	unrelated.AssertNotContains(target)
+}
+
+func TestNamedFixtures(t *testing.T) {
+	for _, order := range []string{"parent first", "child first"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.New(t)
+			s.Get(routes.PostsPath()).AssertContains("No posts yet.")
+			if order == "parent first" {
+				post := s.Fixtures().Post("first")
+				s.Get(routes.PostPath(post.ID)).AssertContains("No comments yet.")
+			}
+
+			comment := s.Fixtures().Comment("first")
+			s.AssertNoEmailEnqueued()
+			post := s.Fixtures().Post("first")
+			if comment.PostID != post.ID || comment.Body != "Safe travels!" || post.Title != "On the road" {
+				t.Fatalf("unexpected fixtures: %+v, %+v", post, comment)
+			}
+			page := s.Get(routes.PostPath(post.ID))
+			page.AssertContains(post.Published())
+			page.AssertContains(comment.Body)
+			page.AssertContains(`data-tram-revision="1"`)
+			page.AssertContains(comment.Published())
+
+			if s.Fixtures().Post("first") != post || s.Fixtures().Comment("first") != comment {
+				t.Fatal("a repeated lookup returned a different record")
+			}
+			posts, err := models.Posts().All(s)
+			if err != nil || len(posts) != 1 || posts[0].ID != post.ID {
+				t.Fatalf("want only the named post, got %v, %v", posts, err)
+			}
+			replies, err := post.Comments().All(s)
+			if err != nil || len(replies) != 1 || replies[0].ID != comment.ID {
+				t.Fatalf("want only the named comment, got %v, %v", replies, err)
+			}
+		})
+	}
+}
+
+func TestMalformedFormText(t *testing.T) {
+	for name, value := range map[string]string{"NUL": "a\x00b", "bad UTF-8": "a\xffb"} {
+		t.Run("post "+name, func(t *testing.T) {
+			s := apptest.New(t)
+			s.As(s.LoginAccount("first"))
+			s.Post(routes.PostsPath(), apptest.Form{"title": value, "body": "Text"}).
+				AssertStatus(http.StatusUnprocessableEntity)
+			s.Get(routes.PostsPath()).AssertContains("No posts yet.")
+			s.AssertNoEmailEnqueued()
+		})
+		t.Run("comment "+name, func(t *testing.T) {
+			s := apptest.New(t)
+			post := s.Fixtures().Post("first")
+			s.Post(routes.PostCommentsPath(post.ID), apptest.Form{"body": value}).
+				AssertStatus(http.StatusUnprocessableEntity)
+			s.Get(routes.PostPath(post.ID)).AssertContains("No comments yet.")
+			s.AssertNoEmailEnqueued()
+		})
+	}
+}

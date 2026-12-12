@@ -1,0 +1,190 @@
+package jobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/serve"
+)
+
+func TestInvalidSchedulesFailBeforeServing(t *testing.T) {
+	t.Setenv(serve.DevMarkerEnv, "dev")
+	database := open(t, databaseURL(t))
+	work := func(*app.Tx) error { return nil }
+	job := Define("editor_digest", work)
+	for _, expr := range []string{"", "private-info", "TZ=UTC", "CRON_TZ=UTC 0 8 * * *", "@every -1s", "@every 0s", "@every 1.5s", "0 0 31 2 *",
+		"*-10 * * * *", "*-bogus 8 * * *", "5,,30 * * * *", "0 0 , 2 MON", "0 8 *-* * *"} {
+		err := Serve(t.Context(), "invalid", database, http.NotFoundHandler(), Cron(expr, job))
+		if err == nil || !strings.Contains(err.Error(), "cron") || strings.Contains(err.Error(), "private-info") {
+			t.Fatalf("%q: expected redacted cron diagnostic before schema or listen, got %v", expr, err)
+		}
+	}
+	q := queue{database, previewQueue}
+	for _, schedules := range [][]Schedule{
+		{{}},
+		{Cron("@every 2s", Define("digest", nil))},
+		{Cron("@every 2s", Define("bad name", work))},
+		{Cron("@every 2s", job), Cron("@daily", job)},
+	} {
+		if _, err := q.register(schedules); err == nil {
+			t.Fatal("accepted missing, invalid or duplicate job")
+		}
+	}
+}
+
+func exec(t *testing.T, database *db.Database, query string) {
+	t.Helper()
+	_, err := database.ExecContext(t.Context(), query)
+	must(t, err)
+}
+
+func integer(t *testing.T, database *db.Database, query string) int64 {
+	t.Helper()
+	var n int64
+	must(t, database.QueryRowContext(t.Context(), query).Scan(&n))
+	return n
+}
+
+func TestUpgradeFromMailQueue(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	database := open(t, url)
+	// Start with the original queue and its ownership record.
+	must(t, db.Apply(ctx, database))
+	exec(t, database, "INSERT INTO tram_migrations VALUES ('tram:jobs:mail:v1')")
+	exec(t, database, `CREATE TABLE _tram_mail (
+		id INTEGER PRIMARY KEY, queue TEXT, available_at BIGINT, attempts BIGINT,
+		sender TEXT, recipient TEXT, subject TEXT, body TEXT)`)
+	exec(t, database, `INSERT INTO _tram_mail VALUES (1, 'smtp', 0, 2, 'from@example.test', 'to@example.test', 'legacy', 'Hello, 世界!')`)
+	if err := checkSchema(ctx, database); err == nil {
+		t.Fatal("started without upgrading")
+	}
+	exec(t, database, "CREATE TABLE _tram_schedules (id INTEGER PRIMARY KEY)")
+	if err := db.Migrate(ctx, "", Schema); err == nil || integer(t, database, "SELECT count(*) FROM tram_migrations") != 1 {
+		t.Fatal("adopted a preexisting schedule table or kept the failed marker")
+	}
+	exec(t, database, "DROP TABLE _tram_schedules")
+	for range 2 {
+		must(t, db.Migrate(ctx, "", Schema))
+	}
+	d, err := (queue{database, mailQueue}).claim(ctx)
+	must(t, err)
+	if d.attempt != 3 || d.message != message("legacy") {
+		t.Fatal("migration lost pending mail")
+	}
+	exec(t, database, "DROP TABLE _tram_jobs")
+	if err := db.Migrate(ctx, "", Schema); err == nil {
+		t.Fatal("trusted a marker without its jobs table")
+	}
+}
+
+func start(t *testing.T, q queue, schedules ...Schedule) *pool {
+	t.Helper()
+	p, err := q.register(schedules)
+	must(t, err)
+	must(t, p.install(t.Context()))
+	return p
+}
+
+func TestCatchUpAfterRestartAndEdit(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	job := Define("digest", func(*app.Tx) error { return nil })
+	s := Cron("0 8 * * *", job)
+	old := start(t, queue{open(t, url), mailQueue}, s)
+	deadline := "SELECT next_at FROM _tram_schedules"
+	if next := time.Unix(integer(t, old.database, deadline), 0).UTC(); next.Hour() != 8 || next.Minute() != 0 || next.Second() != 0 {
+		t.Fatalf("want 08:00 UTC, got %v", next)
+	}
+	exec(t, old.database, "UPDATE _tram_schedules SET next_at = 0")
+	must(t, old.database.Close())
+	database := open(t, url)
+	p := start(t, queue{database, mailQueue}, s)
+	exec(t, database, "ALTER TABLE _tram_jobs RENAME TO offline_jobs")
+	if err := p.tick(ctx); err == nil || integer(t, database, deadline) != 0 {
+		t.Fatal("lost occurrence on failed insert")
+	}
+	exec(t, database, "ALTER TABLE offline_jobs RENAME TO _tram_jobs")
+	for range 3 {
+		must(t, p.tick(ctx))
+		if integer(t, database, deadline) == 0 || integer(t, database, "SELECT count(*) FROM _tram_jobs") != 1 {
+			t.Fatal("expected one pending run after downtime")
+		}
+		exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
+	}
+	edited := start(t, queue{database, mailQueue}, Cron("@every 2s", job))
+	if integer(t, database, deadline) == 0 {
+		t.Fatal("schedule change kept an old deadline")
+	}
+	must(t, edited.perform(ctx))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
+	must(t, p.tick(ctx))
+	if integer(t, database, deadline) != 0 {
+		t.Fatal("old scheduler advanced a changed schedule")
+	}
+	must(t, edited.tick(ctx))
+	tx, err := database.BeginTx(ctx, nil)
+	must(t, err)
+	defer tx.Rollback()
+	if err := p.EnqueueJob(ctx, tx, job.Name()); err == nil {
+		t.Fatal("older worker queued manual work for a changed schedule")
+	}
+	must(t, edited.EnqueueJob(ctx, tx, job.Name()))
+	must(t, tx.Commit())
+	for range 2 {
+		if err := p.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("older worker consumed changed schedule")
+		}
+		must(t, edited.perform(ctx))
+	}
+}
+
+func TestCompetingSchedulersAndWorkers(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	database := open(t, url)
+	exec(t, database, "CREATE TABLE effects (id INTEGER)")
+	s := Cron("@daily", Define("digest", func(tx *app.Tx) error {
+		if _, err := tx.DB().ExecContext(tx, "INSERT INTO effects VALUES (1)"); err != nil {
+			return err
+		}
+		return message("digest").DeliverLater(tx)
+	}))
+	first := start(t, queue{database, mailQueue}, s)
+	second := start(t, queue{open(t, url), mailQueue}, s)
+	dev := start(t, queue{database, previewQueue}, s)
+	race := func(step func(*pool, context.Context) error) {
+		t.Helper()
+		start := make(chan struct{})
+		result := make(chan error, 2)
+		for _, p := range []*pool{first, second} {
+			go func() { <-start; result <- step(p, ctx) }()
+		}
+		close(start)
+		for range 2 {
+			if err := <-result; err != nil && !errors.Is(err, sql.ErrNoRows) {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := int64(1); i <= 10; i++ {
+		exec(t, database, "UPDATE _tram_schedules SET next_at = 0 WHERE queue = 'smtp'")
+		race((*pool).tick)
+		if err := dev.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("preview consumed production work")
+		}
+		race((*pool).perform)
+		if integer(t, database, "SELECT count(*) FROM effects") != i || integer(t, database, "SELECT count(*) FROM _tram_mail WHERE queue='smtp'") != i || integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 {
+			t.Fatal("expected one effect and one mail per occurrence")
+		}
+	}
+}

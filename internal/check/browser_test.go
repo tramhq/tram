@@ -1,0 +1,51 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/chromedp/chromedp"
+)
+
+func TestCommentStartupFailure(t *testing.T) {
+	// Exercise both entry points without requiring Chrome.
+	t.Setenv("CHROME_BIN", filepath.Join(t.TempDir(), "private-executable"))
+	for path, page := range map[string]string{
+		"/private-post":          "post page",
+		"/private-post/comments": "discussion page",
+	} {
+		err := browserComment(t.Context(), &server{}, path)
+		if err == nil {
+			t.Fatal("missing Chrome executable should fail")
+		}
+		duration, ok := strings.CutPrefix(err.Error(), page+": starting Chrome (set CHROME_BIN for a custom executable) after ")
+		if _, err := time.ParseDuration(duration); !ok || err != nil {
+			t.Errorf("expected only the %s label, startup hint and duration", page)
+		}
+	}
+}
+
+func TestBrowserStepFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		time.Sleep(2 * time.Second)
+		for _, cause := range []error{nil, context.DeadlineExceeded, chromedp.ErrPollingTimeout} {
+			raw := errors.New("private browser output")
+			want := "checking the reply after 2s"
+			if cause != nil {
+				raw = fmt.Errorf("private browser output: %w", cause)
+				want += ": " + cause.Error()
+			}
+			err := browserStepFailure(t.Context(), start, "checking the reply", raw)
+			if err.Error() != want || errors.Is(err, raw) || cause != nil && !errors.Is(err, cause) {
+				t.Errorf("got %v, want only %q", err, want)
+			}
+		}
+	})
+}

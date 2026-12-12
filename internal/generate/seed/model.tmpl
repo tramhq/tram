@@ -1,0 +1,18 @@
+package models
+
+[[if .StringFields]]import (
+	"strings"
+
+	"github.com/tramhq/tram/db"
+)
+
+[[end]]func (p [[.Name]]Params) Validate() error {
+	[[range .StringFields]]if strings.TrimSpace(p.[[.Name]]) == "" {
+		return db.Invalid("[[.Label]] is required.")
+	}
+	[[end]]return nil
+}
+
+func (r [[.Name]]) Published() string {
+	return r.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC")
+}

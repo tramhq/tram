@@ -1,0 +1,122 @@
+package project
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/tramhq/tram/internal/generate"
+	"github.com/tramhq/tram/internal/testdb"
+)
+
+// Use names outside the benchmark. The first field named order exercises
+// SQL quoting and Item must not collide with the local items variable.
+func TestScaffoldWorkflow(t *testing.T) {
+	parent := t.TempDir()
+	if err := New(t.Context(), parent, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "shop")
+	read := func(name string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	write := func(name string, b []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database := testdb.URL(t)
+	run := func(args ...string) ([]byte, error) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "go", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "DATABASE_URL="+database)
+		return cmd.CombinedOutput()
+	}
+	build := func(args ...string) {
+		t.Helper()
+		if out, err := run(args...); err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, out)
+		}
+	}
+	if _, err := generate.Scaffold(t.Context(), dir, "Customer", []string{"order:string", "details:text"}); err != nil {
+		t.Fatal(err)
+	}
+	const customer = "apptest/customer_fixtures.go"
+	const item = "apptest/item_fixtures.go"
+	write(customer, bytes.Replace(read(customer), []byte("First Order"), []byte("Custom order"), 1))
+	const page = "app/views/customers/show.html"
+	const ctrl = "app/controllers/customers.go"
+	const custom = "<footer>A user edit</footer>\n"
+	write(page, append(read(page), custom...))
+	write(ctrl, append([]byte("// Our customer controller.\n"), read(ctrl)...))
+	// Don't migrate first. Neither the new models nor a working app exist.
+	write("app/controllers/unfinished.go", []byte("package controllers\nfunc unfinished("))
+	if _, err := generate.Scaffold(t.Context(), dir, "Item", []string{"customer:references", "label:string"}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(read(page), []byte(custom)) || !bytes.HasPrefix(read(ctrl), []byte("// Our customer controller.")) {
+		t.Fatal("lost hand-written edits")
+	}
+	files := map[string][]byte{}
+	for _, name := range []string{customer, item, page, ctrl, "config/routes.go", "app/models/customer.go", "app/controllers/items_test.go"} {
+		files[name] = read(name)
+	}
+	// Even a syntax error in the fixture definitions must not block migration.
+	write(item, append(read(item), "func unfinished("...))
+	build("tool", "tram", "db:migrate")
+	if !bytes.HasSuffix(read(item), []byte("func unfinished(")) {
+		t.Fatal("migration replaced a broken fixture")
+	}
+	write(item, files[item])
+	if err := os.Remove(filepath.Join(dir, "app/controllers/unfinished.go")); err != nil {
+		t.Fatal(err)
+	}
+	write("apptest/fixtures_test.go", []byte(`package apptest
+import "testing"
+
+func TestItem(t *testing.T) {
+	s := New(t)
+	item := s.Fixtures().Item("first")
+	parent := s.Fixtures().Customer("first")
+	if item.CustomerID != parent.ID || parent.Order != "Custom order" || item.Published() == "" {
+		t.Fatalf("bad fixtures: %+v, %+v", parent, item)
+	}
+}
+`))
+	build("tool", "tram", "test")
+	build("build", "-o", filepath.Join(parent, "shop.exe"), ".")
+	for name, original := range files {
+		if !bytes.Equal(read(name), original) {
+			t.Errorf("regeneration modified %s", name)
+		}
+	}
+
+	// Failure messages must identify the fixture and point to the test,
+	// including when Create rejects an app author's sample values.
+	write(item, bytes.Replace(read(item), []byte("First Label"), nil, 1))
+	write("apptest/fixtures_test.go", []byte(`package apptest
+import "testing"
+
+func TestUnknown(t *testing.T) {
+	New(t).Fixtures().Item("missing")
+}
+
+func TestInvalid(t *testing.T) {
+	New(t).Fixtures().Item("first")
+}
+`))
+	out, err := run("test", "-count=1", "./apptest")
+	if err == nil || !bytes.Contains(out, []byte(`fixtures_test.go:5: unknown models.Item fixture "missing"`)) ||
+		!bytes.Contains(out, []byte(`fixtures_test.go:9: create models.Item fixture "first": Label is required.`)) {
+		t.Fatalf("wrong fixture failures: %v\n%s", err, out)
+	}
+}

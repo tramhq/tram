@@ -1,0 +1,23 @@
+# Store text with LF line endings on every platform, so files are byte-identical
+# on Windows, macOS and Linux. Generated files are compared byte for byte.
+* text=auto eol=lf
+
+# Windows scripts that need CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Generated Go files: collapsed in pull request diffs, left out of language stats
+*_gen.go linguist-generated=true
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+
+# Upstream Turbo distribution, embedded without a build step.
+app/assets/turbo.js linguist-vendored=true

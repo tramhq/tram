@@ -1,0 +1,2 @@
+{{ view Attachment(postID int64, filename string) }}
+<a href="{{ routes.PostAttachmentsPath(postID) }}" download>Download {{ filename }}</a>

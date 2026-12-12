@@ -1,0 +1,102 @@
+// Package db runs Tram migrations and opens the application's SQL database.
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	_ "github.com/lib/pq"
+	_ "modernc.org/sqlite"
+)
+
+type Database struct {
+	*sql.DB
+	postgres bool
+}
+
+// Invalid reports a validation message safe to show to the caller.
+// Keep database and other internal errors separate.
+type Invalid string
+
+func (message Invalid) Error() string { return string(message) }
+
+// ValidateText checks that both SQLite and PostgreSQL can store the text.
+func ValidateText(values ...string) error {
+	for _, value := range values {
+		if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+			return Invalid("Text must be valid UTF-8 without null characters.")
+		}
+	}
+	return nil
+}
+
+// Executor is the query surface shared by *sql.DB and *sql.Tx.
+type Executor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// Context binds typed queries to the current request, transaction or test database.
+type Context interface {
+	context.Context
+	DB() Executor
+}
+
+// Scanner is the common Scan method of sql.Row and sql.Rows.
+type Scanner interface {
+	Scan(...any) error
+}
+
+func Collect[T any](rows *sql.Rows, scan func(Scanner) (T, error)) ([]T, error) {
+	defer rows.Close()
+	var records []T
+	for rows.Next() {
+		record, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
+	return records, rows.Err()
+}
+
+const defaultDatabase = "tram.sqlite3"
+
+func postgresURL(name string) bool {
+	return strings.HasPrefix(name, "postgres://") || strings.HasPrefix(name, "postgresql://")
+}
+
+// Open accepts a SQLite filename or a PostgreSQL URL. A blank name uses
+// a local file so a deployed binary also works in an empty directory.
+func Open(ctx context.Context, name string) (*Database, error) {
+	if name == "" {
+		name = defaultDatabase
+	}
+	driver := "sqlite"
+	switch {
+	case postgresURL(name):
+		driver = "postgres"
+	case strings.Contains(name, "://") || strings.Contains(name, "?"):
+		return nil, errors.New("expected a SQLite filename or PostgreSQL URL")
+	default:
+		// These settings must apply to every pooled connection.
+		name += "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	}
+	pool, err := sql.Open(driver, name)
+	if err != nil {
+		return nil, err
+	}
+	if driver == "sqlite" {
+		// In particular, every connection to :memory: has its own database.
+		pool.SetMaxOpenConns(1)
+	}
+	if err := pool.PingContext(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Database{DB: pool, postgres: driver == "postgres"}, nil
+}

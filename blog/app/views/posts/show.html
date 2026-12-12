@@ -1,0 +1,39 @@
+{{ view Show(post models.Post, replies models.Discussion, filename string, owner bool, uploadToken string) }}
+{{ layout layouts.Page(post.Title) }}
+<div class="story">
+  <a href="{{ routes.PostsPath() }}">← All posts</a>
+  <article>
+    <div class="publication">
+      <time datetime="{{ post.PublishedDate() }}">{{ post.Published() }}</time>
+      {{ if post.ReadingMinutes > 0 }}
+        · {{ post.ReadingMinutes }} min read
+      {{ end }}
+    </div>
+    <h1>{{ post.Title }}</h1>
+    {{ if owner }}
+      <a href="{{ routes.PostCorrectionsPath(post.ID) }}">Correct title</a>
+    {{ end }}
+    {{ if post.Byline != "" }}
+      <p>By {{ post.Byline }}</p>
+    {{ end }}
+    <p>{{ post.Body }}</p>
+    <a href="{{ routes.PostExportPath(post.ExportSegments()) }}" download="post-{{ post.ID }}.md">Download Markdown</a>
+    <div id="{{ post.AttachmentID() }}">
+      {{ if filename != "" }}
+        {{ render partials.Attachment(post.ID, filename) }}
+      {{ end }}
+      {{ if uploadToken != "" }}
+        <form method="post" action="{{ routes.PostAttachmentsPath(post.ID) }}" enctype="multipart/form-data">
+          <input type="hidden" name="_csrf" value="{{ uploadToken }}">
+          <strong>Anyone can download this file. You can’t replace it later.</strong>
+          <label>Plain text, PDF, JPEG or PNG up to 5 MiB
+            <input type="file" name="attachment" accept="text/plain,application/pdf,image/jpeg,image/png" required>
+          </label>
+          <button>Attach public file</button>
+        </form>
+      {{ end }}
+    </div>
+  </article>
+  <h2><a href="{{ routes.PostCommentsPath(post.ID) }}">Comments</a></h2>
+  {{ render partials.Discussion(post, replies) }}
+</div>

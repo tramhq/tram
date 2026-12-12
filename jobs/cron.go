@@ -1,0 +1,183 @@
+package jobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/robfig/cron/v3"
+)
+
+// Schedule associates one recurring expression with a job.
+type Schedule struct {
+	expression string
+	job        Job
+}
+
+// Cron registers a five-field UTC schedule or descriptor such as "@every 2s".
+// Serve validates schedules together before starting any workers.
+func Cron(expression string, job Job) Schedule {
+	return Schedule{strings.TrimSpace(expression), job}
+}
+
+type entry struct {
+	Schedule
+	clock cron.Schedule
+}
+
+func parse(expression string) (cron.Schedule, error) {
+	invalid := errors.New("jobs: invalid cron schedule, use five UTC fields or a descriptor such as @every 2s")
+	// Keep the same UTC calendar in every binary. The parser also accepts
+	// zone prefixes and silently rounds intervals down to whole seconds.
+	if strings.HasPrefix(expression, "TZ=") || strings.HasPrefix(expression, "CRON_TZ=") {
+		return nil, invalid
+	}
+	if interval, ok := strings.CutPrefix(expression, "@every "); ok {
+		d, err := time.ParseDuration(interval)
+		if err != nil || d < time.Second || d%time.Second != 0 {
+			return nil, invalid
+		}
+	}
+	// The wrapped parser drops empty list items and ignores a range
+	// endpoint after a wildcard. Reject both rather than run too often.
+	for _, field := range strings.Fields(expression) {
+		for item := range strings.SplitSeq(field, ",") {
+			if item == "" || strings.HasPrefix(item, "*-") || strings.HasPrefix(item, "?-") {
+				return nil, invalid
+			}
+		}
+	}
+	clock, err := cron.ParseStandard(expression)
+	if err != nil || clock.Next(time.Now().UTC()).IsZero() {
+		return nil, invalid
+	}
+	return clock, nil
+}
+
+type pool struct {
+	queue
+	entries   map[string]entry
+	candidate string
+	args      []any
+}
+
+func (q queue) register(schedules []Schedule) (*pool, error) {
+	p := &pool{queue: q, entries: make(map[string]entry), args: []any{q.name}}
+	var params []string
+	for _, s := range schedules {
+		if err := s.job.Validate(); err != nil {
+			return nil, err
+		}
+		if _, ok := p.entries[s.job.name]; ok {
+			return nil, errors.New("jobs: duplicate job name")
+		}
+		clock, err := parse(s.expression)
+		if err != nil {
+			return nil, err
+		}
+		p.entries[s.job.name] = entry{s, clock}
+		p.args = append(p.args, s.job.name, s.expression)
+		params = append(params, fmt.Sprintf("($%d,$%d)", len(p.args)-1, len(p.args)))
+	}
+	// Leave work for other versions of the app alone, even during a rollout.
+	p.candidate = `SELECT j.id FROM _tram_jobs j JOIN _tram_schedules s
+		ON j.queue = s.queue AND j.name = s.name
+		WHERE j.queue = $1 AND j.available_at <= ` + q.now() +
+		" AND (s.name, s.expression) IN (VALUES " + strings.Join(params, ",") + ") ORDER BY j.available_at, j.id LIMIT 1"
+	return p, nil
+}
+
+func (p *pool) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
+	e, ok := p.entries[name]
+	if !ok {
+		return errors.New("jobs: register this job with jobs.Serve before enqueueing it")
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO _tram_jobs (queue, name, available_at)
+		SELECT queue, name, `+p.now()+` FROM _tram_schedules
+		WHERE queue = $1 AND name = $2 AND expression = $3`, p.name, name, e.expression)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return errors.New("jobs: schedule changed, restart this worker with the new schedule")
+	}
+	return nil
+}
+
+// An unchanged schedule keeps its deadline across restarts. An edit resets
+// the deadline and fences processes still running the old expression.
+func (p *pool) install(ctx context.Context) error {
+	var now int64
+	if err := p.database.QueryRowContext(ctx, "SELECT "+p.now()).Scan(&now); err != nil {
+		return err
+	}
+	tx, err := p.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Acquire rows in the same order on simultaneous boots.
+	for _, name := range slices.Sorted(maps.Keys(p.entries)) {
+		e := p.entries[name]
+		next := e.clock.Next(time.Unix(now, 0).UTC())
+		if _, err := tx.ExecContext(ctx, `INSERT INTO _tram_schedules (queue, name, expression, next_at)
+			VALUES ($1, $2, $3, $4) ON CONFLICT (queue, name)
+			DO UPDATE SET expression = excluded.expression, next_at = excluded.next_at
+			WHERE _tram_schedules.expression <> excluded.expression`, p.name, name, e.expression, next.Unix()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (p *pool) tick(ctx context.Context) error {
+	for name, e := range p.entries {
+		var due, now int64
+		err := p.database.QueryRowContext(ctx, "SELECT next_at, "+p.now()+` FROM _tram_schedules
+			WHERE queue = $1 AND name = $2 AND expression = $3`, p.name, name, e.expression).Scan(&due, &now)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if due <= now {
+			if err := p.advance(ctx, e, due, now); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Only the winner of the conditional update can enqueue this occurrence.
+// Coalesce downtime into one run, including while a prior run is retrying.
+func (p *pool) advance(ctx context.Context, e entry, due, now int64) error {
+	tx, err := p.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	next := e.clock.Next(time.Unix(now, 0).UTC())
+	result, err := tx.ExecContext(ctx, `UPDATE _tram_schedules SET next_at = $1
+		WHERE queue = $2 AND name = $3 AND expression = $4 AND next_at = $5`,
+		next.Unix(), p.name, e.job.name, e.expression, due)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO _tram_jobs (queue, name, scheduled, available_at)
+		VALUES ($1, $2, true, $3) ON CONFLICT (queue, name) WHERE scheduled DO NOTHING`, p.name, e.job.name, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

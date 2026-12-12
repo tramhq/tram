@@ -1,0 +1,15 @@
+{{ view Index(token string, messages ...string) }}
+{{ layout layouts.Page("Reset password") }}
+<form class="account-form" method="post" action="{{ routes.PasswordsPath() }}" aria-labelledby="reset">
+  <h1 id="reset">Reset password</h1>
+  <p>Enter the email you use to sign in. Use the same browser to enter your code.</p>
+  {{ for _, message := range messages }}
+    <div role="alert">{{ message }}</div>
+  {{ end }}
+  <input type="hidden" name="_csrf" value="{{ token }}">
+  <label>Email<input type="email" name="email" maxlength="254" autocomplete="username" required></label>
+  <div class="actions">
+    <button>Send code</button>
+    <a href="{{ routes.SessionsPath() }}">Back to sign in</a>
+  </div>
+</form>

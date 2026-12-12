@@ -1,0 +1,41 @@
+{
+  "/books/coast/chapters/ferry": {
+    "status": 200,
+    "type": "text/html",
+    "title": "Fog & Ferries | Coast & Sound",
+    "heading": "Fog & Ferries",
+    "text": "At 6 < 7, the bell rings twice & the sign says \"Board\".",
+    "link": "Coast & Sound",
+    "href": "/books/coast"
+  },
+  "/books/coast/chapters/storm": {
+    "status": 404,
+    "body": "Not found"
+  },
+  "/books/coast/chapters/missing": {
+    "status": 404,
+    "body": "Not found"
+  },
+  "/books/coast/chapters/summit": {
+    "status": 404,
+    "body": "Not found"
+  },
+  "/books/hills/chapters/summit": {
+    "status": 200,
+    "type": "text/html",
+    "title": "Summit | Hill Walks",
+    "heading": "Summit",
+    "text": "Only in Hill Walks",
+    "link": "Hill Walks",
+    "href": "/books/hills"
+  },
+  "/books/hills/chapters/ferry": {
+    "status": 200,
+    "type": "text/html",
+    "title": "Valley Ferry | Hill Walks",
+    "heading": "Valley Ferry",
+    "text": "Across the valley",
+    "link": "Hill Walks",
+    "href": "/books/hills"
+  }
+}

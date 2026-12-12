@@ -1,0 +1,229 @@
+package generate
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tramhq/tram/internal/schema"
+	"github.com/tramhq/tram/route"
+)
+
+// Change the schema without changing the declaration. A new typed parameter
+// is available to application code, but the HTTP binder cannot set it.
+func TestNewColumnIsPrivate(t *testing.T) {
+	dir := copyBlog(t)
+	in, err := readInput(os.DirFS(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Tables["posts"] = append(in.Tables["posts"], schema.Column{Name: "private_note", Type: "text"})
+	out := files{}
+	if err := models(in, out); err != nil {
+		t.Fatal(err)
+	}
+	if err := router(in, out); err != nil {
+		t.Fatal(err)
+	}
+	model := out["app/models/post_gen.go"]
+	// The new column is the last INSERT argument, after any existing fields.
+	var last int
+	for _, column := range in.Tables["posts"] {
+		if column.Type == "text" || column.Type == "integer" && !column.PrimaryKey {
+			last++
+		}
+	}
+	for _, want := range []string{
+		"PrivateNote string", "&p.PrivateNote",
+		`"private_note") VALUES (`, fmt.Sprintf("$%d) RETURNING", last), "params.PrivateNote))",
+	} {
+		if !strings.Contains(model, want) {
+			t.Fatalf("missing %s in %s", want, model)
+		}
+	}
+	if strings.Contains(out["internal/router/router_gen.go"], "private_note") {
+		t.Fatal("new column automatically bound")
+	}
+	for _, bad := range []string{"id", "post_id", "created_at", "updated_at", "unknown"} {
+		if _, err := permittedFields(in, route.Resource{Name: "comments", Permit: []string{bad}}); err == nil {
+			t.Errorf("allowed %q", bad)
+		}
+	}
+}
+
+func TestDifferentResources(t *testing.T) {
+	in := input{
+		Module: "example.org/forum",
+		Routes: route.Map{
+			{Name: "articles", Only: route.Index | route.Create},
+			{Name: "notes", Under: "articles", Only: route.Index | route.Create, Permit: []string{"message"}},
+		},
+		Tables: map[string][]schema.Column{
+			"articles": {{Name: "id", PrimaryKey: true, Type: "integer"}, {Name: "heading", Type: "text"}},
+			"notes":    {{Name: "id", PrimaryKey: true, Type: "integer"}, {Name: "article_id", References: "articles", Type: "integer"}, {Name: "message", Type: "text"}},
+		},
+	}
+	if _, err := permittedFields(in, route.Resource{Name: "articles", Only: route.Create, Form: true}); err == nil {
+		t.Error("allowed Form to bypass column checks for an existing table")
+	}
+	if _, err := permittedFields(in, route.Resource{Name: "sessions", Only: route.Create}); err == nil {
+		t.Error("allowed model Create without a table")
+	}
+	// Only simple suffix-s plurals are supported.
+	out := files{}
+	for _, generate := range []generator{models, paths, router, adapter} {
+		if err := generate(in, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, want := range map[string]string{
+		"app/models/article_gen.go":     "func Articles() ArticleQuery",
+		"app/models/note_gen.go":        "func (p Article) Notes()",
+		"routes/paths_gen.go":           "func ArticleNotesPath(articleID int64)",
+		"internal/router/router_gen.go": "notes.Index(ctx, articleID)",
+		"apptest/app_gen.go":            "example.org/forum/internal/router",
+	} {
+		if !strings.Contains(out[file], want) {
+			t.Errorf("%s missing %s", file, want)
+		}
+	}
+	if !strings.Contains(out["internal/router/router_gen.go"], "articles.Create(ctx, models.ArticleParams{") {
+		t.Error("model Create without Permit must still receive typed params")
+	}
+	if strings.Contains(out["routes/paths_gen.go"], "func ArticlePath(") {
+		t.Fatal("undeclared Show helper")
+	}
+}
+
+func TestRejectUnsupportedSchema(t *testing.T) {
+	for _, bad := range []string{
+		`{}`,
+		`null`,
+		`{"../posts":[{"name":"body","type":"text"}]}`,
+		`{"posts":[{"name":"id","type":"integer","primary_key":true},{"name":"body","type":"text","nullable":true}]}`,
+		`{"posts":[{"name":"title","type":"text"},{"name":"title","type":"text"}]}`,
+		`{"posts":[{"name":"post_id","references":"unknown"}]}`,
+		`{"posts":[{"name":"id","type":"integer","primary_key":true},{"name":"title","type":"text"},{"name":"price","type":"float"}]}`,
+	} {
+		dir := copyBlog(t)
+		if err := os.WriteFile(filepath.Join(dir, "db/schema.json"), []byte(bad), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Run(t.Context(), dir); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestIntegerBindings(t *testing.T) {
+	id := schema.Column{Name: "id", Type: "integer", PrimaryKey: true}
+	in := input{
+		Module: "example.org/shop",
+		Routes: route.Map{
+			{Name: "accounts", Only: route.Create, Permit: []string{"balance"}},
+			{Name: "orders", Under: "accounts", Only: route.Create, Permit: []string{"orders", "title", "amount_cents"}},
+		},
+		Tables: map[string][]schema.Column{
+			"accounts": {id, {Name: "balance", Type: "integer"}},
+			"orders": {id,
+				{Name: "account_id", Type: "integer", References: "accounts"},
+				{Name: "title", Type: "text"},
+				{Name: "amount_cents", Type: "integer"},
+				{Name: "note", Type: "text", Default: "''"},
+				{Name: "orders", Type: "integer", Default: "0"},
+				{Name: "internal_count", Type: "integer"},
+			},
+		},
+	}
+	out := files{}
+	for _, generate := range []generator{models, router} {
+		if err := generate(in, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	account := out["app/models/account_gen.go"]
+	if strings.Count(account, "Balance int64") != 2 || !strings.Contains(account, "params.Validate()") ||
+		strings.Contains(account, "ValidateText") || !strings.Contains(account, "params.Balance))") {
+		t.Errorf("integer-only model: %s", account)
+	}
+	order := out["app/models/order_gen.go"]
+	for _, want := range []string{
+		"AmountCents int64",
+		"db.ValidateText(params.Title, params.Note)",
+		"&o.AccountID, &o.Title, &o.AmountCents, &o.Note, &o.Orders, &o.InternalCount",
+		"q.accountID, params.Title, params.AmountCents, params.Note, params.Orders, params.InternalCount",
+	} {
+		if !strings.Contains(order, want) {
+			t.Errorf("missing %q in %s", want, order)
+		}
+	}
+	binding := out["internal/router/router_gen.go"]
+	for _, want := range []string{
+		`formBalance, err := ctx.FormInt64(form, "balance", false)`,
+		"Balance: formBalance,",
+		`formOrders, err := ctx.FormInt64(form, "orders", true)`,
+		`formAmountCents, err := ctx.FormInt64(form, "amount_cents", false)`,
+		"orders.Create(ctx, accountID, models.OrderParams{",
+		`Title: form.Get("title")`, "Orders: formOrders,", "AmountCents: formAmountCents,",
+	} {
+		if !strings.Contains(binding, want) {
+			t.Errorf("missing %q in %s", want, binding)
+		}
+	}
+	if strings.Contains(binding, "internal_count") || strings.Contains(binding, "InternalCount") || strings.Contains(binding, "Note:") {
+		t.Errorf("bound a private field: %s", binding)
+	}
+}
+
+func TestRejectIntegerColumns(t *testing.T) {
+	for _, bad := range []schema.Column{
+		{Name: "id", Type: "integer"},
+		{Name: "i_d", Type: "integer"},
+		{Name: "owner_id", Type: "integer"},
+		{Name: "owner_i_d", Type: "integer"},
+		{Name: "validate", Type: "integer"},
+		{Name: "count_1", Type: "integer"},
+		{Name: strings.Repeat("x", 64), Type: "integer"},
+		{Name: "owner_id", Type: "integer", Default: "0"},
+		{Name: "count", Type: "integer", Nullable: true},
+		{Name: "count", Type: "integer", Default: "42"},
+		{Name: "count", Type: "integer", Default: "'0'"},
+		{Name: "count", Type: "integer", PrimaryKey: true},
+	} {
+		columns := []schema.Column{{Name: "id", Type: "integer", PrimaryKey: true}, {Name: "title", Type: "text"}, bad}
+		if _, err := describeModel("orders", columns); err == nil {
+			t.Errorf("allowed %+v", bad)
+		}
+		in := input{
+			Tables: map[string][]schema.Column{"orders": {bad}},
+			Routes: route.Map{{Name: "orders", Only: route.Create, Permit: []string{bad.Name}}},
+		}
+		if err := router(in, files{}); err == nil {
+			t.Errorf("bound %+v", bad)
+		}
+	}
+}
+
+func TestSelectorConflicts(t *testing.T) {
+	id := schema.Column{Name: "id", Type: "integer", PrimaryKey: true}
+	tables := map[string][]schema.Column{
+		"editors": {id, {Name: "posts", Type: "integer"}},
+		"posts": {id, {Name: "editor_id", Type: "integer", References: "editors"},
+			{Name: "id_count", Type: "text"}, {Name: "i_d_count", Type: "integer"}},
+	}
+	for range 10 {
+		if err := validateTables(tables, nil); err == nil || !strings.Contains(err.Error(), "Posts") {
+			t.Fatalf("expected association conflict first, got %v", err)
+		}
+	}
+	tables["editors"][1].Name = "post_count"
+	if err := validateTables(tables, nil); err == nil || !strings.Contains(err.Error(), "IDCount") {
+		t.Fatalf("expected field conflict, got %v", err)
+	}
+	tables["posts"][3].Name = "word_count"
+	if err := validateTables(tables, nil); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,0 +1,37 @@
+{{ view Page(title string, content view.HTML) }}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <script type="module" src="/_tram/turbo.js"></script>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: auto; max-width: 46rem; padding: 0 5% 4rem; color: #20312e; background: #fcfbf7; font: 1rem/1.55 system-ui,sans-serif; overflow-wrap: anywhere }
+    header { border-bottom: .16rem solid; padding: 1.25rem 0; margin-bottom: 2.5rem }
+    header a { color: inherit; font-size: 1.25rem; font-weight: 800; text-decoration: none }
+    header a::before { content: ""; display: inline-block; margin-right: .65rem; height: .85rem; width: .4rem; border-inline: .25rem solid #a1391e; transform: skew(-18deg) }
+    a { color: #90351f; text-underline-offset: .18em }
+    h1,h2 { font-family: Georgia,serif; line-height: 1.15; letter-spacing: -.025em }
+    h1 { font-size: clamp(2.25rem,6vw,3.4rem); margin-bottom: 1.25rem }
+    h2 { font-size: 1.65rem; margin-top: 2rem }
+    p { white-space: pre-wrap; font-size: 1.1rem }
+    article,section { margin-bottom: 2rem }
+    time { display: block; font-size: .85rem; color: #596663 }
+    pre,form { padding: 1.35rem; background: #edf0e9; border-radius: .5rem }
+    pre { overflow-x: auto }
+    label { display: block; margin-bottom: 1rem; font-weight: 600 }
+    input,textarea,button { display: block; font: inherit; font-weight: 400; padding: .6rem; border-radius: .25rem }
+    input,textarea { width: 100%; margin-top: .25rem; border: 1px solid #88928d; resize: vertical }
+    button { border: none; background: #96371d; color: white; font-weight: 600; padding-inline: 1.25rem; cursor: pointer }
+    button:hover { background: #702813 }
+    turbo-frame { display: block }
+    [role="alert"] { color: #90351f; font-weight: 600; margin-bottom: 1rem }
+  </style>
+</head>
+<body data-turbo="false">
+  <header><a href="/">APP_TITLE</a></header>
+  <main>{{ render content }}</main>
+</body>
+</html>

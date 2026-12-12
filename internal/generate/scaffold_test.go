@@ -1,0 +1,338 @@
+package generate
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/tramhq/tram/route"
+)
+
+func TestSameSecondMigrations(t *testing.T) {
+	now := time.Date(2026, 12, 31, 23, 59, 59, 500, time.UTC)
+	src := fstest.MapFS{
+		"db/migrate/20261231235959_create_posts.go": {},
+		"db/migrate/20270101000000_create_tags.go":  {},
+	}
+	got, err := migrationVersion(src, "comments", now)
+	if err != nil || got != "20270101000001_create_comments" {
+		t.Fatalf("got %s, %v", got, err)
+	}
+	if _, err := migrationVersion(src, "posts", now); err == nil {
+		t.Fatal("accepted duplicate migration")
+	}
+}
+
+func TestInvalidScaffold(t *testing.T) {
+	routes := route.Map{{Name: "posts", Only: route.Index | route.Show | route.Create, Permit: []string{"title"}}}
+	for _, tc := range []struct{ name, fields string }{
+		{"../Note", "body:text"}, {"Post", "body:text"}, {"Note", ""}, {"Note", "!bad:text"},
+		{"Note", "id:string"}, {"Note", "created_at:text"}, {"Note", "published:text"}, {"Note", "validate:text"},
+		{"Note", "name:string name:text"}, {"Note", "post:references post_id:text"},
+		{"Note", "post:references post:references body:text"}, {"Note", "other:references body:text"},
+		{"Note", "body:unknown"}, {"Note", "post:references"}, {"Layout", "name:string"},
+	} {
+		if _, err := describeScaffold(tc.name, strings.Fields(tc.fields), routes); err == nil {
+			t.Errorf("accepted %s %s", tc.name, tc.fields)
+		}
+	}
+}
+
+func seedApp(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, data := range map[string]string{
+		"go.mod":            "module example.com/forum\n",
+		"config/routes.go":  "package config\nimport \"github.com/tramhq/tram/route\"\nvar Routes = route.Map{{Name:\"pages\", Only:route.Index}} // keep } this\n",
+		"db/migrate/doc.go": "package migrate\n",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Scaffold(t.Context(), dir, "BlogPost", []string{"title:string", "body:text"}); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func seedSnapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	src := os.DirFS(dir)
+	if err := fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(src, name)
+		files[name] = string(b)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestScaffoldProtectsEdits(t *testing.T) {
+	for _, target := range []string{"apptest/review_fixtures.go", "app/models/review.go", "app/views/partials/review_input.go", "app/views/blog_posts/show.html", "app/controllers/blog_posts.go", "config/routes.go", "cancel", "duplicate"} {
+		t.Run(target, func(t *testing.T) {
+			dir := seedApp(t)
+			ctx := t.Context()
+			name := "Review"
+			switch target {
+			case "cancel":
+				c, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = c
+			case "duplicate":
+				name = "BlogPost"
+			default:
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, target)), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, target), []byte("custom content"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := seedSnapshot(t, dir)
+			if _, err := Scaffold(ctx, dir, name, []string{"blog_post:references", "body:text"}); err == nil {
+				t.Fatalf("accepted conflict in %s", target)
+			}
+			if !maps.Equal(before, seedSnapshot(t, dir)) {
+				t.Fatal("scaffold changed files despite failure")
+			}
+		})
+	}
+}
+
+func TestSeveralChildren(t *testing.T) {
+	dir := seedApp(t)
+	for _, name := range []string{"Review", "Note"} {
+		if _, err := Scaffold(t.Context(), dir, name, []string{"blog_post:references", "rating:string", "text:text"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := seedSnapshot(t, dir)
+	for name, fragment := range map[string]string{
+		"config/routes.go":                "// keep } this",
+		"app/controllers/blog_posts.go":   "blog_posts.Show(record, reviews, notes)",
+		"app/views/blog_posts/show.html":  "reviews []models.Review, notes []models.Note",
+		"app/views/partials/reviews.html": "routes.BlogPostReviewsPath(parent.ID)",
+	} {
+		if !strings.Contains(files[name], fragment) {
+			t.Errorf("%s: missing %q in %s", name, fragment, files[name])
+		}
+	}
+}
+
+func TestParentFormCachePolicy(t *testing.T) {
+	const controller = "app/controllers/blog_posts.go"
+	const policy = "\tctx.NoStore()\n"
+	for _, older := range []bool{false, true} {
+		dir := seedApp(t)
+		path := filepath.Join(dir, controller)
+		original := seedSnapshot(t, dir)[controller]
+		if strings.Count(original, policy) != 1 || !strings.Contains(original, policy+"\treturn ctx.HTMLStatus(") {
+			t.Fatal("only the index form should set no-store before adding a child")
+		}
+		for _, name := range []string{"Review", "Note"} {
+			before := seedSnapshot(t, dir)[controller]
+			if older {
+				// Simulate an older scaffold, including a parent that already has a child.
+				before = strings.ReplaceAll(before, policy, "")
+				if err := os.WriteFile(path, []byte(before), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := Scaffold(t.Context(), dir, name, []string{"blog_post:references", "body:text"}); err != nil {
+				t.Fatal(err)
+			}
+			after := seedSnapshot(t, dir)[controller]
+			prefix, show, ok := strings.Cut(after, "func (c *BlogPostsController) Show(")
+			if !ok || !strings.HasPrefix(before, prefix) || strings.Count(show, policy) != 1 {
+				t.Errorf("adding %s (older=%v): expected one no-store in Show and unchanged index:\n%s", name, older, after)
+			}
+		}
+	}
+}
+
+// A failed final edit must restore every earlier write while preserving the
+// user's simultaneous change to the route declaration.
+func TestSeedRollback(t *testing.T) {
+	dir := seedApp(t)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	plan := newSeedPlan(root)
+	for _, name := range []string{"app/controllers/blog_posts.go", "config/routes.go"} {
+		src, err := plan.read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.next[name] = src + "// edit\n"
+	}
+	plan.next["app/controllers/extra.go"] = "package controllers\n"
+	if err := root.WriteFile("config/routes.go", []byte("concurrent edit"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	before := seedSnapshot(t, dir)
+	if _, err := plan.apply(t.Context(), "example.com/forum"); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !maps.Equal(before, seedSnapshot(t, dir)) {
+		t.Fatal("partial update")
+	}
+}
+
+func TestParentCallInsideLiteral(t *testing.T) {
+	dir := seedApp(t)
+	path := filepath.Join(dir, "app/controllers/blog_posts.go")
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src = bytes.Replace(src, []byte("\treturn ctx.HTML(blog_posts.Show(record))"), []byte("\treturn ctx.Redirect(\"/\")"), 1)
+	src = append(src, "\nconst example = `\n\treturn ctx.HTML(blog_posts.Show(record))\n`\n"...)
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+	before := seedSnapshot(t, dir)
+	if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "body:text"}); err == nil {
+		t.Fatal("treated a string literal as the original Show action")
+	}
+	if !maps.Equal(before, seedSnapshot(t, dir)) {
+		t.Fatal("modified a user file")
+	}
+}
+
+func TestScaffoldInvoice(t *testing.T) {
+	dir := seedApp(t)
+	if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scaffold(t.Context(), dir, "Invoice", []string{"account:references", "amount_cents:integer", "status:string"}); err != nil {
+		t.Fatal(err)
+	}
+	files := seedSnapshot(t, dir)
+	for path, fragment := range map[string]string{
+		"app/models/invoice.go":            "strings.TrimSpace(p.Status)",
+		"app/views/partials/invoices.html": "<p>{{ item.AmountCents }}</p>",
+		"config/routes.go":                 `Permit: []string{"amount_cents", "status"}`,
+		"apptest/invoice_fixtures.go":      `AmountCents: 1, Status: "First Status"`,
+		"app/controllers/invoices_test.go": "record.AmountCents != 4900",
+	} {
+		if !strings.Contains(files[path], fragment) {
+			t.Errorf("%s: missing %q in %s", path, fragment, files[path])
+		}
+	}
+}
+
+func TestScaffoldParentFieldConflict(t *testing.T) {
+	for _, tc := range []struct{ field, child, selector string }{
+		{"invoices:integer", "Invoice", "Account.Invoices"},
+		{"id_cards:text", "IDCard", "Account.IDCards"}, // i_d_cards and id_cards both export IDCards.
+	} {
+		t.Run(tc.child, func(t *testing.T) {
+			dir := seedApp(t)
+			if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string", tc.field}); err != nil {
+				t.Fatal(err)
+			}
+			before := seedSnapshot(t, dir)
+			_, err := Scaffold(t.Context(), dir, tc.child, []string{"account:references", "amount_cents:integer", "status:string"})
+			if err == nil || !strings.Contains(err.Error(), tc.selector) {
+				t.Errorf("expected conflict with %s, got %v", tc.selector, err)
+			}
+			if !maps.Equal(before, seedSnapshot(t, dir)) {
+				t.Error("scaffold changed files despite parent field conflict")
+			}
+		})
+	}
+}
+
+func TestScaffoldIntegerNames(t *testing.T) {
+	dir := seedApp(t)
+	before := seedSnapshot(t, dir)
+	for _, key := range []string{"other_id", "other_i_d", "validate", "published"} {
+		if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "rating:integer", key + ":integer"}); err == nil {
+			t.Errorf("accepted %s", key)
+		}
+		if !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatalf("scaffold changed files for invalid field %s", key)
+		}
+	}
+}
+
+func TestScaffoldIntegerTitle(t *testing.T) {
+	dir := seedApp(t)
+	if _, err := Scaffold(t.Context(), dir, "Score", []string{"points:integer"}); err != nil {
+		t.Fatal(err)
+	}
+	files := seedSnapshot(t, dir)
+	if model := files["app/models/score.go"]; strings.Contains(model, "import") || !strings.Contains(model, "Validate() error {\n\treturn nil") {
+		t.Errorf("expected no validation for points, got %s", model)
+	}
+	if show := files["app/views/scores/show.html"]; !strings.Contains(show, "{{ layout layouts.Page(view.Text(record.Points)) }}") {
+		t.Errorf("expected decimal title, got %s", show)
+	}
+}
+
+func TestScaffoldIntegerInputs(t *testing.T) {
+	dir := seedApp(t)
+	for _, resource := range []struct{ name, fields string }{
+		{"Score", "label:string points:integer"},
+		{"Review", "blog_post:references rating:integer note:text"},
+	} {
+		if _, err := Scaffold(t.Context(), dir, resource.name, strings.Fields(resource.fields)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := seedSnapshot(t, dir)
+	const signed = ` pattern="[+\-]?[0-9]+" title="Enter a whole number such as -12, 0 or 42." data-tram-integer required>`
+	for path, controls := range map[string][]string{
+		"app/views/scores/index.html": {`<input name="label" value="{{ input.Label }}" required>`, `<input name="points" value="{{ input.Points }}"` + signed},
+		"app/views/partials/reviews.html": {`<input name="rating" value="{{ input.Rating }}"` + signed, `<textarea name="note" rows="4" required>
+{{ input.Note }}</textarea>`},
+		"app/views/blog_posts/index.html": {`<input name="title" value="{{ input.Title }}" required>`, `<textarea name="body" rows="4" required>
+{{ input.Body }}</textarea>`},
+	} {
+		for _, control := range controls {
+			if !strings.Contains(files[path], control) {
+				t.Errorf("%s: missing %s", path, control)
+			}
+		}
+	}
+}
+
+func TestScaffoldOmitsCredentialValues(t *testing.T) {
+	dir := seedApp(t)
+	_, err := Scaffold(t.Context(), dir, "User", []string{"confirmation:string", "password:string", "password_confirmation:string", "token:text", "secret:integer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := seedSnapshot(t, dir)
+	if !strings.Contains(files["app/views/users/index.html"], "input.Confirmation") {
+		t.Fatal("missing ordinary confirmation field")
+	}
+	for _, name := range []string{"Password", "PasswordConfirmation", "Token", "Secret"} {
+		if strings.Contains(files["app/views/users/index.html"], "input."+name) ||
+			strings.Contains(files["app/views/users/input.go"], name) {
+			t.Errorf("refilled %s", name)
+		}
+	}
+	if strings.Contains(files["app/controllers/users.go"], "ctx.Form()") {
+		t.Error("reread a credential from the form")
+	}
+}

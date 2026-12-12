@@ -1,0 +1,8 @@
+{{ view Show(record models.[[.Name]]) }}
+{{ layout layouts.Page([[if .First.Integer]]view.Text(record.[[.First.Name]])[[else]]record.[[.First.Name]][[end]]) }}
+<a href="{{ routes.[[.Collection]]Path() }}">← All [[.PluralLabel]]</a>
+<article>
+  <time>{{ record.Published() }}</time>
+  <h1>{{ record.[[.First.Name]] }}</h1>
+[[range .Rest]]  <p>{{ record.[[.Name]] }}</p>
+[[end]]</article>

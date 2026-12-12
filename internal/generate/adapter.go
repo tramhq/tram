@@ -1,0 +1,75 @@
+package generate
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+func adapter(in input, out files) error {
+	var fields, initializers strings.Builder
+	modelsImport := ""
+	if len(in.Tables) > 0 {
+		modelsImport = fmt.Sprintf("%q\n", in.Module+"/app/models")
+	}
+	setupImport, systems := "", ""
+	if in.Setup {
+		setupImport = fmt.Sprintf("%q\n", in.Module+"/db/setup")
+		systems = ", setup.Systems..."
+		// Handwritten fixtures can use the same isolated systems as requests.
+		fields.WriteString("session *apptest.Session\n")
+		initializers.WriteString("session: s,\n")
+	}
+	// Only storage depends on the schema. Fixture methods are editable app
+	// code and need not exist (or compile) to regenerate this adapter.
+	for _, table := range slices.Sorted(maps.Keys(in.Tables)) {
+		name := exported(singular(table))
+		args := fmt.Sprintf("[models.%s, models.%sParams]", name, name)
+		fmt.Fprintf(&fields, "%s *apptest.FixtureSet%s\n", table, args)
+		fmt.Fprintf(&initializers, "%s: apptest.NewFixtureSet%s(s),\n", table, args)
+	}
+	out["apptest/app_gen.go"] = fmt.Sprintf(`package apptest
+
+import (
+ "testing"
+
+ %s_ %q
+ %s%q
+ "github.com/tramhq/tram/apptest"
+)
+
+type Form = apptest.Form
+type File = apptest.File
+
+type Session struct {
+ *apptest.Session
+ fixtures Fixtures
+}
+
+type Fixtures struct {
+ t *testing.T
+ %s}
+
+func New(t *testing.T) *Session {
+ t.Helper()
+ s := apptest.New(t, router.New%s)
+ return &Session{Session: s, fixtures: Fixtures{
+  t: t,
+  %s}}
+}
+
+func NewReader(t *testing.T) (*apptest.Reader, *apptest.Source) {
+ t.Helper()
+ return apptest.NewReader(t, router.New)
+}
+
+func (s *Session) Fixtures() *Fixtures { return &s.fixtures }
+
+func Last[T any](s *Session, query apptest.LastQuery[T]) T {
+ s.fixtures.t.Helper()
+ return apptest.Last(s.Session, query)
+}
+`, modelsImport, in.Module+"/db/migrate", setupImport, in.Module+"/internal/router", fields.String(), systems, initializers.String())
+	return nil
+}

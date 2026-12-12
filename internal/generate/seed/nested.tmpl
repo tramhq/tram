@@ -1,0 +1,5 @@
+{{ view Index(parent models.[[.Parent]], items []models.[[.Name]], input partials.[[.Name]]Input, message string) }}
+{{ layout layouts.Page("[[.Label]]") }}
+<a href="{{ routes.[[.Parent]]Path(parent.ID) }}">← Back to [[.ParentLabel]]</a>
+<h1>[[.Label]]</h1>
+{{ render partials.[[.Collection]](parent, items, input, message) }}

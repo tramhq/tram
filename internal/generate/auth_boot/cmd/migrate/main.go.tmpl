@@ -1,0 +1,16 @@
+package main
+
+import (
+	"context"
+	"log"
+
+	_ "APP/db/migrate"
+	"APP/db/setup"
+	"github.com/tramhq/tram/db"
+)
+
+func main() {
+	if err := db.Migrate(context.Background(), "db/schema.json", setup.Systems...); err != nil {
+		log.Fatal(err)
+	}
+}

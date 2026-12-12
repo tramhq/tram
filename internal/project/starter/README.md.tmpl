@@ -1,0 +1,101 @@
+# APP_TITLE
+
+Run these commands in the folder with `go.mod`. `go tool tram` uses this app’s version of Tram.
+
+Reviewing a change? On a clean copy, run `go tool tram generate --check` first. If it lists files, stop. Run `go tool tram generate` in the working copy, review and commit the generated changes and check the new commit. `go tool tram test` regenerates first and can hide an incomplete submission. A plain `go build` can still compile the previous page.
+
+Check that `DATABASE_URL` points to this app’s development database. If unset, migrations update `tram.sqlite3` here. Tram’s migration commands stop before writing if the target schema has application tables but no Tram migration history. Leave `db/schema.json` for the generated schema. Use a separate SQLite filename or PostgreSQL URL. A deployed migration passes `""` as the dump path to `db.Migrate`.
+
+```sh
+go tool tram test
+go tool tram db:migrate
+go tool tram dev
+```
+
+Open [the app](http://127.0.0.1:3000/) once the server is ready.
+
+If the app needs sign-in, check [main.go](main.go) for the account command. After migrating, add a development account with `go run . account:add --dev` for generated authentication or `go run . author:add --dev` for the reference blog. Use the prompts. For a standalone deployment the same command omits `--dev`. Development accounts and deployed accounts are separate.
+
+## Read another app’s data
+
+Skip migrations on the source. Pass an existing SQLite filename or PostgreSQL URL to `db.OpenReader(ctx, source)`. Write the query against the existing columns and enforce your app’s publication and access rules. See `go doc github.com/tramhq/tram/db.OpenReader` for connection defaults and permissions.
+
+To keep an existing read address, give a `route.Show` resource a `Path` such as `"/{year}/{month}/posts/{id}.md"`. Each name supplies a string to `Show`. Generate the routes and try the exact old link in a test. See `go doc github.com/tramhq/tram/route.Resource`. Use `ctx.Markdown(text)` for the source without rendering it.
+
+## Follow one request
+
+1. Look up the path and permitted form fields in [config/routes.go](config/routes.go).
+2. Find the action and its tests in [app/controllers](app/controllers/). Follow calls into the model and the [HTML view](app/views/). Startup and the HTTP handler live in [main.go](main.go).
+3. Add a test for the behavior you want. Run `go tool tram test` to regenerate and test in isolation.
+
+For an example of `if`, `else` and `for` in a view, run `go doc github.com/tramhq/tram/view`.
+
+Edit source files. Tram owns `db/schema.json` and files ending in `_gen.go`. For a route or view change, run `go tool tram generate`. For a schema change, add a migration in [db/migrate](db/migrate/) and run `go tool tram db:migrate`. Both commands work while the controller is broken. Review the generated diff with your changes.
+
+## Run the compiled app
+
+For an app that owns its tables, first run its migrations and tests in development. Then try the built server in a fresh directory on Linux. These commands start with an empty SQLite database. The two `env -i` calls keep the parent shell’s database, storage and mail settings out of the trial.
+
+```sh
+(
+  set -e
+  demo=$(mktemp -d)
+  printf 'Trial directory %s\n' "$demo"
+  CGO_ENABLED=0 go build -o "$demo/server" .
+  cd "$demo"
+  env -i ./server migrate
+  env -i ADDR=127.0.0.1:3001 ./server
+)
+```
+
+Open [the local server](http://127.0.0.1:3001/) and stop it with Ctrl+C. To keep the same data on restart, run the last command in the printed directory. `./server migrate` runs the migrations in the binary. It cannot regenerate source files. Check [main.go](main.go) if this app has customized startup or uses someone else's schema.
+
+If the app requires sign-in, use a new test login for this empty database. In another terminal in the printed directory, run `env -i ./server account:add` for generated sign-in or `env -i ./server author:add` for the reference blog. Enter a test email address and a password of at least 15 characters. Visit [the sign-in page](http://127.0.0.1:3001/sessions) to sign in, check the current identity or sign out.
+
+## Add a feature
+
+A scaffold starts public. Anyone can submit a form and read saved fields. Use the auth generator for credentials. Check access before storing private data. If you take a field out of `Permit`, check the form and the values shown on a validation error too.
+
+For a new resource, try `go tool tram generate scaffold Article title:string body:text`, then migrate and test. Check existing routes and names first. Fields can use `string`, `text` or `integer` for a signed 64-bit whole number. Scaffold the parent first for a field such as `article:references`.
+
+For example, try these two public scaffolds in a fresh app with test data. Skip the first command if you already have the generated Account resource.
+
+```sh
+go tool tram generate scaffold Account name:string
+go tool tram generate scaffold Invoice account:references amount_cents:integer status:string
+go tool tram db:migrate
+go tool tram test
+```
+
+Start the server and open `/accounts`. Create an account, then add an invoice on that account’s page. Enter `1250` cents and `draft` for the status. Both fields are required. This account owns invoices. Signing in alone gives no protection to these public forms.
+
+If the app has no sign-in yet, `go tool tram generate auth` prints the next steps. Existing actions stay public. Protect the write itself with `auth.Require(ctx)`. See `go doc github.com/tramhq/tram/auth`.
+
+For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
+
+When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
+
+When handing off a change, give the path to try, what a visitor can see or do, the files you edited, the checks you ran and anything still unverified.
+
+## Upgrade Tram
+
+Skip these steps if `go.mod` uses `replace` for a local Tram checkout. Back up the database and uploads together. On a development copy, set `TRAM_VERSION` to a version or commit.
+
+```sh
+go get "github.com/tramhq/tram@${TRAM_VERSION:?set TRAM_VERSION}"
+go mod tidy
+```
+
+Choose the regeneration step by who owns the schema.
+
+* **Tram owns the schema.** Check `DATABASE_URL` points at your development copy, then run `go tool tram db:migrate`.
+* **This app only reads another app’s tables.** Leave `DATABASE_URL` and any source connection settings unset. Run `go tool tram generate`. It uses the checked-in schema and does not contact the source.
+
+Finish the upgrade and run the app tests.
+
+```sh
+go mod tidy
+go tool tram test
+```
+
+The first `go mod tidy` adds checksums the new CLI may need. The second picks up imports after regeneration. Review the diff and check old links and uploads before deploying.

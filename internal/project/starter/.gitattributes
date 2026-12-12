@@ -1,0 +1,7 @@
+# Tram compares generated Go byte for byte and embeds HTML in view wrappers.
+app/views/**/*.html text eol=lf
+app/views/**/*_gen.go text eol=lf
+app/models/*_gen.go text eol=lf
+internal/router/router_gen.go text eol=lf
+routes/paths_gen.go text eol=lf
+apptest/app_gen.go text eol=lf

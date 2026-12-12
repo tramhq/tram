@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail preview · Tram</title>
+<style>
+body { margin: auto; max-width: 42rem; padding: 2rem 5%; background: #fcfbf7; color: #1f2d30; font: 1rem/1.5 system-ui,sans-serif; overflow-wrap: anywhere }
+header { border-bottom: 2px solid }
+strong { color: #953519 }
+h1,h2 { margin: .4rem 0; font: bold 2.4rem/1.15 Georgia,serif; letter-spacing: -.03em }
+h2 { font-size: 1.5rem }
+article { padding: 1rem 0; border-bottom: 1px solid #d6d7ce }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .1rem 1rem; color: #4d5a58; font-size: .9rem }
+dt { font-weight: 600 }
+dd { margin: 0 }
+article p { white-space: pre-wrap }
+</style>
+</head>
+<body>
+<header>
+<strong>Tram · Development</strong>
+<h1>Mail preview</h1>
+<p>Only the latest 50 messages appear here. Restarting the app clears the inbox.</p>
+</header>
+<main>
+{{range .}}
+<article>
+<h2>{{.Subject}}</h2>
+<dl>
+<dt>From</dt><dd>{{.From}}</dd>
+<dt>To</dt><dd>{{.To}}</dd>
+</dl>
+<p>{{.Text}}</p>
+</article>
+{{else}}
+<h2>No messages yet</h2>
+<p>Refresh this page after your app sends mail.</p>
+{{end}}
+</main>
+</body>
+</html>

@@ -1,0 +1,125 @@
+name: Reference blog
+on:
+  # Test the proposed merge without repeating the same jobs on its branch push.
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['**']
+  # Allow a branch to be checked before opening a pull request.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: tram_test
+          POSTGRES_PASSWORD: tram_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tram_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            blog/go.sum
+      - name: Verify the organization module and the blog's local replacement
+        run: |
+          test "$(go list -m)" = github.com/tramhq/tram
+          test "$(go -C blog list -m -f '{{.Dir}}' github.com/tramhq/tram)" = "$GITHUB_WORKSPACE"
+      - name: Test both modules, regenerate a stale app and run the standalone binary
+        id: basics
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check test d3 cgo
+      - name: Require each Linux controller and view save to reach HTTP in under one second
+        run: go run ./internal/check devloop viewloop watchloop
+      # A slow save still fails the job. Finish the independent checks.
+      - name: Sign in, publish, attach a file, sign out, reply and recover a password in Chrome on both databases
+        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check browser authors recovery attachments
+      - name: Verify Phase 3 live discussions in Chrome, cache privacy and container replacement on both databases
+        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check phase3
+      - name: Deliver a queued reply after a restart and preview a new one in development on both databases
+        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check notifications
+      - name: Receive recurring activity digests without HTTP requests on both databases
+        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check scheduled
+      - name: Run the complete Phase 2 blog journey on both databases
+        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check phase2
+      - name: Install and upgrade a separate app, then generate auth and reset a password on both databases
+        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check consumer
+      - name: Check for data races on SQLite and PostgreSQL
+        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
+        env:
+          CGO_ENABLED: "1" # Required by the race detector only.
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: |
+          TRAM_TEST_POSTGRES_URL= go test -race -count=1 ./...
+          TRAM_TEST_POSTGRES_URL= go -C blog test -race -count=1 ./...
+          go test -race -count=1 ./...
+          go -C blog test -race -count=1 ./...
+
+  quality:
+    name: Formatting, vet and vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            blog/go.sum
+      - name: Check formatting in both modules
+        run: |
+          gofmt -l . > "$RUNNER_TEMP/unformatted"
+          cat "$RUNNER_TEMP/unformatted"
+          test ! -s "$RUNNER_TEMP/unformatted"
+      - name: Vet both modules
+        run: |
+          go vet ./...
+          go -C blog vet ./...
+      - name: Check both modules for vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          govulncheck -test ./...
+          cd blog
+          govulncheck -test ./...

@@ -1,0 +1,87 @@
+{
+  "comments": [
+    {
+      "name": "id",
+      "type": "integer",
+      "nullable": false,
+      "primary_key": true
+    },
+    {
+      "name": "post_id",
+      "type": "integer",
+      "nullable": false,
+      "references": "posts"
+    },
+    {
+      "name": "body",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp",
+      "nullable": false,
+      "default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp",
+      "nullable": false,
+      "default": "CURRENT_TIMESTAMP"
+    }
+  ],
+  "posts": [
+    {
+      "name": "id",
+      "type": "integer",
+      "nullable": false,
+      "primary_key": true
+    },
+    {
+      "name": "title",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "body",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp",
+      "nullable": false,
+      "default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp",
+      "nullable": false,
+      "default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "name": "byline",
+      "type": "text",
+      "nullable": false,
+      "default": "''"
+    },
+    {
+      "name": "author_id",
+      "type": "text",
+      "nullable": false,
+      "default": "''"
+    },
+    {
+      "name": "reading_minutes",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+    },
+    {
+      "name": "title_revision",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+    }
+  ]
+}

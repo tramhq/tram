@@ -1,0 +1,9 @@
+{{ view Replies(replies models.Discussion) }}
+<div data-tram-revision="{{ replies.Revision }}">
+  {{ if len(replies.Items) == 0 }}
+    <p>No comments yet.</p>
+  {{ end }}
+  {{ for _, reply := range replies.Items }}
+    <p data-tram-item><time>{{ reply.Published }}</time>{{ reply.Body }}</p>
+  {{ end }}
+</div>

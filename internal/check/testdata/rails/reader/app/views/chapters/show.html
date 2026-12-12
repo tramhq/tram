@@ -1,0 +1,6 @@
+{{ view Show(chapter models.Chapter) }}
+<!doctype html>
+<html><head><title>{{ chapter.Title }} | {{ chapter.BookTitle }}</title></head>
+<body><h1>{{ chapter.Title }}</h1>
+<p>{{ chapter.Body }}</p>
+<a href="{{ chapter.BookPath() }}">{{ chapter.BookTitle }}</a></body></html>

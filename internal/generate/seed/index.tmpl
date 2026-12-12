@@ -1,0 +1,14 @@
+{{ view Index(title string, items []models.[[.Name]], input Input, message string) }}
+{{ layout layouts.Page(title) }}
+<h1>{{ title }}</h1>
+{{ if len(items) == 0 }}
+  <p>No [[.PluralLabel]] yet.</p>
+{{ end }}
+{{ for _, item := range items }}
+  <article>
+    <time>{{ item.Published() }}</time>
+    <h2><a href="{{ routes.[[.Name]]Path(item.ID) }}">{{ item.[[.First.Name]] }}</a></h2>
+  </article>
+{{ end }}
+<h2>New [[.SingularLabel]]</h2>
+[[template "form.tmpl" .]]

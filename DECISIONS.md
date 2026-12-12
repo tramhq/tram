@@ -1,0 +1,1300 @@
+# Tram Decisions
+
+> Earlier Tram revisions, module versions, PR numbers and CI runs refer to private development. Use the checkout to try Tram. The earlier IDs are historical only. See [current checks](README.md#checks) to test it locally.
+
+`VISION.md` says why, and how to decide. This log says what was decided, and which part of the vision each decision follows from. Read the vision first.
+
+When picking up existing work, read [the roadmap](NEXT.md) first. It shows what a person can try on main and what remains local. Look up the decisions for the area you are changing and check for later updates using `grep -n '^## D' DECISIONS.md`.
+
+| Question | Read first |
+| --- | --- |
+| Can I change the views? | [Required feel](#d30-views-are-written-as-html-escaped-by-default) · [compiler choice](#d36-compiled-html-views) · [conditions](#d76-give-a-view-one-condition-for-two-outcomes) |
+| What does the app own? | [Regeneration](#d34-regeneration-inputs-and-ownership) · [stale builds](#d42-migrate-regenerate-and-test-from-the-app-root) · [scaffolds](#d45-seed-editable-resources-before-migration) |
+| Where does data access live? | [Queries](#d31-the-query-surface) · [validation](#d40-validate-create-parameters-in-the-model-package) · [transactions](#d54-pass-the-transaction-to-the-same-model-methods) · [amounts](#d80-scaffold-an-invoice-with-an-amount-in-cents) |
+| How do I move a read and switch back? | [Old addresses](#d69-give-an-existing-bookmark-a-typed-route) · [rollback](#d71-check-the-old-address-through-the-switch-back) · [reader](#d77-open-an-existing-database-for-one-read) · [test schema](#d78-test-a-reader-against-the-old-schema) |
+| What should an installed app prove? | [Independent app](#d57-exercise-tram-from-a-separate-app) · [guide](#d70-leave-the-next-maintainer-a-starting-point-in-the-app) · [author access](#d62-generate-account-access-without-choosing-the-apps-policy) · [browser privacy](#d79-let-an-editor-supply-a-reading-time) |
+| How do I check the promises? | [Development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
+
+**Rules for this log**
+
+* One entry per decision, newest at the bottom. Never rewrite an old entry. Add a new one that supersedes it, and link both ways.
+* Every entry names the part of the vision it follows from. If nothing in the vision justifies it, write `Vision gap` so Drew sees it.
+* Status is one of:
+  * `Confirmed`: proved in the reference app or by a check in the repo.
+  * `Proposed`: reasoned, not yet proved.
+  * `Open`: question raised, not yet decided.
+  * `Superseded by D#`.
+
+The first entries were found by reading the vision's golden-path snippets as if they had to compile, and walking the CLI workflow step by step. They are here as decisions and also as examples of the method in `VISION.md` section 9.
+
+The **Round 1 status** lines link to the new evidence. The original proposal status lines below them are retained as history.
+
+---
+
+## D1. Generated model code lives in the user's package
+
+* **Round 1 status:** Confirmed in [D15](#d15-model-output-and-associations).
+* **Status:** Proposed. A toy compile (Go 1.24) confirms both the problem and the fix. Confirm for real while hand-writing the reference app.
+* **Question:** Where do generated model types and queries live, so that `account.Invoices().Last(ctx)` returns a type that the user's own methods are on?
+* **In Rails:** the model class is reopened at runtime. ActiveRecord adds column accessors and association methods to the user's own class.
+* **In Go:** methods must be declared in the type's own package, and packages cannot import in a cycle. If generated code in `internal/gen` returns `models.Invoice`, and `models.Invoice` embeds a `gen` type, the compiler stops with `import cycle not allowed`.
+* **Options:**
+  * (a) Generate `*_gen.go` files into `app/models/`. The generated file declares the struct, relations, and queries. The user's file adds methods.
+  * (b) Keep `internal/gen` and make everything generic over the user's type.
+  * (c) Generated types only; user logic goes in wrapper types or free functions.
+* **Decision:** (a).
+* **Why:** (c) breaks invariant 2, because user methods disappear whenever the framework hands the model back. (b) works, but it puts type parameters into signatures that users read (tie-breaker 1) and into every compile (tie-breaker 5). (a) is an existing Go habit: a generated file beside hand-written files in one package, as `stringer` does (tie-breaker 4).
+* **Consequences:** generated files carry the standard `// Code generated ... DO NOT EDIT.` header, and regeneration only ever writes `*_gen.go`. The struct's fields come from the schema, so users add methods, not fields. If users need fields that are not columns, that is a new decision.
+* **Follows from:** Vision section 2, question 2; invariant 2; tie-breakers 1, 4, 5.
+
+## D2. Path helpers and router wiring are separate packages
+
+* **Round 1 status:** Superseded by [D16](#d16-router-entry-points). Tests also need the wiring.
+* **Status:** Proposed. Toy compile confirms the cycle and the fix.
+* **Question:** Controllers call path helpers (`routes.InvoicePath(id)`). The generated router must refer to controllers to dispatch requests. Where does each live?
+* **In Rails:** route helpers are mixed into controllers and views at runtime, and the router finds a controller from a string.
+* **In Go:** if helpers and wiring share one package, controllers import it and it imports controllers. That is a cycle.
+* **Decision:** two generated packages. `routes` holds path helpers only and imports nothing from the app. A second package holds the wiring, imports the controllers, and is imported only by `main`.
+* **General rule from this:** a generated package is either a *leaf* (app code imports it; it imports no app code) or a *root* (it imports app code; only `main` imports it). Never both. Check this for every new generated artifact.
+* **Follows from:** Vision section 2, question 2; invariant 1.
+
+## D3. Migrations build on their own; codegen reads a schema file
+
+* **Round 2 update:** [D34](#d34-regeneration-inputs-and-ownership) confirms generation with an unparseable controller.
+* **Round 1 status:** Confirmed for migration and the schema handoff in [D17](#d17-migration-and-schema-handoff). The generator half is still untested.
+* **Status:** Proposed.
+* **Question:** `db:migrate` runs migrations, which are Go code, and then regenerates the models. What must compile for it to run?
+* **In Rails:** nothing compiles. Migrate boots the app, runs, and dumps `schema.rb`.
+* **In Go:** after `generate scaffold`, controllers refer to model code that will not exist until migrate runs. After a dropped column, app code refers to a field that is gone. In both cases the app does not build at exactly the moment migrate is needed.
+* **Decision:**
+  1. The migrations package imports only the framework's `db` package, never app code, so the CLI can build and run it alone.
+  2. Migrate writes a schema dump file into the repo. Code generation reads that file, not the live database.
+  3. After regeneration, anything still broken is a compile error in the user's own code.
+* **Why point 2:** generation is then repeatable from the repo alone (CI, a fresh clone, an agent with no database), and schema changes show up in a diff, the way `schema.rb` does.
+* **Check to add:** a test that breaks the reference app's build on purpose, then runs migrate and generate successfully.
+* **Follows from:** Vision section 2, questions 3 and 4; invariant 3.
+
+## D4. Test isolation is a guarantee, not a transaction
+
+* **Round 1 status:** Confirmed in [D18](#d18-test-isolation) for migrated empty databases.
+* **Status:** Proposed for the guarantee. Open for the mechanism on each database.
+* **Question:** What does `apptest.New(t)` promise?
+* **In Rails:** each test runs inside a transaction that is rolled back, and parallel workers each get their own database.
+* **Constraints:** SQLite allows one writer at a time, so many tests each holding a write transaction on one shared database cannot run in parallel. PostgreSQL sequences are not rolled back, so record IDs differ from run to run.
+* **Decision:** the promise is the behaviour. Each test sees its own database state, starting from fixtures. Tests run in parallel. Nothing leaks between them. The mechanism may differ per database and is chosen while building `apptest`. Tests never hard-code record IDs.
+* **Follows from:** invariant 6 and its boundary; Vision section 9, step 4.
+
+## D5. Pure-Go SQLite driver, no cgo in the default build
+
+* **Round 1 status:** Confirmed in [D19](#d19-single-binary).
+* **Status:** Proposed.
+* **Question:** Which SQLite driver?
+* **Constraint:** the best-known driver (`mattn/go-sqlite3`) needs cgo. cgo means a C toolchain on the build machine, harder static linking for a `scratch` image, harder cross-compiling, and slower builds. Pure-Go drivers exist (for example `modernc.org/sqlite`).
+* **Decision:** a pure-Go driver, wrapped so app code never sees it. No cgo anywhere in the default build.
+* **Check to add:** CI builds with `CGO_ENABLED=0`.
+* **Follows from:** invariants 4, 7, 8; Vision section 6.
+
+## D6. Build or wrap, for each Phase 1 row
+
+* **Round 1 status:** Confirmed for the portions used by the blog. See [D10](#d10-d6-cli-and-server) through [D14](#d14-d6-tests-and-fixtures).
+* **Status:** Open.
+* **Question:** For each Phase 1 row of the parity map, which option from Vision section 6 applies: standard library, wrapped library, or our own?
+* **Notes:** classify each row before starting it and log the result as its own entry. Templates need the most care. Wrapping an existing compiled-template tool buys type safety for little work, but check whether its types would show up in app code (invariant 7) and what it does to the dev loop (invariant 8). The model and query generator is the seam itself, so expect to own it.
+* **Follows from:** Vision section 6.
+
+## D7. Is the sub-second dev loop reachable?
+
+* **Round 1 status:** Measured in [D23](#d23-controller-edit-to-http). Confirmed on Linux, open on Windows.
+* **Status:** Open.
+* **Question:** Can edit, save, refresh stay under one second with compiled templates and generated code?
+* **Notes:** measure on the hand-written reference app as soon as it serves a page: time from saving a controller file to the new response. Go's link step takes a share of that budget no matter how small the change is. If the number is over, report it with a breakdown (codegen, compile, link, restart) before designing around it.
+* **Follows from:** invariants 8 and 9.
+
+## D8. Name and module path
+
+* **Status:** Superseded by [D28](#d28-organization-module-path) for the module path. The framework and CLI names remain confirmed.
+* **Original decision:** the framework is **Tram** and the CLI command is `tram`. The module originally used the lowercase path of the maintainer's personal repository.
+* **Why lowercase:** the module path is written into every import in the framework and in every generated app, so it must be settled before any code exists. Go escapes capital letters in module paths inside its module cache and proxy, which works but confuses people. GitHub treats the two spellings as the same repo.
+* **Check to add:** the acceptance benchmark runs `tram new blog` and builds the result, which fails if the path in `go.mod` and the imports disagree.
+* **Follows from:** Vision section 9 (settle structural decisions before work fans out).
+
+## D9. Where does the reference app live?
+
+* **Status:** Confirmed. Both modules pass `go test ./...` independently.
+* **Decision:** `blog/` is a separate module, `example.com/blog`, requiring the lowercase framework module (originally [D8](#d8-name-and-module-path), now [D28](#d28-organization-module-path)) with a local `replace`. Work from that directory with ordinary Go commands.
+* **Why:** a package of the framework itself could import its internals. This exercises the same public boundary as a new app, with no workspace or published release required. Root `go test ./...` stops at the module boundary, so the checks must enter both modules.
+* **Follows from:** sections 2, 4 and 9, invariant 7.
+
+## D10. D6, CLI and server
+
+* **Status:** Confirmed by the `d3` and `cgo` checks.
+* **Decision:** standard library and Go commands. Keep a small standalone migration main and the app main. Use the standard HTTP server. Defer the CLI and file watcher.
+* **Why:** making migration a mode of only the app binary would block [D3](#d3-migrations-build-on-their-own-codegen-reads-a-schema-file). Separate entry points let the compiler check the boundary today.
+* **Follows from:** sections 3, 6 and 8, invariants 3 and 4.
+
+## D11. D6, migrations, schema and queries
+
+* **Status:** Confirmed on both databases by the migration and controller tests.
+* **Decision:** build the DSL, schema representation and typed model/query files. Use standard `database/sql` with wrapped `modernc.org/sqlite` and `github.com/lib/pq`.
+* **Why:** the mapping from database columns to Go is Tram's contract. An ORM that discovers it at runtime breaks invariant 1. Both drivers stay behind the same SQL boundary and require no C compiler.
+* **Follows from:** sections 5 and 6, invariants 1, 2, 5, 6 and 7.
+
+## D12. D6, controllers and routing
+
+* **Status:** Confirmed by `TestCreateComment`, `TestInvalidInput` and the HTTP smoke test.
+* **Decision:** standard `net/http` method patterns and path values, with Tram's error mapping and typed, explicit adapters. Avoid a reflective form binder and a second router.
+* **Why:** the Go compiler can check action signatures and parameter types. Each adapter names the allowed fields.
+* **Follows from:** sections 3 and 6, invariants 1, 5 and 7.
+
+## D13. D6, views
+
+* **Update:** [D30](#d30-views-are-written-as-html-escaped-by-default) rejects this as the everyday experience. The Go-function views stay only as a placeholder until the view layer lands.
+* **Status:** Confirmed for HTML by both controller tests and standalone HTTP. Turbo is still pending.
+* **Decision:** compile views as typed Go functions. Use the standard library for escaping and string construction.
+* **Why:** `html/template` checks model field references at execution. A separate template compiler adds a tool to the edit loop and may expose its component types. For this small HTML surface, plain Go checks fields and paths directly. Restrict interpolation to escaped text and typed local paths.
+* **Follows from:** sections 5 and 6, invariants 1, 7 and 8.
+
+## D14. D6, tests and fixtures
+
+* **Status:** Confirmed for controller tests by `TestOverlappingSessions`. Named fixtures are still pending.
+* **Decision:** wrap standard `testing` and `httptest` in first-party helpers. Use real migrated databases and construct records through typed queries.
+* **Why:** raw HTTP recorders, database setup and mock wiring would burden every test. The harness can fail a test on an unexpected error and own the lifetime of each database.
+* **Follows from:** sections 3, 6 and 7, invariants 5, 6 and 7.
+
+## D15. Model output and associations
+
+* **Status:** Confirmed. This proves [D1](#d1-generated-model-code-lives-in-the-users-package).
+* **Question:** can queries, associations and test helpers all return the user's model?
+* **Decision:** one `app/models/<singular>_gen.go` per table contains its struct, write parameters, scanner and typed queries. The child file owns the association method on its parent. `Post.Comments()` captures the parent ID. `CommentParams` contains only the body. Both engines support the same parameterized statements and `RETURNING`. `Last` means highest ID in scope. Lists order by ID, newest post first and oldest comment first.
+* **Why:** splitting methods across packages fails Go's receiver rule. A separate wrapper would have to travel through every finder. The two ordinary `Published()` methods in `post.go` and `comment.go` work on records returned by the UI queries and `apptest.Last`. The compiler checks both calls.
+* **Follows from:** section 2, questions 1–3, section 4, invariants 1 and 2.
+
+## D16. Router entry points
+
+* **Status:** Confirmed. Supersedes [D2](#d2-path-helpers-and-router-wiring-are-separate-packages).
+* **Question:** how does `apptest.New(t)` reach the real app with no setup?
+* **Decision:** keep `routes` a leaf. Allow two callers of `internal/router.New`, the server main and the app's `apptest` package. That small adapter imports the migrations and passes the router to Tram's harness. Controller tests use the external `controllers_test` package.
+* **Why:** a main-only router forces duplicate wiring or global registration for tests. An in-package test importing its own router creates a cycle. External tests and a second boot entry point use the actual routes, without either problem. `TestReferenceBoundaries` checks the imports.
+* **Follows from:** section 2, question 2, section 3 testing, invariants 1 and 7.
+
+## D17. Migration and schema handoff
+
+* **Status:** Confirmed for the runnable parts of [D3](#d3-migrations-build-on-their-own-codegen-reads-a-schema-file).
+* **Question:** which state survives a stale build, failed migration or missing dump?
+* **Decision:** `go run ./cmd/migrate` imports the app's registration package and Tram's `db`. Versions sort lexically. A version's DDL and ledger insert commit together. After success, including a no-op, introspect the current database and replace `db/schema.json` via a same-directory temporary file. A failed dump can be retried without replaying successful steps.
+* **Why:** replaying DSL callbacks to infer columns could describe a different database. A native SQL dump would require two generator inputs. Instead, sort the JSON table keys, keep declaration order within tables, normalize engine-specific types and omit the ledger. Within this DSL, `integer` means signed 64-bit, `String` and `Text` both mean unbounded text, and timestamps default to the current time on insert. A reference targets the singular name plus `s`, column `id`. This round covers simple foreign keys and creation only.
+* **Evidence:** the `d3` check adds a nonexistent field reference in a disposable controller, demands that specific build failure, migrates twice with the dump removed each time, compares each dump byte for byte to the tracked one, removes the bad reference and rebuilds. The same test passes on both engines. `TestMigrationRollbackAndRetry` exercises failure after DDL. Generation from the dump must be added to this check next round.
+* **Follows from:** section 2, questions 3 and 4, invariants 3, 6 and 9.
+
+## D18. Test isolation
+
+* **Status:** Confirmed for [D4](#d4-test-isolation-is-a-guarantee-not-a-transaction) with an empty starting state.
+* **Question:** what owns test data when sessions overlap?
+* **Decision:** each session migrates a fresh SQLite in-memory database with one pooled connection, or a randomly named schema in the database specified by `TRAM_TEST_POSTGRES_URL`. PostgreSQL sets `search_path` in the connection URL for every connection. Close the test pool before dropping its schema. Ignore the app's `DATABASE_URL`.
+* **Why:** shared write transactions would serialize SQLite tests. Setting a search path once on a pool would affect only one physical connection. No assertion depends on an assigned ID. `TestOverlappingSessions` holds two sessions open while other controller tests run in parallel.
+* **Follows from:** sections 3 and 4, invariants 5 and 6.
+
+## D19. Single binary
+
+* **Status:** Confirmed for [D5](#d5-pure-go-sqlite-driver-no-cgo-in-the-default-build).
+* **Question:** can an operator migrate and serve from just one executable?
+* **Decision:** the blog links both wrapped drivers, views, router and migrations. Running the binary with `migrate` applies versions without writing a source artifact. Running it with no arguments serves HTTP. The independent source migration entry point remains necessary for D3. `DATABASE_URL` selects a PostgreSQL URL or a SQLite filename and defaults to `tram.sqlite3` in the working directory.
+* **Why:** operators should need neither a Go installation nor template and migration directories. `cgo` builds with cgo disabled, reads the setting back from the executable, migrates and exercises both forms over TCP from a directory containing just the binary. The reference workflow runs the check on both databases.
+* **Follows from:** sections 1 and 6, invariants 3, 4, 6 and 7.
+
+## D20. Query context
+
+* **Status:** Extended in [D54](#d54-pass-the-transaction-to-the-same-model-methods) for transactions.
+* **Question:** how does `post.Comments().Create(ctx, params)` get the right pool?
+* **Decision:** `db.Context` embeds `context.Context` and exposes `DB() *sql.DB`. Both the request context and test session implement it. Generated queries call the context-aware standard SQL methods. The migration callback uses the transaction and context bound by its runner.
+* **Why:** no process-wide current database, untyped context key, or connection field copied into every model. A bare `context.Context` cannot supply the pool, and the compiler says so. The two-session test would catch global state leaking between requests.
+* **Follows from:** section 3, invariants 2, 5 and 6, tie-breakers 1 and 2.
+
+## D21. Route and form conventions
+
+* **Update:** [D25](#d25-public-route-declarations) supersedes the route input and nesting rule. The form and error conventions still apply.
+* **Status:** Confirmed for the blog actions.
+* **Question:** where are the allowed inputs and nested paths decided?
+* **Decision:** the exported controller actions define the route surface. `Index` and `Create` use the collection, `Show` a member. A parent ID argument such as `postID` nests the collection under the parent. The root redirects to the posts index. Adapters parse positive IDs from path segments and build typed parameters from the submitted body. The database supplies IDs and timestamps. The URL supplies the association.
+* **Why:** binding all request values to a model would let a form override its parent. `TestCreateComment` submits another post's ID and checks the actual parent. Missing records and bad IDs yield 404, malformed forms 400, validation failures 422 and successful writes 303. Unexpected errors yield a generic 500. The controllers return errors directly.
+* **Follows from:** sections 2 and 3, invariants 1 and 5, tie-breaker 3.
+
+## D22. Generator ownership
+
+* **Round 2 update:** [D34](#d34-regeneration-inputs-and-ownership) proves reproduction. [D36](#d36-compiled-html-views) extends ownership to generated view siblings.
+* **Status:** Confirmed for file boundaries. Reproduction by a generator is pending.
+* **Question:** which files may a regeneration replace?
+* **Decision:** only the five `*_gen.go` targets listed in the [README](README.md#round-2). All carry the standard generated header, although written by hand. Keep ordinary model methods, controller actions, tests, migrations, views and entry points user-owned, even if a future scaffold seeds them once. Migrate owns the schema dump.
+* **Why:** a scaffold must leave room for business logic. `TestReferenceBoundaries` checks names against Go's generated-file detection and checks the app's import boundaries. The next proof is byte-for-byte reproduction from a clean copy, including recovery with stale app code.
+* **Follows from:** sections 4 and 9, invariants 1, 2, 3 and 9.
+
+## D23. Controller edit to HTTP
+
+* **Update:** [D26](#d26-platform-scope-of-the-dev-loop) records the platform question. See the [timing history](DEV_LOOP.md) for subsequent runs and view edits.
+* **Status:** Confirmed measurement for [D7](#d7-is-the-sub-second-dev-loop-reachable). The budget passes on Linux and remains open on native Windows.
+* **Question:** can a warm controller edit reach a verified response in under one second?
+* **Method:** `go run ./internal/check devloop` migrates SQLite, starts a warm app and checks the old heading. For each of five unique controller edits, start timing just before the write, rebuild with `CGO_ENABLED=0 go build -ldflags="-s -w"`, stop the old process, start the new one and require the new heading in the HTTP response. No watcher or generator runs. A single edit at or above 1 s fails the check.
+* **Breakdown:** Go's `-debug-actiongraph` gives elapsed link time. Compile includes saving, package loading, cache work, compilation and other build overhead outside that link action. Restart includes shutdown and the verified GET. The breakdown is for the median sample, rounded to milliseconds. A missing link action is an error.
+
+| 2026-12-11, Go 1.27.5, amd64, i7-10700K | Generation | Compile | Link | Restart | Median | Worst |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux, Docker Desktop, RAM-backed work directory | 0 | 215 | 309 | 9 | **532** | 568 |
+| Windows, native, D: NTFS | 0 | 406 | 491 | 167 | **1,064** | 1,199 |
+
+* **Evidence:** Linux samples were 503, 532, 568, 520 and 539 ms. Windows samples were 1,199, 1,064, 1,081, 1,052 and 1,037 ms. These are different host and storage conditions. They establish reachability on one setup and a real miss on the other. A second Linux run after a cleanup-only change measured 444 ms median (0 + 182 + 253 + 9 ms), 459 ms worst.
+* **Other runs:** the first index-only Windows measurement was 1,332 ms median. Experiments omitting the build ID, changing parallelism and inlining, or adjusting garbage collection also missed the budget. None of those changes were adopted. Go 1.26.12 on Windows passed the correctness checks and measured 1,328 ms median.
+* **Why:** timing only `go build` would hide the cost of making the change visible. Keep the threshold and report the native miss. Measure again with real generation and file watching before claiming the full dev loop.
+* **Follows from:** section 9, invariants 8 and 9.
+
+## D24. Which checks run together?
+
+* **Update:** [D27](#d27-hosted-checks-and-view-timing) records the first hosted run and adds view timing and the two separate CI jobs.
+* **Status:** Confirmed locally. The hosted workflow has not run yet.
+* **Decision:** `go run ./internal/check` runs the two-module tests, stale-build migration, standalone binary, dev timing and section 10 in sequence. Run later checks even after a failure and return nonzero for any failure. The CI workflow selects `test d3 cgo devloop` with a PostgreSQL service. The full local command also attempts the unfinished benchmark.
+* **Why:** a root-only Go test command misses the nested module. A benchmark that copies the blog would miss a broken CLI. The acceptance run starts in a new empty directory with `tram` on PATH, writes its own controller test and requires a reply in the original Turbo Frame. It currently stops at `tram new blog`. The embedded test itself passed against the reference app on both databases.
+* **Follows from:** sections 4 and 10, invariant 9.
+
+## D25. Public route declarations
+
+* **Round 2 update:** [D34](#d34-regeneration-inputs-and-ownership) confirms the convention and adds explicit permitted fields.
+* **Status:** Confirmed in the blog. Supersedes the route input and nesting rule in [D21](#d21-route-and-form-conventions).
+* **Question:** which one file decides what can be reached over HTTP, even while the controllers do not compile?
+* **Decision:** the user owns [`blog/config/routes.go`](blog/config/routes.go). Its `route.Map` is plain Go data. Each plural resource selects an explicit set of actions with `Only`. `Root` redirects to its collection's index. `Under` places a resource below a parent member. The declaration imports only Tram's small `route` package. It can be compiled independently of the controller, its models and both routing outputs.
+* **Resolution:** the resource selects the controller by convention, such as `posts` → `PostsController`. `Index` is GET on the collection, `Create` is POST on it, and `Show` is GET on a member with `{id}`. For this blog, `comments` under `posts` means `/posts/{post_id}/comments`. The controller signature checks the call. Its argument names cannot expose or move an endpoint. The schema and typed parameter struct determine the submitted fields.
+* **Where it lands:** the [path file](blog/routes/paths_gen.go) holds the URL patterns and typed helpers. The [wiring file](blog/internal/router/router_gen.go) uses those patterns and directly calls the selected actions. Both are hand-written targets. No code runs at boot to discover or interpret declarations.
+* **Alternatives:** inferring exposure from exported methods makes a refactor a public routing change. Inferring nesting from foreign keys confuses data relationships with URL design. A table of method, pattern, action and helper strings would repeat the resource conventions. Passing controller method values into the declaration creates a dependency on the very code the tools must be able to repair.
+* **Staleness:** [`TestDeclaredRoutes`](blog/internal/router/routes_test.go) compares the complete set of registrations with the declaration, follows the root rule and checks the helpers. Removing `Show` in an overlay reported the extra `GET /posts/{id}`. The D3 check also compiles `./config` with a broken controller. Until generation exists, a declaration edit requires a matching update to the hand-written targets. No general inflector or arbitrary routing language is implied.
+* **Follows from:** section 2, questions 1–4, sections 4 and 9, invariants 1, 3 and 9.
+
+## D26. Platform scope of the dev loop
+
+* **Update:** resolved by [D29](#d29-linux-is-the-reference-environment).
+* **Status:** Open. **Vision gap** for Drew.
+* **Question:** does invariant 8 promise sub-second edits on every supported native host, or on a specified reference environment? The vision names the app and the threshold but no platform or hardware.
+* **Evidence:** in [D23](#d23-controller-edit-to-http), link plus restart through HTTP took 658 ms on Windows and 318 ms on Linux for the median samples. The Go action graph measures elapsed linker time. The restart interval includes stopping the old process, starting its replacement and reading the changed page. Those timings locate the extra time but do not isolate a cause. OS, storage and virtualization differ. There is no evidence here attributing the difference to antivirus.
+* **Cross-check:** the first hosted Windows run passed with 842 ms controller and 844 ms view medians. The same checks still failed on the maintainer's Windows desktop at 1,014 ms and 1,047 ms. A single hosted result cannot establish a platform-wide guarantee.
+* **Interim choice:** keep the one-second threshold and surface each platform independently. No system or antivirus changes. The Linux result is a baseline floor for this small binary, with no generation or watcher cost yet. Future rounds need to measure those costs and the growing build graph.
+* **Follows from:** invariants 8 and 9, section 9.
+
+## D27. Hosted checks and view timing
+
+* **Round 2 update:** [D38](#d38-public-ci-and-platform-checks) changes the Windows budget check under D29.
+* **Status:** Confirmed. Extends [D24](#d24-which-checks-run-together).
+* **Question:** how can we compare a view edit with a controller edit and keep known failures visible?
+* **Decision:** use the same timer and HTTP assertion for both files. `viewloop` changes real markup in a disposable copy. The full local command runs both timings. [Reference CI](.github/workflows/reference.yml) tests both databases, migrated schema, standalone deployment and both Linux timings. Separate jobs expose the [section 10](.github/workflows/gaps.yml) and [Windows](.github/workflows/windows.yml) results without accepting failures as successes.
+* **Why:** a controller-only build does not establish the cost of editing a view. A single failing step can also prevent later checks from running. The first hosted suite passed, followed by the paired timing run. Retain the [history](DEV_LOOP.md) by round instead of replacing prior measurements.
+* **Follows from:** sections 4 and 10, invariants 8 and 9.
+
+## D28. Organization module path
+
+* **Status:** Confirmed. Supersedes [D8](#d8-name-and-module-path) for the repository and Go module path.
+* **Question:** which import path should applications depend on after the repository transfer?
+* **Decision:** use `github.com/tramhq/tram` throughout the framework, reference app, hand-written generator targets and checks. The blog still replaces that module with `..` for local builds.
+* **Why:** the organization path is lowercase and independent of a personal account. Keeping the personal path would rely on a redirect and carry the old identity into every generated application. Today this is a mechanical substitution. Once applications depend on Tram, changing the Go module path would break their imports.
+* **Check:** CI verifies the root module identity and that the blog resolves the same module to this checkout. The stale-build check also rewrites the replacement in its disposable blog and compares the resulting dump byte for byte.
+* **Follows from:** section 2, questions 2 and 3, sections 4 and 9, invariant 9.
+
+## D29. Linux is the reference environment
+
+* **Status:** Confirmed by Drew, 2026-12-11. Resolves [D26](#d26-platform-scope-of-the-dev-loop). `VISION.md` invariant 8 was changed to match.
+* **Question:** which platforms does the sub-second promise cover?
+* **Decision:** Linux, including WSL2. Native Windows and other platforms are measured and reported every round, not promised. Development of Tram itself moves into WSL2, with the repo cloned inside the Linux filesystem, not under `/mnt/c` or `/mnt/d`.
+* **Why:** on the same machine, Linux measured 532 ms and native Windows 1,064 ms. Hosted Windows runs ranged from 842 ms to 1,198 ms, so part of the gap is noise and none of it has a known cause. Rails gives Windows developers the same advice: use WSL. Building where CI runs also removes a class of platform-only detours.
+* **Consequences:** the Windows job stays in CI for correctness (paths, line endings, executables). Its timing is reported and does not gate. Record the first WSL2 measurement in [DEV_LOOP.md](DEV_LOOP.md).
+* **Follows from:** invariant 8 and its boundary; invariant 9.
+
+**Update after Phase 2.** Inside WSL2 the repository can be on Linux while [Windows directories remain on the search path](https://learn.microsoft.com/en-us/windows/wsl/wsl-config#interop-settings). On Go 1.26 and 1.27 the Go command [looks up the optional gccgo compiler](https://go.dev/src/cmd/go/internal/work/gccgo.go) during startup, even for the standard Go compiler with cgo off. A missing tool can cause dozens of cross-filesystem requests on every save. The [measurements](DEV_LOOP.md#wsl2-tool-lookup-during-a-save) separate that delay from time spent waiting on Linux files or linking.
+
+Keep the full search path for tools, Git and credential helpers. On WSL2 with mounted drive entries, absolute search paths and `/usr/bin`, ask the selected toolchain for `GCCGO` and `GOFLAGS` once in the app directory. If Go reports the unresolved default `gccgo` and no flags, restrict that lookup in the dev build subprocess to the already searched `/usr/bin/gccgo`. An explicit environment setting, a resolved compiler, nonempty flags or an unsuccessful query leaves the normal behavior in place. This costs one cold Go command on eligible hosts. Restart `tram dev` if the toolchain configuration changes.
+
+The app process and machine settings stay unchanged. The direct rebuild checks share the dev build setup. They print extra detail from the existing Go action graph when a measured edit reaches one second. Keep the original HTTP checks and deadlines. Revisit this workaround when the Go toolchain no longer does the lookup. Follows from invariants 4, 8 and 9.
+
+**A missed live save.** Keep the check's single monotonic clock from the start of the write through receipt of the changed HTTP response. The check still requires a diagnostic for a broken edit, the last good page and a successful repair with the expected heading. Use the existing opt-in development log for the start of generation and end of the process swap. On a missed edit only, match exactly one successful reload inside the save and report how much time went to writing the file, waiting for generation and fetching the new page. If the timestamps cannot be matched, say so. The build and check run in separate processes. Their wall clocks can only help diagnose a result. Reading the log happens after timing stops.
+
+The first live HTML miss in the integrated trial took 1,102 ms. The write alone took 474 ms. Another 24 ms elapsed before the successful generation began. Previously we could only account for roughly 600 ms. [The comparison](DEV_LOOP.md#locate-delays-in-a-live-edit) also found a slow build before Go's first recorded action. Keep the full save cost, even when some of it is outside the watcher. No change to normal CLI output or machine settings. Follows from invariants 8 and 9.
+
+## D30. Views are written as HTML, escaped by default
+
+* **Round 2 update:** [D36](#d36-compiled-html-views) confirms the mechanism and measurements.
+* **Status:** Confirmed by Drew as requirements, 2026-12-11. Open for the mechanism. Supersedes [D13](#d13-d6-views) as the intended experience. `VISION.md` gained a views passage in section 3 and invariant 10, to close the gap that allowed D13.
+* **Question:** D13 asked whether writing markup in Go strings and escaping by hand is the right everyday experience for a Rails developer.
+* **Decision:** no. Whatever the view layer becomes, it must meet three requirements:
+  1. A view file is mostly HTML, not Go string literals.
+  2. Inserted values are escaped unless the author marks them as trusted.
+  3. A misspelled field, a wrong argument or a missing path helper is a compile error.
+* **Why:** D13 followed from the vision as it was written; the vision was missing the reasons. Rails escapes by default, so one forgotten `html.EscapeString` is a security hole that a Rails developer would not expect to be possible. Markup inside string concatenation cannot be read or edited as HTML, which fails tie-breaker 1.
+* **Not decided here:** build or wrap (Vision section 6), the template syntax, and the cost in the dev loop. Those belong to the view-layer work, with measurements.
+* **Consequences:** the current Go-function views are a placeholder. They do not block the generators, because views are user-owned files ([D22](#d22-generator-ownership)). They do block scaffolds and Turbo.
+* **Follows from:** Vision section 3 (views); invariant 10; tie-breakers 1 and 2.
+
+## D31. The query surface
+
+* **Status:** Keep app-specific reads on the model package’s query types. [D58](#d58-run-the-editors-digest-on-a-schedule) exercises an aggregate. [D69](#d69-give-an-existing-bookmark-a-typed-route) and [D73](#d73-let-an-author-find-older-posts) use a shared summary for a month and two ordered lists. Revisit reusable scopes when more than one operation needs the same filter.
+* **Question:** what does querying look like beyond `All`, `Find`, `Create` and `Last`? Filtering, ordering, limits and reusable scopes are what a Rails developer uses ActiveRecord for most.
+* **Notes:** this is as user-visible as views, so settle it app-code-first in the reference app (Vision section 9) with one mind, not inside a generator workstream. Until then, generators reproduce only what the blog uses.
+* **Follows from:** Vision section 9; invariants 1 and 10; tie-breakers 1 and 2.
+
+## D32. Where validations live
+
+* **Update** [D40](#d40-validate-create-parameters-in-the-model-package) resolves this for model creation.
+* **Status:** Open. Raised in Claude's review of round 1.
+* **Question:** the blog validates input inside controller actions. Rails developers expect a model to say what makes it valid, once, for every caller. Where does that live in Tram?
+* **Notes:** decide before scaffolds exist, because scaffolded controllers will copy whatever pattern is there. Keep the anti-goal in mind: no hidden callback chains.
+* **Follows from:** Vision section 7 (no implicit callbacks); tie-breakers 1 and 3.
+
+## D33. Forgery protection for forms
+
+* **Round 2 update:** [D37](#d37-browser-forgery-protection) adds browser origin protection. Session tokens remain open.
+* **Status:** [D59](#d59-let-an-author-sign-in-and-publish) resolves the authenticated form policy.
+* **Question:** the blog's forms post without a forgery token. Invariant 10 says forms that change data carry protection by default. What is the mechanism?
+* **Notes:** it needs sessions or signed cookies, which arrive with auth in Phase 2. Decide it when the view layer and sessions exist. Until then this entry keeps the gap visible.
+* **Follows from:** invariant 10.
+
+## D34. Regeneration inputs and ownership
+
+* **Status:** Confirmed by `TestRegenerate` and `d3`. Extends [D22](#d22-generator-ownership) and [D25](#d25-public-route-declarations).
+* **Question:** what must work while the application cannot even be parsed?
+* **Decision:** run `tram generate` from the app module root. One Go entry point in `cmd/tram` calls internal generators with the same module path, normalized JSON schema and literal route map. Use Go's `x/mod/modfile.ModulePath` for the module path, the standard Go parser for the declaration, and gofmt for outputs. Controllers are never inputs. Conventions select the direct Go calls and the compiler checks their signatures later. Reject unsupported declarations instead of guessing or running app code.
+* **Alternatives:** compiling a helper that imports config would run application initialization. Reading action signatures would block repairs during an unfinished edit. A `go mod edit -json` subprocess worked but took most of the generation budget. Reading the file in-process reduced [generation](DEV_LOOP.md#round-2-december-11-2026) from 64–74 ms to 4–5 ms. The dependency stays inside the CLI. The blog declares the tool in go.mod for `go tool tram generate` without a global install.
+* **Safety:** a migration can add a private column. Inferring the HTTP allowlist from every writable column would silently make it public. `Permit` on a Create resource names submitted fields explicitly. Validate against the schema and exclude keys, associations and timestamps. Other body and query fields cannot assign those values.
+* **Check:** delete all outputs in a temporary copy and compare every regenerated byte with the tracked targets. Preflight ownership and formatting before writing, skip unchanged files and replace only Tram-marked targets. No database, controller or compiled server is needed.
+* **Follows from:** sections 2, 4, 6 and 9, invariants 1–3, 8–10.
+
+## D35. A schema and route change in the reference app
+
+* **Status:** Confirmed on SQLite and PostgreSQL. Extends [D15](#d15-model-output-and-associations), [D17](#d17-migration-and-schema-handoff) and [D25](#d25-public-route-declarations).
+* **Question:** can an existing app gain a field and a public page without hand changes to generated Go?
+* **Decision:** [add a byline](blog/db/migrate/2026121102_add_byline.go) with `AddString`. This adds a non-null text field with an empty default. Existing posts keep their data and get the Go zero value. Normalize PostgreSQL's cast on that default in the dump. Editing the original create migration would leave deployed databases unchanged. A nullable string would introduce a second representation of an absent byline.
+* **Route:** permit the new field for posts and select Index on nested comments. The new GET reuses the path of the existing POST. The generated adapter parses the parent ID and calls [CommentsController.Index](blog/app/controllers/comments.go). The [discussion page](blog/app/views/comments/index.html) shows the post's byline and replies. The controller uses the existing association. [D31](#d31-the-query-surface) and [D32](#d32-where-validations-live) remain open.
+* **Evidence:** the first golden run reproduced all five original targets after naming the existing form fields in config. After the change only the post model and router changed among those five. `TestAddStringPreservesRows`, `TestDiscussion`, `TestNewColumnIsPrivate`, `d3` and the standalone HTTP check exercise the upgrade, explicit binding, generation and rendered page. Both databases produce the same dump and Go bytes.
+* **Follows from:** sections 2, 4 and 9, invariants 1–3, 6, 9 and 10.
+
+## D36. Compiled HTML views
+
+* **Status:** Confirmed. Implements [D30](#d30-views-are-written-as-html-escaped-by-default) and extends [D22](#d22-generator-ownership).
+* **Question:** can we keep HTML editable, get compile-time errors at the HTML line, and delegate contextual escaping?
+* **Options:** [html/template](https://pkg.go.dev/html/template) alone would look up fields at execution. [templ](https://templ.guide/core-concepts/components/) offers compiled components and [context-specific safety](https://templ.guide/security/injection-attacks/). A wrapper at the controller boundary would still leave generated functions returning `templ.Component` and third-party imports inside the blog. That fails `TestReferenceBoundaries`. Hiding those imports would require transforming its generated Go or maintaining a separate bridge. This ruled out a thin wrapper before timing it.
+* **Decision:** own the small typed compiler and use the standard library for HTML contexts. A view starts with a typed signature and an optional layout call. The compiler emits ordinary Go calls, loops, conditions and line directives in a sibling `*_gen.go`. The app owns every HTML source. The [layout](blog/app/views/layouts/page.html) is shared across packages. The [discussion partial](blog/app/views/partials/discussion.html) appears on both pages.
+* **Boundary:** the generated function evaluates expressions as Go. Only positional strings, rendered fragments and groups enter the standard template. No model or helper is discovered at runtime. Generation checks HTML contexts. The fixed markup is parsed on initialization and rendered into a buffer before writing the response. Ordinary expressions accept strings. `render` requires first-party `view.HTML`. Raw markup requires an explicit `view.TrustedHTML` call. Template authors, like Go authors, must be trusted.
+* **Evidence:** `TestViewDiagnostics` builds an invalid view and requires diagnostics on four HTML lines. Tests cover hostile text, attributes, URL schemes, failed partials, and escaping through real forms and layouts. The [WSL2 view edit](DEV_LOOP.md#round-2-december-11-2026) measured 514 ms median and 525 ms worst, including 5 ms generation for the median edit. The earlier Go view took 442 ms median with no generation. Controller edits measured 498 ms median and 509 ms worst.
+* **Follows from:** sections 3, 4 and 6, invariants 1, 3, 4 and 7–10, tie-breakers 1 and 2.
+
+## D37. Browser forgery protection
+
+* **Status:** Confirmed for the current forms. Extends [D33](#d33-forgery-protection-for-forms).
+* **Question:** what protection can the app provide before sessions exist?
+* **Decision:** wrap the router in [net/http.CrossOriginProtection](https://pkg.go.dev/net/http#CrossOriginProtection) by default. It checks browser fetch metadata or Origin against Host before dispatching unsafe requests. No app middleware setup or session secret is needed. `TestBrowserForgeryProtection` verifies rejections before controller invocation and accepted same-origin submissions.
+* **Limit:** requests with neither header are allowed, including non-browser clients. This is origin-based protection. See [D59](#d59-let-an-author-sign-in-and-publish) for session-bound tokens. A GET may establish a login session. It must never change app data.
+* **Follows from:** section 6, invariants 9 and 10.
+
+## D38. Public CI and platform checks
+
+* **Hosted follow-up** [D39](#d39-ci-toolchain-patches) records the first failure and the toolchain fix.
+* **Status:** Confirmed locally for Linux. Hosted runs and native Windows measurements are pending. Updates [D27](#d27-hosted-checks-and-view-timing) under [D29](#d29-linux-is-the-reference-environment).
+* **Decision:** pin [checkout](https://github.com/actions/checkout/commit/3d3c42e5aac5ba805825da76410c181273ba90b1) and [setup-go](https://github.com/actions/setup-go/commit/d8cbb8045d7f43706b9177cceb36c1f91a6644d5) to commits, disable persisted checkout credentials and retain read-only permissions. Dependabot covers Actions and both Go modules. Check gofmt, vet and govulncheck across both modules. Enable cgo only for the race detector on both databases. The default build and standalone proof stay cgo-free.
+* **Check change:** previously a native Windows save at or above one second failed the job. Now only Linux gates on elapsed time. Windows still runs tests, stale regeneration, standalone deployment and both timing checks. A build, instrumentation or HTTP failure still fails that job. Ignoring the whole job would hide regressions. The independent section 10 job installs this checkout's CLI and deliberately fails at `tram new blog`.
+* **Follows from:** sections 4 and 10, invariants 4, 6, 8 and 9.
+
+### Run Windows on the proposed merge
+
+**Decision.** Use [pull requests](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) to test the proposed merge with the base branch. Keep the jobs, commands, permissions and time limits from D38. Change when they run.
+
+| Event | [Reference and quality](.github/workflows/reference.yml) | [Section 10](.github/workflows/gaps.yml) | [Windows](.github/workflows/windows.yml) |
+| --- | --- | --- | --- |
+| PR to main | Both | Yes | Yes |
+| Push to main | Both | Yes | Manual if needed |
+| Other branch push | Manual | No | Manual |
+| Tag push or PR to another branch | Both | No | No |
+
+For PRs 36 through 42, each final branch head had the same file tree as the resulting merge. The two Linux jobs on the seven branch pushes used 86 min 31 s in total. Windows ran again on six merges, adding 20 min 48 s. The seventh merge got no runner. These are summed job durations, excluding earlier attempts. They cannot establish a bill or elapsed review time.
+
+**Tradeoff.** A branch naming convention would leave duplicate work on other PRs. Canceling older runs could still start both events. [Filtering by event](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushbranchestagsbranches-ignoretags-ignore) also leaves a branch without automatic results before a PR. Open a draft or dispatch the reference workflow on a trusted ref. Manual runs require the workflow on the default branch. If a PR cannot merge cleanly, GitHub may never run its checks. Follow the [merge checks](AGENTS.md#which-checks-to-expect) before counting a result.
+
+Linux remains the reference environment. Its three jobs repeat on main to verify the integrated app, including both databases and the one-second requirement. Windows gets a separate workflow so a maintainer can check a different merge result without repeating the benchmark. Follows sections 4 and 10–12 and invariants 8 and 9.
+
+## D39. CI toolchain patches
+
+**Hosted result** Both scans passed with Go 1.27.5 on the final head of PR 2. See [the timing history](DEV_LOOP.md) for both platforms.
+
+The first hosted scan reported five standard library findings on Go 1.27.4. The identical checkout passed both scans locally on [Go 1.27.5](https://go.dev/doc/devel/release#go1.27.5). The runner's cached patch satisfied the version range.
+
+**Confirmed locally.** Keep the 1.27 series and ask [setup-go to check for the latest patch](https://github.com/actions/setup-go#usage) in all four jobs. A fixed patch would need a manual change at each security update. Letting a runner choose a cached patch makes the scan depend on its image. Keep both scans and every finding visible. This extends [D38](#d38-public-ci-and-platform-checks) under invariants 9 and 10.
+
+## D40. Validate create parameters in the model package
+
+**Confirmed.** This resolves [D32](#d32-where-validations-live) for creation. Both engines accepted blank posts and replies through direct model calls while the HTTP controllers rejected them. [TestValidateBeforeCreate](blog/app/models/validation_test.go) failed on both before this change.
+
+Write one ordinary `Validate() error` method on [PostParams](blog/app/models/post.go) and one on [CommentParams](blog/app/models/comment.go). Every [generated Create](internal/generate/model.go.tmpl) calls it directly before issuing SQL, including through associations. A `db.Invalid` carries a safe message. `app.Invalid` aliases that type so models need no HTTP dependency and the existing 422 handling still works. Other errors retain their original meaning. The route allowlist controls what reaches the model.
+
+Controller checks missed non-HTTP writers. A runtime search for optional validators could silently skip a misspelled method. Validating a full record before insert would include values the database has yet to assign. Required, typed input methods cost one small function per model, seeded once by scaffolds. With no rules it can return nil. Generation never reads those files, so even a missing method allows migration and regeneration. The compiler then names the absent method. The [controller tests](blog/app/controllers/comments_test.go) and the direct test check rejection and absence of writes. Follows from sections 3, 7 and 9 and invariants 1–3, 5, 6, 9 and 10.
+
+## D41. Inline means the page stays in place
+
+**Confirmed by Drew, 2026-12-11.** Section 10 now requires a real browser submission and self-contained assets. This closes a vision gap in [D24](#d24-which-checks-run-together). The HTTP helper accepted an empty form with a matching frame identifier and no JavaScript or submit button. It manufactured its own request and checked the server's answer. That evidence could pass while a reader could never post inline.
+
+Keep the HTTP test for protocol failures. Also submit the rendered form from a browser against the deployed executable, verify the same document and frame survive, and check the saved reply. A CDN would make the interaction depend on a second service. This follows from sections 1, 4 and 10 and invariants 4 and 9. The requirement takes effect now. The benchmark stays incomplete until it proves the interaction.
+
+## D42. Migrate, regenerate and test from the app root
+
+**Confirmed.** Extend [D10](#d10-d6-cli-and-server), [D17](#d17-migration-and-schema-handoff) and [D34](#d34-regeneration-inputs-and-ownership) with two standard Go commands behind the CLI. The [migration main](blog/cmd/migrate/main.go) remains independently buildable. An app binary alone cannot fix its own missing models. A second implementation of the migration plan in the CLI could disagree with deployment.
+
+* `tram db:migrate` runs `go run ./cmd/migrate` first. A failed migration or dump stops there, preserving the previous Go files. Fix the failure and retry. Only on success does the CLI regenerate from the new dump, even if every migration was already applied. A generation error says the database and dump are up to date. Repair the input and run `tram generate`.
+* `tram test` regenerates from the checked-in inputs before running `go test -count=1 ./...` so a changed view cannot pass on stale Go. The test harness owns isolated migrations and never needs the application's database. Test failures retain their diagnostics and produce a failing exit code.
+* The [stale-build check](internal/check/migrate.go) tries an invalid database with an old dump, migrates both engines with missing files, recovers from broken markup and exercises the separate commands. It also tests missing view output and a deliberately failing app test. The standalone binary's migration mode stays independent of source generation.
+
+Follows from sections 2, 3, 4 and 6 and invariants 2–6 and 9.
+
+## D43. Serve Turbo Frames from the binary
+
+**Confirmed in the reference blog.** Extend [D36](#d36-compiled-html-views) and [D41](#d41-inline-means-the-page-stays-in-place) using the [upstream Turbo module](https://turbo.hotwired.dev/handbook/installing) wrapped as a local asset. Use Go embedding and the standard HTTP mux for a fixed framework path under `/_tram/`. No Node installation, CDN or second process belongs in the deployed app. Reimplementing frame navigation would replace maintained browser code with a second protocol. A CDN could break a standalone deployment.
+
+The app owns a normal script tag, one [named frame](https://turbo.hotwired.dev/handbook/frames) around the discussion and ordinary HTML responses. Opt in that frame alone. The existing 303 points at a page with the same frame. A failed write returns a 422 page containing both the form and its validation message. A browser without scripting can read either response. The server never trusts a submitted frame name.
+
+Use [chromedp](https://github.com/chromedp/chromedp) only in the repository checker. Go's HTTP client cannot run a browser, and a hand-written automation protocol would add maintenance. Chrome drives real input in the deployed app. Its integration stays outside the CLI, generated modules and app tests. Follows from sections 3, 4, 6, 7, 8 and 10 and invariants 4, 6, 7, 9 and 10.
+
+
+The [browser check](internal/check/browser.go) failed against two disposable copies, one missing the module and one forcing a page load. Both real pages passed on SQLite and PostgreSQL, including invalid input and a fresh read of a uniquely named comment. [Timing history](DEV_LOOP.md#round-4-inline-comments) includes the WSL2 misses and paired measurements. The same browser assertion now follows the HTTP check in the empty-directory benchmark.
+
+## D44. Start an independent app from the CLI
+
+**Confirmed by [TestStarter](internal/project/new_test.go).** Extend [D9](#d9-where-does-the-reference-app-live), [D25](#d25-public-route-declarations) and [D34](#d34-regeneration-inputs-and-ownership). Start with a real page in `config/routes.go` and an isolated controller test. A hidden fallback handler would bypass the route declaration. A hard-coded blog would fail every other app. An empty schema can describe an app with only index pages. A resource that writes data still requires its table. Keep the negative tests for missing tables, missing routes and empty schemas with writable resources.
+
+The CLI owns the starter and composes Go's module tools and the existing generators. Seed ordinary files once in a private sibling directory. Publish the complete directory only after generation and module resolution succeed. A retry must never replace an existing destination. The app owns its module and pins its CLI through the Go tool directive. For a local pre-release checkout, use a relative module replacement as in the reference blog. A cross-drive Windows path has to be absolute. A remote-only dependency would require a release or private module credentials before users could try the checkout. Follows from sections 2–4, 6, 9 and 10 and invariants 1–4, 7 and 9.
+
+## D45. Seed editable resources before migration
+
+**Confirmed.** Extend [D22](#d22-generator-ownership), [D25](#d25-public-route-declarations), [D34](#d34-regeneration-inputs-and-ownership) and [D40](#d40-validate-create-parameters-in-the-model-package). Use a first-party scaffold with standard Go templates and file operations. A blueprint that copies the blog would hard-code its resource names. A runtime association registry would hide the query and when it runs. Instead, write the same direct calls a developer writes by hand.
+
+A scaffold runs once. Seed the model methods, migration, controller, controller test and HTML as editable source. Add an explicit resource and form allowlist to the literal route map. Move the initial root to the first collection only when the starter declaration is unchanged. Never expand an existing allowlist because the database changed.
+
+A nested resource additionally needs its typed list in the parent action and view. Make those two edits only at the recognized scaffold call and signature. Preserve unrelated edits, report changed paths and reject collisions or ambiguous input before writing. Ordinary regeneration never performs these edits. No controller or app package has to compile to add a child. The two scaffolds deliberately leave a stale app until `tram db:migrate` can generate against the actual schema. A later migration cannot change the meaning of earlier versions. Sort the child after the parent even when the CLI runs twice in one second.
+
+Follows from sections 2–4, 6, 9 and 10 and invariants 1–3, 5–7, 9 and 10.
+
+[The tests](internal/generate/scaffold_test.go) cover a quoted example that looks like a controller call, multiple nested resources, duplicate files, cancellation, concurrent edits and migration ordering across a year boundary. The scaffold uses Go syntax to identify the exact return statement in the parent file being edited. Generation and migration never parse controller files. [A second app](internal/project/scaffold_test.go) builds after both scaffolds, retaining hand edits and migrating despite a broken controller.
+
+## D46. Keep ordinary names usable in SQL and Go
+
+**Confirmed.** An `order` column passed the migration and failed the first write. The SQL generator now quotes validated identifiers the same way as the migration DSL and still binds every value separately. A keyword blacklist would need to track both engines. `Item` also collided with the local `items` slice in a nested controller. The scaffold aliases only conflicting view imports. Restricting the model name would make the user work around a generator detail. [TestScaffoldWorkflow](internal/project/scaffold_test.go) builds and runs both cases on each database. Follows from sections 4 and 9, invariants 1, 6 and 10 and tie-breaker 1.
+
+## D47. Check the generated deployment from an empty directory
+
+**Confirmed locally.** Extend [D24](#d24-which-checks-run-together) and [D41](#d41-inline-means-the-page-stays-in-place). Keep every original command, the independent controller test, the real HTTP request and the browser test. Verify the executable's cgo setting just as for the reference binary. Start it in a deployment directory containing only that file, using the SQLite database created by the CLI. Running from the source tree could conceal a dependency on templates or scripts. See [the complete check](internal/check/benchmark.go). Follows from sections 4 and 10 and invariants 4 and 9.
+
+## D48. Exercise the rest of Phase 1 in the benchmark
+
+**Confirmed by Drew, 2026-12-11.** The original [section 10 workflow](#d47-check-the-generated-deployment-from-an-empty-directory) passed without a watcher or a named fixture. Section 8 includes both in Phase 1. Drew approved the additional sentence in section 10 to close this vision gap. Keep the existing isolated controller test, deployment, HTTP and browser assertions. Require an isolated named fixture and measure a running `tram dev` through a broken edit and recovery. The earlier pass is a milestone. The expanded test decides when this phase is complete.
+
+## D49. Keep the development address open through a bad save
+
+**Confirmed locally.** Extend [D10](#d10-d6-cli-and-server) and [D23](#d23-controller-edit-to-http). In the blog, `go tool tram dev` stopped at the usage message. A developer should be able to start the command once, save and refresh the same URL. If an edit fails, show the error in the terminal and keep the last successful app available. Before the first successful build, explain the wait with HTTP 503. A corrected save must recover automatically.
+
+Use Go's standard library and Go commands. Watch source contents in the small app, regenerate from the same inputs as `tram generate`, build in a temporary directory and switch the HTTP proxy after the new app listens. Keep the request host for browser origin checks. Stopping the app before a build would take the working page down on a syntax error. A file notification dependency could reduce idle reads on a large tree. First measure polling on the reference app, including editor saves that replace a file. Exclude generated output from the watch to avoid triggering another build. Migrations stay explicit.
+
+Retain the build and link measurements. Separately measure actual controller and HTML edits through the running CLI in both the blog and a freshly scaffolded app. Every Linux sample must pass. Verify a deliberate compiler error, the previous page and the repaired page. Follows from sections 3, 4, 6, 8 and 10 and invariants 2–5 and 8–10.
+
+[The watcher](internal/dev/watch.go) checks every 25 ms. It snapshots inputs before compilation to catch a second save during the build. Independent review found a 5.47 s stall during a slow upload. Switch to the new app immediately and give old requests up to five seconds to finish in the background. On shutdown, stop and reap all remaining children and release the temporary executables. Windows may keep a file locked briefly after a process exits. Retry cleanup outside the save loop. See [the measurements](DEV_LOOP.md#round-6-live-saves).
+
+An app may log a message without a newline or announce a different listener. Use a fresh marker per child so only the matching loopback announcement from the shared server switches the proxy. The development CLI and app need a matching readiness convention. `go tool tram dev` uses the version pinned in the app module. The standalone server's public output stays unchanged.
+
+## D50. Name records in the test session
+
+**Confirmed on SQLite and PostgreSQL.** Extend [D14](#d14-d6-tests-and-fixtures) and [D18](#d18-test-isolation). The blog and an independently written controller test both failed to compile at `s.Fixtures()`. The intended call is `post := s.Fixtures().Post("first")`. Its result is a normal `models.Post`, including the app's methods and associations.
+
+Use a first-party helper built on Go generics and the existing test session. Derive the typed fixture sets from the schema in the app's test adapter. Seed editable, named values as ordinary Go in the app's `apptest` package. Create a record on first use through the same typed query and validation as a controller. A second lookup in the same session returns the original record. A different session starts empty. A misspelled name or a rejected value must fail the test at its caller.
+
+An untyped fixture file would require another schema mapper. Eagerly populating every test would hide assumptions about empty tables. A process-wide cache could leak records across tests. Typed fixture definitions cost a small Go method per model. Generation and migration never need to load them, so stale definitions can be repaired after regeneration at the line the Go compiler reports. Follows from sections 2–4, 6, 8 and 10 and invariants 1–3, 5–7 and 9.
+
+The [adapter](blog/apptest/app_gen.go) embeds the framework session. Code needing the underlying pointer can use `s.Session`. [The blog](blog/app/controllers/comments_test.go) loads a comment before or after its parent in parallel sessions. [The scaffold test](internal/project/scaffold_test.go) exercises an edited fixture, a broken definition during migration and a helpful failure for an unknown name or invalid value. Each nested fixture uses the parent's `"first"` entry by default. Its [editable method](blog/apptest/comment_fixtures.go) names that relationship directly.
+
+## D51. Retire the compiled view with its HTML source
+
+**Confirmed in a disposable blog.** Extend [D22](#d22-generator-ownership), [D34](#d34-regeneration-inputs-and-ownership) and [D49](#d49-keep-the-development-address-open-through-a-bad-save). A file rename from `show.html` to `article.html` left two implementations of `Show` in the same package. Deleting the source entirely left a working page in the executable. A successful regeneration must reflect the views that exist now.
+
+Read the view directories explicitly so a read error cannot look like an absent source. Only retire a regular sibling in its original package with Tram's exact generated header and the matching source line marker. A filename suffix alone could match user code or a different tool. A manifest would add a second source of truth. Recheck the candidate's contents and the source's absence immediately before removing it, after successful generation. Refuse ambiguous replacements and linked paths. A full package move needs only the HTML sources. Keep existing generated files in their original package until regeneration.
+
+[The tests](internal/generate/stale_test.go) cover deletion, rename, cancellation, invalid input, mixed-case extensions, moved outputs, unrelated files, links and concurrent changes. A generation pass spans multiple filesystem operations. Another save or a retry can still be necessary if the tree changes during that pass. Follows from sections 2, 4 and 9 and invariants 2, 3, 8 and 9.
+
+The independent [live check](internal/check/watchloop.go) reproduced the original duplicate `Index` declaration. It renames the source and edits a heading, verifies the result, then deletes the file. The controller must report `undefined: posts.Index` while the previous page remains usable. Restoring the file with another heading must update the same address.
+
+## D52. Give Phase 2 an executable finish line
+
+**Confirmed by Drew, 2026-12-11.** Section 8 requires an acceptance benchmark to move between phases. Section 10 described only Phase 1. Drew approved [section 11](VISION.md#11-phase-2-acceptance-in-the-blog) to exercise identity, attachments, durable notifications, scheduled work, previews and test isolation together in the same blog. Keep the existing Phase 1 checks. Passing the individual subsystem tests alone would miss failures at their boundaries. Phase 3 waits for the complete workflow on both databases.
+
+## D53. Commit a comment and its notification together
+
+**Confirmed on both databases for the first slice of [section 11](VISION.md#11-phase-2-acceptance-in-the-blog).** Show a new reply in the blog and a notification in a local development inbox. A failed write must leave neither a comment nor a job. A saved reply can survive stopping the server before delivery. The deployed binary must be able to process that same work after a restart. Keep the controller's enqueue explicit and test the actual message in an isolated session.
+
+Start with the standard library for SQL transactions, the HTTP preview and the app test fake. Use a first-party message type and method for delivery. For a persistent worker pool, first try wrapping [River](https://riverqueue.com/docs/transactional-enqueueing). The library has [database/sql adapters](https://riverqueue.com/docs/database-drivers) and documents [experimental SQLite support](https://riverqueue.com/docs/sqlite). Verify both engines, transaction rollback, migrations, driver compatibility, cgo-free builds and live edit budgets before depending on it. A channel alone loses pending work on restart. Building a worker ourselves makes us responsible for concurrency, retry and crash recovery. Choose that only if a wrapped implementation breaks a Tram guarantee. Keep any service-specific types behind the framework. Follows from sections 3, 4, 6, 8 and 11 and invariants 1 and 3–10.
+
+**Result.** Both alternatives delivered a reply after a process restart on SQLite and PostgreSQL. The River version missed the Linux budget during the trial. A repeat passed. In a later [matched comparison](DEV_LOOP.md#choosing-the-notification-queue) the SQL version stayed close to the original app. River added 89 packages and 8.8 MB over SQL and used more of the one-second budget on every comparison. Keep the existing drivers and use a narrow [SQL queue](jobs/queue.go). We own the retry policy, concurrency tests and schema upgrades. Reconsider a wrapped worker if it meets the edit budget as the app grows.
+
+## D54. Pass the transaction to the same model methods
+
+**Extends [D20](#d20-query-context).** The [comments controller](blog/app/controllers/comments.go) calls `post.Comments().Create(tx, params)` followed by `mailers.CommentNotification(post, comment).DeliverLater(tx)` in one callback. The handler sends the HTTP response after commit. A background enqueue after commit could lose a notification. Mail sent inside a database transaction can escape a rollback and holds a connection across the network.
+
+Use [database/sql](https://pkg.go.dev/database/sql#DB.BeginTx) for transaction lifetime. The original `DB() *sql.DB` contract excluded transactions. Use the three query methods common to a pool and a transaction in [db.Executor](db/db.go). Code implementing its own `db.Context` needs the new return type. Existing generated query calls stay the same. Passing a request to a nested enqueue used to block SQLite and could commit separately on PostgreSQL. [app.Context](app/transaction.go) rejects nested transactions and enqueues with guidance to use `tx`. A fresh query on the request joins its active transaction. Keep the callback sequential, and never reuse a connection captured before it.
+
+Use a private table in each test's isolated database to record messages and exercise real rollback without workers or SMTP. Removing the transaction from the blog still returned HTTP 500 when enqueue failed. [The controller test](blog/app/controllers/comments_test.go) caught the extra reply on both engines. Follows from sections 3, 4 and 11 and invariants 1, 5–7 and 9.
+
+## D55. Separate preview and delivery
+
+**Confirmed locally.** The [app mailer](blog/app/mailers/comments.go) returns a [plain text message](mail/message.go). Queue its validated values so a later edit to the post cannot change a pending email. Choose the destination at enqueue time. Development work can only go to the preview. A later deployment sharing that database cannot send it. The reverse would expose deployed mail to a development browser. An in-memory switch at delivery time alone would allow both mistakes.
+
+[The worker](jobs/serve.go) enables the escaped, in-memory preview only when the development CLI has bound a loopback listener. Check the request host as well. Discard the oldest message after 50. Rebuilding clears the displayed inbox. All development modes ignore SMTP configuration. Deployment leaves mail pending without configuration and rejects partial configuration at startup.
+
+Use the standard [SMTP client](https://pkg.go.dev/net/smtp#Client.StartTLS) behind a first-party sender. Support STARTTLS with server verification and optional credentials, with a cleartext exception only for anonymous loopback IPs. Keep credentials and message contents out of errors. The [SMTP tests](mail/smtp_test.go) use a private test certificate and local connections. The [independent process check](internal/check/notifications.go) starts a loopback receiver only after the first binary has exited. It also checks the preview while the receiver is listening. Follows from sections 4, 6 and 11 and invariants 4–7, 9 and 10.
+
+## D56. Give pending deliveries a recoverable claim
+
+**Confirmed on both engines.** Install [the private queue](jobs/schema.go) explicitly in the app's deployment and development migration entry points. Reserve `tram:` migration versions. Record ownership in the migration transaction, reject a pre-existing table and omit the exact owned table from model generation. Filtering tables by a general name prefix would hide valid models. The leading underscore lies outside the app migration DSL. Rerun `tram db:migrate` or the deployed binary's `migrate` command before booting an upgraded app. Both entry points can install the table without importing controllers.
+
+One in-process worker claims a due message with a conditional update using database time. It releases the connection before sending. A 60-second lease exceeds the 30-second send limit. A stale completion cannot change a newer attempt. Failures retry with exponential delays capped at 1,024 seconds. The guarantee is at least once when a worker and responsive receiver are available. A process exit after SMTP accepts the message but before the database records success can produce a duplicate. The [queue tests](jobs/queue_test.go) exercise claims, expiry, retries and rollback. Scheduled app jobs and a wider worker pool remain separate work. Follows from sections 4, 8 and 11 and invariants 3–6 and 9.
+
+**Text and mail.** A post title containing NUL went through on SQLite and failed at the database on PostgreSQL. A later valid reply to that SQLite post failed because the title could not go in the email. A text field should be portable across both databases. Keep [D40](#d40-validate-create-parameters-in-the-model-package) for domain rules. [Generated writes](internal/generate/model.go.tmpl) then validate each text value for valid UTF-8 and absence of NUL. Return HTTP 422 on either database before insertion. Run `tram generate` to update older generated models. Preserve previous rows byte for byte and use replacement characters for unreadable bytes only in the [outgoing title](blog/app/mailers/comments.go). [Regression tests](blog/app/mailers/comments_test.go) exercise an actual reply to a legacy post. Follows from invariants 6, 7 and 9.
+
+## D57. Exercise Tram from a separate app
+
+**Confirmed by Drew, 2026-12-11.** [Section 4](VISION.md#4-the-reference-app-the-golden-path-executable) now keeps the reference blog beside the framework and requires an independent installation, deployment and upgrade before a public release. The blog can change in the same commit as its generator. A separate app can tell us what happens to someone still using yesterday's generated code.
+
+A disposable outside app installed the CLI from a local Go module proxy, saved a post using `24302d0`, then updated its module to `81760e2`. The post survived the restart. Both versions had local test labels. Installing the same second commit by its [Go pseudo-version](https://go.dev/ref/mod#pseudo-versions) succeeded, but `tram new journal` then required a checkout. The blog and the section 10 benchmark had both passed because they use a local replacement. Keep those checks. Exercise the installed CLI separately.
+
+The test used local copies of real revisions on SQLite. It did not publish a module, create an outside repository, test access to a private Git server or authorize a release. The release check still needs a real app and a candidate that developers can install. Follows from sections 3, 4 and 10 and invariants 2–4 and 9.
+
+**Direction approved by Drew.** [Section 1](VISION.md#1-north-star) adds two things the installed CLI cannot demonstrate. An agent arriving without project history should be able to make and explain a verified change. An existing Rails team should be able to move one feature and reverse that decision. A new app alone has no old links, historical data or existing access rules to preserve. Start the [proposed experiment](NEXT.md#which-app-goes-where) with an existing workflow and recorded behavior. Keep the choice of migration tools open.
+
+**[Installed CLI](internal/project/new.go).** A local VCS build can also carry a pseudo-version. Trust a downloaded module's build metadata with its checksum, keep checkout builds on their local replacement and reject a VCS-only pseudo-version when no checkout is available. Inferring a dependency from a module cache path makes an app depend on one machine. Test both the source path and the recorded module in [TestFramework](internal/project/new_test.go).
+
+**[Consumer check](internal/check/consumer.go).** Package this revision twice under synthetic versions in a temporary file proxy. Install the first into an isolated cache, generate the app and verify the module recorded in each built executable. Update the module, scaffold a new resource, migrate and check the original post and reply at the same URL. The new resource exercises an actual migration. Building from the current checkout keeps this test runnable from a shallow source archive. They cannot establish compatibility between real releases. Run it on both databases alongside the blog.
+
+**Upgrade with a new dependency.** A separate journal installed the private CLI at `5d6616f`. A maintainer generated the app, protected publishing and left its first notice public. A second maintainer upgraded to `692f08f`, added one public text attachment per post and saved a file on the second notice. A third maintainer received only this app, the previous deployment, the guide and a new private commit. The app had its own Git history and no local replacement for Tram.
+
+The documented upgrade to `c7b4135` failed. `go get` succeeded but `db:migrate` stopped before changing SQLite. The new app package needed a checksum for `github.com/coder/websocket`. Updating just `cmd/tram` failed the same way. Targeting `app` worked for that dependency. Use [`go mod tidy` before starting the upgraded tool](README.md#upgrade-an-installed-app) so the maintainer can follow one recipe without knowing which package changed. Run it again after generation.
+
+The two original test archives had identical imports. Give the second CLI in the [consumer check](internal/check/consumer.go) an extra import from the existing browser test dependencies. Check for the new module checksum in the upgraded app and its absence in the first version. Without the first tidy the upgraded tool failed at the first scaffold. Keep the real CLI free of the test dependency.
+
+**Local deployment and reversal.** The repaired journal pinned `v0.0.0-20261212041319-c7b4135dd10b`. Only `go.mod`, `go.sum` and the generated Dockerfile changed. Back up the stopped SQLite database and `var/storage` together. Restore them to a fresh volume for the unprivileged image user. Migrate the copy with the new binary. Serve the old links, check the file byte for byte and check both guest denial and the original login. That login published a third notice. A replacement container and the previous binary on a separate copy still read all three. Restoring the backup to another volume recovered the two original notices, session and file. An empty volume had no notices or active session. The data passed SQLite integrity and foreign key checks.
+
+The local HTTP probe ran inside the container’s network namespace. This shows a return to a previous binary on compatible data. It tests neither a schema downgrade nor a public endpoint. Actual releases, a hosted restore and a separately maintained application are still open. Follows from sections 1 and 4 and invariants 3, 4 and 9.
+
+**A fourth installed version.** A new maintainer received a copy of that three-post journal, its stopped data and the candidate with first-migration checks (`b915edd`). A private fetch resolved to `v0.0.0-20261212045529-b915edd6828f` with no framework checkout. Only `go.mod` and `go.sum` changed. On an unrelated SQLite file the upgraded CLI and new binary each exited with a missing-history error. The file bytes and app tree stayed identical.
+
+On a copy of the right database the pinned CLI succeeded. The app tests passed. Migrating and replacing the local container preserved the three original posts and links, guest restrictions, saved login and file contents. The earlier executable could read the resulting data. This exercised an already tracked database with no new app migrations. [D61](#protect-the-existing-database-on-first-migration) covers the separate upgrade test with a pending migration on both engines. All four installed versions were private commits. None was a release.
+
+## D58. Run the editor's digest on a schedule
+
+**Confirmed locally on both databases.** Schedule a short job that queues an editor's activity summary in the same application as replies. Use the local preview to try the schedule before configuring SMTP. Tests queue, inspect and run this job without a clock, worker or real delivery. The deployed binary runs without HTTP requests and coordinates with a second copy using the same database.
+
+Extend the first-party SQL worker from D53 and D56. Use standard Go time and wrap the [cron schedule parser](https://pkg.go.dev/github.com/robfig/cron/v3#ParseStandard) to get the next occurrence. The standard library has no calendar expression parser. Implementing one in Tram would own a second language. A separate scheduler process would break single-binary deployment. An independent timer in each process could run the same digest twice. Keep occurrence ownership and committed work together in the database and let a small pool handle durable tasks. Verify cancellation, restart, contention, rollback and the edit budget on the real app. Keep calendar and third-party types out of app code. Follows from sections 3, 4, 6, 8 and 11 and invariants 1–9.
+
+The [app job](blog/app/jobs/digest.go) names the transaction. Its [boot call](blog/main.go) binds that name to one schedule. Parse five UTC fields or a descriptor at boot. Reject ambiguous wildcard ranges, empty list items and fractional or subsecond intervals. The last app instance to install a changed expression sets the new deadline. Two versions using the same name must have compatible handlers. Keep unknown jobs pending so an older app cannot discard work it does not recognize.
+
+The [scheduler](jobs/cron.go) advances the database deadline and enqueues the occurrence together. Give a name at most one outstanding scheduled job. Coalesce missed ticks after downtime. An explicit `PerformLater` creates its own row. [Two workers](jobs/worker.go) claim short database jobs, run the action and remove the row in one transaction. A callback must respect its context and keep external effects in a queue. SMTP runs separately under D56. The isolated [test helper](apptest/jobs.go) runs the supplied handler and checks counts and rollback. Only [the process check](internal/check/scheduled.go) verifies registration, clock and delivery together. It required two spaced summaries after restarting the same binary with no web requests. Before this change only the reply arrived.
+
+A stale worker could select a job before a schedule edit, wait for the writer and run an obsolete handler. Check the schedule again under the lock. A failed commit can undo retry bookkeeping along with the action. After rollback record a delay only if the same row and attempt still exist. Otherwise one bad job can starve unrelated work, or a delayed retry can overwrite a later completion. See [the failure tests](jobs/worker_test.go) and [the competing scheduler tests](jobs/cron_test.go). Upgrade previously installed mail queues with the usual migration command.
+
+[JournalActivity](blog/app/models/activity.go) returns the two counts and newest title with one fixed SQL statement. Loading every comment to count it scales with the journal. Generating a general query language around one aggregate would settle [D31](#d31-the-query-surface) prematurely. Keep the query in an ordinary typed model helper and test it through the [digest](blog/app/jobs/digest_test.go) on both engines. Its SQL is checked at execution. A schema rename will require updating the helper.
+
+## D59. Let an author sign in and publish
+
+**Confirmed on both databases for [section 11](VISION.md#11-phase-2-acceptance-in-the-blog).** Keep reading and replies public in the blog. Require an author to publish. The visible byline remains editable. Ownership comes only from a valid session. An existing post without an owner stays readable. A stranger must never be able to claim it by copying the byline or posting an author ID. Keep the freshly generated Phase 1 blog usable without authentication.
+
+Write the sign-in and sign-out forms and the protected post controller in the app first. Use explicit permitted fields for forms that have no backing table. A password is an input to verification. It has no place in a generated database model or fixture. Keep the role of the [router declaration](blog/config/routes.go) and the independent migration command. An additive string column can store a stable opaque account ID without exposing the accounts table in model generation. Check access before rendering protected controls and again on the write. The database cannot enforce an ownership foreign key on this column. The first version has no account deletion.
+
+Use standard Go for random tokens, hashing session identifiers, comparing verifiers, SQL transactions and HTTP cookies. Wrap [Argon2id](https://pkg.go.dev/golang.org/x/crypto/argon2#IDKey) for password storage and [terminal password input](https://pkg.go.dev/golang.org/x/term#ReadPassword) for creating the first account. Keep login throttling, session expiry, distinct deployment and development credentials, sign-out, browser form protection and the test helpers behind first-party contracts. An external identity provider or a second session service would compromise local setup. Browser-held identity claims complicate immediate revocation. Verify both engines, the static binary, upgrade from existing data, race tests and the live edit budget before accepting the design.
+
+Use the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html), [form protection guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) and [NIST password guidance](https://pages.nist.gov/800-63-4/sp800-63b.html) as design inputs. Keep [D37](#d37-browser-forgery-protection) on all routes. Require a form token for login and for writes that depend on the signed-in session. Use a fresh session after login. Keep authentication material out of URLs, logs and command arguments. Password recovery and generator parity need their own executable checks. Follows from sections 2–6, 8 and 11 and invariants 1–10.
+
+**Forms.** `Form: true` in the route lets a controller accept its own parameter type without adding an app table. Keep the explicit permitted fields. When the list is empty, [sign-out](blog/app/controllers/sign_outs.go) takes only the context. An early version required an empty struct and an unused argument. Generate the router from the route declaration even with stale controllers. Keep [system schemas](blog/db/setup/setup.go) in a package shared by both migration commands and the app test adapter. This avoids importing the whole app in order to repair it.
+
+**Credentials.** Store an Argon2id verifier with an independent salt for each password. Limit hashing to two operations at once. An account and its attempt count belong to one mode. Sign-in locks the account and checks that the salt is still the one just verified. Otherwise a password changed during hashing could still create a session using the old password. [The auth tests](auth/auth_test.go) reproduced the stale sign-in on both engines. Rotate sessions under that lock. Cookies are HTTP-only and SameSite Lax. Use a Secure host cookie except for local loopback HTTP. Login and write form tokens are separate. Check the login token before signing in and use `auth.Require` on a protected write. Anonymous comments carry no account authority and use D37. The posting controller copies only the server's account ID into the model.
+
+**Proof.** Before this change a guest could publish with a supplied byline and author ID. [The deployed check](internal/check/authors.go) saw a 303. It now requires 401, publishes through Chrome, verifies ownership, signs out and proves a saved cookie no longer grants access. [Fixture sign-in](apptest/authtest/account.go) uses the real controller. Use the [HTML tokenizer](https://pkg.go.dev/golang.org/x/net/html#Tokenizer) in tests because an exact string match broke when a view author reordered attributes. Session helpers supply tokens on subsequent writes. Browser checks still submit the actual rendered controls.
+
+**Upgrade trial.** Two local static binaries ran against each database, starting at `94804f0` and upgrading to `63f8339`. A legacy post and its reply survived the migration. The author signed in, the migration ran again, the same session published, and a signed-out reader replied to both posts. The old binary then served both stories and discussions behind a proxy allowing only GET and HEAD. It still offered guest publishing and ran its scheduler. Keep writes away from that binary. After a forward restart each database held two posts, three replies, three pending notifications, one account and no live sessions. No schema downgrade, production routing or live delivery was involved.
+
+## D60. Recover an account by email
+
+**Verified locally on both engines for [section 11](VISION.md#11-phase-2-acceptance-in-the-blog).** Start at the blog's sign-in page. Ask for the account address. A visitor gets the same instructions whether or not the address matches. Paste the code from the email in the requesting browser, enter and confirm a new password, then sign in again. Every existing session for that account ends. The owner receives a separate confirmation. Development uses its own accounts and the local inbox.
+
+Use the first-party [auth](auth/) and [mail](mail/) contracts with standard Go randomness, HMAC and SQL transactions, and reuse D59 password verification. A bearer link is easy to click, but needs a trusted app URL and puts a secret in a URL. The deployed queue holds the message until delivery. Bind a short-lived random code to the requesting browser so the stored email alone cannot finish a reset. The extra paste and same-browser requirement are the cost. Use the [OWASP guidance on password recovery](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) as a design input. Keep passwords, codes and credentials out of URLs and diagnostics.
+
+Prove the old app lacks recovery first. Check rate limiting, invalid or expired codes, single use, cross-browser and development isolation, independent accounts, failure rollback and concurrent changes on both databases. Replace the password, consume the code, revoke sessions and queue the confirmation in one transaction. A sign-in that verified the previous password must not finish after the change. Use a first-party test mailbox and separately perform the workflow through the running app. Follows from sections 1, 3, 4, 6, 8 and 11 and invariants 3–7, 9 and 10.
+
+**[Implementation](auth/reset.go).** Give the browser an HTTP-only cookie for the recovery window, separate from the login token. Store a keyed digest and expiry in the private schema. A request after the one-minute cooldown can replace the code. The browser receives the same instructions for unknown addresses, throttled requests and queue failures. The database work can take different amounts of time. A failure to enqueue rolls back issuance and logs a generic error. The queued message contains the code until delivery. The cookie is also needed. A code can expire in the queue.
+
+A login form open for nine minutes could expire a minute after the code was sent. [An independent check](blog/internal/router/recovery_test.go) found that the valid code led to a bare HTTP 403. Keep that status and render a new form with a fresh token so the visitor can enter the same code. Clear credentials on every retry. After a successful reset a one-minute cookie scoped to the sign-in path shows a fixed notice on the next visit. It confers no identity or authority.
+
+The old blog failed at the missing recovery link. [Chrome](internal/check/recovery.go) exercises the real standalone app and local SMTP receiver. [App tests](blog/app/controllers/passwords_test.go) use ordered mailbox snapshots. [Framework tests](auth/reset_test.go) cover expiration, delayed sign-in, isolation, rollback and simultaneous changes. [The upgrade check](auth/upgrade_test.go) keeps a pending code through a second migration.
+
+## D61. Compare a moved read with the old Rails behavior
+
+**Local experiment.** [Section 1](VISION.md#1-north-star) asks whether an agent arriving without the original discussion can change an app and show a person what happened. Start with one read. An old bookmark should still work after a move. An unlisted chapter should stay hidden. An editor who stayed in Rails should be able to take a chapter offline while Tram is serving it. Returning reads to Rails should keep that edit. [Section 4's release trial](VISION.md#4-the-reference-app-the-golden-path-executable) is a separate promise.
+
+The **baseline** used real Rails routing, controller rendering and Active Record on invented SQLite data. One agent recorded a small library with a subscription, two books and three chapters. A fresh agent got that fixture, the README and a CLI installed from an isolated module proxy at the source from PR 9. It received no framework checkout or design discussion. An independent reader then extended the checks.
+
+The starter missed every case. The first implementation matched 12 responses covering a public chapter, a draft, a missing chapter and the wrong book before and after two Rails writes. Yet the old `.html` and trailing-slash links returned 404. Removing the publication condition in a test copy exposed a draft. The reader's own tests passed and the comparison with Rails failed. Add the old links, the other book as a positive control and a direct assertion about publication. The revised reader matched 20 URLs before the edit, after it, after withdrawal and after republication. Stop the reader and repeat all 20 in Rails before and after another withdrawal and republication. The schema, Rails migration records, IDs and unrelated rows stayed unchanged.
+
+**Cost.** Tram's server and compiled HTML handled the response. The app still had to use Go's HTTP router for two named path segments, open the SQLite driver directly in read-only mode and keep an unused starter route for generation. Ordinary typed resource routes assume integer IDs. Starting a new schema would avoid these issues by discarding the very history we want to keep. Never use a migration command to discover a foreign schema. [The original command](db/migrate.go) could write before finding an incompatible column. Start with explicit, scoped reads. A general Rails importer would assume more than we have checked.
+
+Keep this an [opt-in comparison](internal/check/testdata/rails/) using synthetic data. The reference blog continues to define everyday app code. The experiment covers selected fields and access at one route. It leaves production traffic switching, existing sign-in sessions, file links, write ownership, PostgreSQL and full HTTP compatibility open. It adds no Ruby dependency to the framework or normal tests. Follows from sections 1, 4, 6 and 9 and invariants 1–4, 9 and 10.
+
+### Protect the existing database on first migration
+
+**Approved by Drew in [invariant 10](VISION.md#5-architectural-invariants).** A developer trying out the blog can leave the old application's `DATABASE_URL` in the shell. Running a first migration against a synthetic Rails library on either engine added twelve tables before the CLI reported an unsupported column. The deployed binary did not need a schema dump and reported success. A different example with an existing `posts` table failed but still acquired an empty migration table. A compatible `labels` table silently became a generated model. These probes ran on disposable copies. The original text survived.
+
+**Choice.** Check before the first write in the migration path shared by `go tool tram db:migrate` and the deployed `migrate` command. Use the database catalogs and the local Tram migration history. Stop on existing application tables without recorded Tram history. An empty tracking table alone is safe to retry. With existing app tables an empty tracking table is no evidence of a migration. Reject an invalid tracker or an ambiguous target. Do not borrow another PostgreSQL schema’s history. Start a new app in its own empty database or schema, or restore its actual history from backup. Keep the read-only chapter experiment independent of migration commands.
+
+Recognizing Rails by its table names would miss the ordinary table. Looking only at column types would accept that table and would come too late to prevent writes. A table name alone would accept a marker left by a failed first attempt. The tradeoff is that intentionally sharing an untracked database also stops. This check cannot tell two Tram apps apart or undo changes already committed. An existing app still needs its own credentials and a verified backup. Follows from sections 1, 4, 6 and 9 and invariants 3, 5, 6, 9 and 10.
+
+**How it works.** Both paths call [`db.Migrate`](db/migrate.go). Inspect the target before applying versions, installing system tables, dumping or regenerating. On SQLite ignore only engine tables and check the tracker in the main file. On PostgreSQL require a single application schema on the effective search path. Otherwise even an app with its own tracker could alter a table found only in a second schema. This can require a narrower search path on an existing installation. Keep the schema and connection settings stable during migration. The low-level `db.Apply` caller owns its database.
+
+A usable history has the expected version column and key with at least one recorded version. Check the stored values too. A blank, null or binary value must not make a database look tracked. Reject invalid text when registering a migration for execution so the next invocation can still read the history. Versions installed by the framework count. The existing jobs, cache and attachment collision tests now start with simulated prior history so they keep reaching their own checks.
+
+**Evidence.** Before the fix the blog's [two commands](internal/check/refusal.go) both wrote tables on SQLite and PostgreSQL. The CLI also changed the schema dump and generated files. With the fix, all four invocations reported missing history. The catalog, one original row, dump and generated files stayed unchanged. A separate review reproduced 9 unsafe SQLite cases and 13 PostgreSQL cases on the old version. The new [catalog checks](db/target_test.go) also cover a failed first migration followed by a repair and another version. Recorded versions establish history only. They cannot prove who made it.
+
+In a separate rehearsal, recreate the old library schema and a variant with a conflicting `posts` table. The two commands on two databases refused all eight attempts. Rails metadata, rows, sequences, dump and 15 generated files stayed intact. No Tram marker appeared. Four positive controls built the blog with its first two migrations, saved a post and comment and applied the third migration with each command on each database. Both original records survived. The post had no assigned owner. Only the CLI refreshed the dump. This used synthetic tables and the current program with a version omitted for setup. The [actual Rails reader](internal/check/testdata/rails/) never needs the commands.
+
+### Keep the schema dump separate from the database
+
+**Where the data went.** The second argument of [`db.Migrate`](db/migrate.go) names a replaceable JSON file. The database comes from `DATABASE_URL`. On disposable copies at `553b890`, `db.Migrate(ctx, "archive.sqlite3")` returned success, replaced an unrelated database with three bytes and created the default database. Giving it the selected database as output replaced that database too. In the blog, directing `DATABASE_URL` to a tracked database at `db/schema.json` replaced 126,976 bytes including a post with 1,586 bytes of JSON. Even `generate --check` passed. The migration history check did its job on the input. It had nothing to say about the output.
+
+**Decision.** Keep the [generator](blog/cmd/migrate/main.go) and the [deployed binary](blog/main.go) on one migration API. A caller supplies a distinct dump file for generation or the empty string for deployment. [Check the paths](db/output.go) before opening SQLite. Compare names in the same directory, including case variants, and file identity where files exist. Reject a link at the output, a dangling database link and SQLite `file:` URIs. Use a plain filename. Confirm SQLite’s actual path before applying versions and recheck the output before writing. A failure after a migration commits cannot roll it back.
+
+**Why check both directions?** An early fix preserved the main file and still let a dump replace a different database’s active `-wal` file. Opening that database again failed. In the opposite direction, opening `sales` could delete a database named `sales-journal` even with the dump disabled. Check for a recognizable SQLite database at the would-be side files, and reserve `-wal`, `-shm` and `-journal` beside a recognizable database. The migration command can refuse before SQLite touches these files. Keep ordinary databases away from these names for all programs that open them.
+
+**Tradeoff.** A suffix rule would miss a database named `schema.json`. Requiring an existing dump to parse would break recovery after an interrupted write. A new public argument type would break existing apps and still admit two names for one file. Keep output paths stable and dedicate the output to the dump. Ordinary files and unrelated empty or unrecognized databases can still be replaced. Run SQLite migrations in their own process with writers stopped. Reading file headers and closing those files [can release SQLite locks held in the same process](https://sqlite.org/howtocorrupt.html). The checks apply to migration commands. Custom database opens are still the caller’s responsibility.
+
+**Proof.** On disposable SQLite files the first guard passed three direct calls and ten blog command cases, including recovery of separate stale, missing and malformed dumps. [The CLI regression](cmd/tram/main_test.go) has a pending scaffold and checks both tracked and absent databases. [The output tests](db/output_test.go) also cover a different SQLite file while migrating PostgreSQL. The first guard failed all 18 [inverse cases](db/sidefiles_test.go) and lost ten databases. The revised guard refused all 27 independent collision probes. Both migration modes still worked with a normal WAL database opened by a separate process.
+
+At `3dcaef3` an independent operator repeated the original 13 cases and exercised 12 more through the two real blog commands, in both directions for each side filename. All 25 passed on SQLite. The original post survived and `generate --check` passed again.
+
+In a separate Windows CLI trial, case variations, relative paths and a directory junction each named `db/schema.json` as the database. All ten attempts failed. The checksums of existing databases stayed the same, missing paths stayed absent and normal migrations to a separate file still worked. Follows sections 1, 4 and 9 and invariants 3, 5, 6, 9 and 10.
+
+## D62. Generate account access without choosing the app’s policy
+
+**Decision for [section 8](VISION.md#8-subsystem-parity-map).** In a new app run `go tool tram generate auth`, review the edits, migrate, create a development account with `go run . account:add --dev` and open `/sessions`. A developer should be able to sign in, sign out and recover a password before adding a single protected resource. Make the command say which actions remain public. The blog decides who can publish. An app decides where to put links and which actions call `auth.Require`.
+
+Seed editable files once, following [the scaffold approach](internal/generate/seed.go). Share controller forms, HTML, an example mailer, named accounts and tests with the handwritten blog. Use ordinary Go templates and syntax tools for the integration points, with literal routes inspected before writing. Keep the setup used by both migration paths explicit and pass the router to the job server to deliver mail. Installing auth and workers in every new app would burden the basic blog. Runtime registration would hide which commands install the tables. A generator that overwrites edited boot code can lose a schedule. Refuse ambiguous changes before writing anything and explain how to connect a customized entry point. Preserve all unrelated user edits.
+
+A fresh reviewer added one log line to the starter. The first design asked them to copy the example and then refused their file again on the next attempt. Keep the default refusal. Offer `--keep-custom-startup` to update untouched startup files, leave edited files alone and print the examples to merge. This option cannot bypass app file collisions. Only a developer can reconcile two startup paths. Run `go get ./cmd/migrate` before migration so dependencies are available even if a controller does not build. Use the same account fixtures in the generator and blog. Return a checked response from `AssertStatus` so a test can inspect the replacement form on a 403.
+
+Check parity against the real blog. Exercise the two scaffold orders, collisions, a fresh module, customized startup, repeated generation, an app with a broken controller and an outside installation. Keep the initial installation and repair commands usable without compiling the app. Prove the user journey on SQLite and PostgreSQL. Follows from sections 1–6, 8, 9 and 11 and invariants 1–10.
+
+## D63. Attach a file to an author’s post
+
+**Decision for [section 11](VISION.md#11-phase-2-acceptance-in-the-blog).** An author can attach one public file to their post. Readers can download it from the same page after a restart. Posting another author's ID, copying a byline or signing in with a matching address grants no control over the post. Older posts without an account remain readable and cannot be claimed this way.
+
+Start with the blog. A model method names the attachment. A nested form and a typed controller make ownership, the field name and the download route explicit. Reserve the simple call `post.Attachment().Attach(ctx, ctx.File("attachment"))` for the app. The test uses `apptest.File` and `s.AssertStored` with an isolated fake. A valid session and form token are required. The file is public only when the post has a committed attachment. Do not replace an earlier file silently.
+
+Use standard Go multipart parsing, bounded reads and the filesystem for local objects. Keep the app in control of accepted types and sizes. Store opaque keys outside the web root and download through the app. Treat names and declared media types as untrusted. See [the OWASP guidance on file uploads](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html). Use ordinary database rows for the association. Putting the entire file in a database row would force even a cloud-backed app to keep the body there. A file path in a post would tie app models and tests to one provider. Compare maintained S3 clients in the actual blog before selecting a wrapper. Keep the SDK out of controllers, model signatures, fakes and the CLI.
+
+The old blog signed the author in and published, then failed at the missing multipart form on both databases. The revised test uses a real file picker in Chrome and checks an anonymous download after restart. Limit multipart requests to 6 MiB and blog files to 5 MiB. File bytes above the memory threshold can use temporary disk until the request completes. Check names, extension and signature. These checks do not establish that the contents are safe. Force downloads. File bodies are buffered before storage and again before delivery.
+
+Keep `apptest.Form` as a literal with mixed values. A separate upload builder would split a single HTML form across two helpers. A new string-like type cannot safely turn an arbitrary string into a file read. Use `any` for test form values and reject everything except a string or an explicit `apptest.File` at the call site. Raw `map[string]string` users must switch to `apptest.Form`. The app still receives typed parameters. Compare the generated auth setup with the blog after removing the one storage import and registration. They belong only to apps that enable storage.
+
+The database association belongs to a record type, permanent ID and field. Keep the object private until its association commits. Delete the losing upload on a confirmed conflict. An uncertain database outcome can leave unlinked objects. Keep the database and objects together for backup and restoration. The blog has no post removal action.
+
+**Revised before merge.** A maintenance test deleted the last attached post using a Tram database connection. [SQLite reused the ID](https://www.sqlite.org/autoinc.html) and gave a new author’s post the original download. PostgreSQL allocated the next ID. The earlier shared table could not reference all the possible owners. Merely switching new SQLite tables to AUTOINCREMENT would leave older databases exposed. Require `storage.Schema("posts")` in [app setup](blog/db/setup/setup.go) and install a private association table for each opted-in table with `record_id` referencing its owner. Reject deletion while a file is attached. This runs after app migrations. Limit table names to 45 lowercase ASCII letters, digits and underscores beginning with a letter, leaving room for the private prefix on PostgreSQL. Parameters carry all record values. Maintenance connections must also [enforce foreign keys](https://sqlite.org/foreignkeys.html). Removing a file or its parent needs an explicit lifecycle first.
+
+Exercise concurrent submissions, a failed store, a failed database write, empty and oversized files, unauthorized requests, form tokens, the deployed binary and the development loop. A storage write and a SQL commit are separate events. Document what is recoverable on either side of that boundary. Follows from sections 1, 3–6, 8 and 11 and invariants 1–10.
+
+## D64. Change the object store at startup
+
+**Decision for [sections 8 and 11](VISION.md#11-phase-2-acceptance-in-the-blog).** Keep the directory as the blog default. Make the other choice explicit in the blog’s startup code. Use a first-party `storage/s3` package that implements the same `storage.Store` as local files and the test fake. The only app files that need to know about the provider are startup and configuration. Keep SDK types out of the app.
+
+The standard library does not provide an S3 client. Maintaining signing and retries ourselves would put protocol details into Tram. We built the blog with an early directory implementation, the [AWS SDK](https://docs.aws.amazon.com/sdk-for-go/v2/developer-guide/go_s3_code_examples.html) and [MinIO Go](https://github.com/minio/minio-go). With static Go 1.27.5 builds, MinIO added 42 packages and 3.01 MB. AWS added 71 and 8.88 MB with explicit credentials or 115 and 13.20 MB with the configuration chain. The explicit AWS and MinIO builds both met the live edit budget in these trials. The directory run missed twice and AWS with configuration missed once. These observations do not isolate the cause of the misses. Choose the smaller wrapper and keep the import optional for apps. Use a patched compression dependency for [GO-2026-6865](https://pkg.go.dev/vuln/GO-2026-6865).
+
+Require an explicit endpoint, region, private bucket and credentials. Allow local unencrypted HTTP only on a loopback IP. Use [conditional creation](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) for immutable keys. Verify reads before sending a success response. Check configuration, failure responses, actual upload, restart, download and conflict cleanup without outside accounts. A fresh directory at restart makes silent fallback to local files fail. Against [a disposable RustFS instance](internal/check/testdata/s3/), each database kept one private object with the original bytes after a second upload. Unsigned reads returned 403 and a conditional overwrite returned 412. Disabling conflict cleanup in a test copy left an extra object and failed the check. The SDK uses explicit credentials with no automatic refresh. This rehearsal leaves hosted providers, production policy, credential rotation and recovery after a provider outage unverified.
+
+Changing a store does not move objects. A switch requires copying and verifying them with writers stopped. Follows from sections 1, 4–6, 8 and 11 and invariants 4–10.
+
+## D65. Check a whole day at the blog
+
+**Decision for [section 11](VISION.md#11-phase-2-acceptance-in-the-blog).** One author recovers access, signs in again, publishes with a file and receives a reply. The reader can still get the file after a restart. The editor gets the queued notification and recurring summaries. A local preview keeps development mail inside the process. A command claiming this result must exercise both databases.
+
+The individual checks cover the pieces and help find faults. Running them under one new name could still hide a conflict between a password change, existing posts, storage and queued mail. Add a continuous journey against one compiled blog and the same data across restarts on each engine. Use the existing browser, process, test database and mail checks. Keep the individual checks for focused failures. Confirm the first-party fakes through ordinary app tests with no service credentials. A separate optional check can exercise S3 without putting a bucket in the normal developer workflow.
+
+Keep `go run ./internal/check` useful with SQLite alone. Require the dedicated PostgreSQL test database for an explicit `go run ./internal/check phase2` and run it in the reference job. A single-engine run cannot establish database parity. Follows from sections 1, 3–6, 8 and 11 and invariants 4–10.
+
+**What failed and what passed.** Removing the preview handler in a temporary copy produced a 404 at the preview after the digests arrived. With it restored, both databases passed. Publishing the first post before recovery matters. The check must show that the old login and form fail, while a fresh form for the same author still attaches to the original post. The local preview uses the exact executable in the mode set by `tram dev`. The [notification check](internal/check/notifications.go) also starts the development command itself.
+
+**A fresh maintainer.** A GPT-6.3 agent received a journal made with an installed CLI and a request to let only signed-in members publish, keep reading public and support account recovery. The existing SQLite post was “Ferry schedule” at `/posts/1`. The agent used the generator and discovered the public page’s form token in the generated sessions controller and `go doc`. No framework source or conversation history was needed. Three app edits outside the generated account files protected the create action, showed the form only to members and added tests. The agent verified 401 for a guest, 403 for a stale token, a real development reset, a second public post and the original link and text. This is one observed task, with a locally packaged module and development mail.
+
+**A maintainer’s upgrade.** Three binaries from `94804f0`, `11f4aed` and `aab00a3` ran against the same data on each database. A guest post with the future author’s byline and a pending notification predated sign-in. A second post and login predated storage. The existing login could attach only to the second post. Both databases refused deletion of that attached post. After another migration and restart the original links, guest reply and download bytes survived. The original notification arrived through local SMTP. This trial used source revisions. [The separate app rehearsal](VISION.md#4-the-reference-app-the-golden-path-executable) remains a release requirement.
+
+## D66. Keep an open discussion current
+
+**Decision for [section 12](VISION.md#12-phase-3-acceptance-in-the-blog).** A reader can type a reply while another person posts. Keep the draft, focus, form errors, page and frame intact. The reader sees the saved replies in database order, once each, on the post and the separate discussion. A disconnected reader can catch up on reconnect. A failed save sends nothing.
+
+Start in the blog. On the existing discussion GET, find the post and authorize access before serving a stream. Use the generated discussion path as the topic and an ID specific to the post as the Turbo target. Share one compiled replies partial with the initial HTML. After the comment and mail transaction commits, call `ctx.Broadcast(routes.PostCommentsPath(post.ID))`. Subscribers refresh the public replies and any public download. No private form, token or unescaped body crosses the socket. The normal HTTP response still works with the socket closed.
+
+Wrap [coder/websocket](https://pkg.go.dev/github.com/coder/websocket) for its context-aware API and origin checks. The standard library has no WebSocket protocol package. [x/net/websocket](https://pkg.go.dev/golang.org/x/net/websocket) points toward more actively maintained options. [Gorilla](https://pkg.go.dev/github.com/gorilla/websocket) would also work, with more explicit deadline management. Require a matching browser origin. Keep all transport types inside Tram. Reuse the shipped [Turbo stream renderer](https://turbo.hotwired.dev/reference/streams) and add a small same-origin source that reconnects. No broker or separate asset tool.
+
+A router owns the in-process subscriptions. Subscribe before querying, send the current snapshot and coalesce pending changes for each reader. A complete replacement of the replies avoids an append racing the submitter’s own response or a missed reply during connection setup. Per-reader rendering costs a read and the full list on each update. Bound sends, handle slow clients and close connections explicitly on cancellation. [HTTP shutdown](https://pkg.go.dev/net/http#Server.Shutdown) alone leaves upgraded connections open. Private streams, multi-process fan-out and large discussions need separate evidence.
+
+Check two readers and an unrelated post in a browser, failed writes, escaping, reconnects, concurrent updates and shutdown. Exercise the dev proxy as well as the standalone binary. Follows from sections 1, 3–6, 8, 9 and 12 and invariants 1–10.
+
+**Review changed two defaults.** The earlier blog had no initial stream. An intentionally misdirected broadcast in the new app sent four messages to the wrong reader without a visible change there. Check socket traffic too. A reviewer delayed a successful HTTP response while a second reply arrived. The count dropped from two back to one and the next draft disappeared. Mark this list as append-only. At render time, guard both the frame and stream against replacing more entries with fewer. Preserve edits to the explicitly marked public textarea across the response. A future moderation or deletion feature needs a revision that can supersede a longer list.
+
+A development rebuild used to keep the old server alive for the whole five-second drain. The old worker consumed previews meant for the replacement. In one 13-reply test the new inbox saw eight messages on SQLite and two on PostgreSQL. Cancel upgraded connections on a swap. Close the development child’s input pipe to stop background work while ordinary requests drain. A server that reads standard input at boot could wait indefinitely under `tram dev`. No app data travels through that pipe. Already delivered previews stay with the old process. With upgraded requests disconnected the new inbox received all 13 messages on each engine.
+
+**A download on an open page.** The attachment was up to date on the next request. It stayed invisible to anyone already reading the post. A new [browser check](internal/check/live_upload.go) timed out with this behavior. Send a single message containing a list of typed `app.Update` values to cover replies and the optional [public link](blog/app/views/partials/attachment.html). Omit the attachment target until a file exists. Sending empty content would clear the owner’s form. Never send that form to establish the initial state. The check now sees the link on both guest and owner pages, with the drafts intact, and verifies the downloaded bytes.
+
+**Two intermittent failures during review.** A sign-out click in the author check could land on an element from the previous page. Waiting for the navigation caused by each click removed the failure across 108 sign-ins and sign-outs with varied timings. In a separate SQLite run the second reader timed out. Deliberately holding a writer lock stalled the form response even after both replies were visible and the page recovered when the lock cleared. Ten ordinary repeats passed. We have no proof of the cause of the original timeout. Keep the five-second deadline and report the page state on failure.
+
+**Cancellation belongs to the whole request.** A later cache test showed that a database driver can still be watching the request context after a query returns. The blog checks that a post exists before upgrading the connection. Changing that same context at upgrade time could race the driver. A [retained reader](app/stream_test.go) reproduced the race against the original implementation. Prepare disconnect cancellation before the action runs. The lookup and stream then see the same cancellation signal, including when a client disconnects during the initial read. The regression passed 40 times under the race detector.
+
+## D67. Share public replies across readers
+
+**Decision for [section 12](VISION.md#12-phase-3-acceptance-in-the-blog).** A page that has already loaded ten replies should be able to reuse them for its next visitor, standalone discussion and live update. A new visitor should never inherit another reader’s account, draft, private form or token. An author should see a new attachment immediately, even when the public replies come from cache.
+
+Start with the blog model and a failing example. Keep only the public reply data in the cache. Read the owner, attachment and session normally. A cache of entire responses would mix public and personal data or require many sensitive keys. Prefer explicit typed application code using the standard library, Tram’s existing database access and a small first-party API for memory and SQL. Avoid a new server or background cleanup service. A cached miss must be recoverable from authoritative data. Read failure, cancellation, invalidation during a fill, rollback, expiry, restart and bounded growth need explicit tests.
+
+Review the case of a reply committed as another request is loading the old list. A timeout alone cannot supply freshness. A failed cache update must never tell the author to resubmit a reply that already committed. Follows from sections 1, 3–6, 8, 9 and 12 and invariants 1–10.
+
+**Choice.** Write `post.PublicReplies(ctx)` in the three app reads. Return an explicit public projection containing just the body and display date. Let `cache.FetchVersioned` infer the value type from a loader and return the group revision with the data. A format key in the app changes when the representation changes. If there is no store, the entry is too large or cache I/O fails, use the normal loader. Do not publish results read in a SQL transaction. Give memory and SQL the same bounded number of slots and maximum encoded size. Compare the full key on every lookup. A collision or an old fill can cost a hit, never substitute another post’s replies.
+
+The [named fixture test](blog/app/controllers/comments_test.go) warms an empty discussion and then adds a reply without calling the controller. A controller-only eviction misses this write. A count can miss a deletion followed by an insertion. The latest ID can miss a later commit of a smaller ID on PostgreSQL. Use a revision for each post’s comments. Declare the tracked table and grouping column once in [setup](blog/db/setup/). The application opts in with `cache.Schema(Discussion)` during migration. Install narrow [SQLite](https://www.sqlite.org/lang_createtrigger.html) and [PostgreSQL](https://www.postgresql.org/docs/current/trigger-definition.html) triggers to advance the revision on insert, update or delete, in the writer’s own transaction. A changed parent affects both posts. Read that revision on each fetch, including stream refreshes. Pre-existing rows need no rewrite.
+
+**Cost.** This adds a revision read even on a memory hit, a database write on a change, and a row per group that has changed. Writers must have permission to update the revision. This explicit mechanism belongs to tables the app is authorized to migrate. It does not apply to the read-only Rails trial. A direct write updates the next read, without starting a WebSocket broadcast. Use the app’s post-commit call for that.
+
+**What review caught.** A tracing adapter wrapped a transaction in an ordinary `db.Executor`. The old check recognized only a bare transaction. On both engines it published uncommitted data into memory and a later transaction reused that revision after a rollback. Only `*sql.DB` and `*db.Database` are now eligible. Unknown wrappers and transactions read directly. Separate sessions have separate memory stores. Both stores use 256 slots, 128 KiB of JSON per entry and an explicit representation version. Expiry stops reuse but leaves old bytes in storage. Change the format key for field, display, policy and expiry changes. Never share private data.
+
+A writer moved a reply between posts using [SQLite `REPLACE`](https://sqlite.org/lang_conflict.html). Its implicit deletion bypassed the trigger. Enabling recursive triggers would affect other app code and still miss other connections. Use [`ON CONFLICT DO UPDATE`](https://sqlite.org/lang_upsert.html) instead. The upsert test exercises both groups on both engines. Changes made with disabled triggers or unsupported bulk operations require stopping readers and writers, clearing stored cache entries and restarting with a fresh memory store. Resolve migration errors before serving. Never edit the private revision data to try to repair a stale entry.
+
+[PostgreSQL `TRUNCATE`](https://www.postgresql.org/docs/current/sql-truncate.html) skips row triggers. A statement trigger now scans distinct affected parents before removal, including rows from before installation. This requires a maintenance role with full visibility at read committed. Migration verifies the installed function and triggers. A no-op replacement function previously passed that check.
+
+**Evidence.** The [executable check](internal/check/cache.go) temporarily renames the comments table after priming one post. An unrelated cold post must fail. The warm post, discussion and socket still deliver the exact escaped text and date. SQL retains the value on restart. Memory starts empty. The check failed against the old app, with SQL caching switched off, with altered cached text and with an extra field in the stored data. The [blog tests](blog/app/controllers/attachments_test.go) also cover the owner and a different reader after upload.
+
+**A shorter list can be newer.** At first the blog used the append-only comparison in [D66](#d66-keep-an-open-discussion-current). During a real disconnect a maintenance delete removed four replies. The browser received the empty list and kept the old four. Even the next new reply could stay invisible. A [browser check](internal/check/live_maintenance.go) now requires both the reconnecting page and an uninterrupted reader to show the new list and the next reply exactly once.
+
+Return the verified group revision with the public items. Compare it as an integer in the browser, including values above the exact range of a JavaScript number. Keep the ordered list on an unknown or older revision. Check a miss against the revision again after loading. Retry once on change, then return an unordered result instead of assigning the wrong revision. This costs an additional revision read on a miss and requires a repeatable loader. Keep a separate key for verified fills. A cache hit requires only the initial revision read. A separate stress test submitted 12 replies concurrently. Two tabs showed all 12 once, in database order, with both caches on both engines. This does not measure sustained load.
+
+**Race check.** Two cancellation tests reassigned the embedded context on a request a SQLite driver was still observing. The race detector caught the conflicting read and write. Give each test its own cancellable child and share the executor. The two affected tests passed 20 runs under the race detector on both databases. [D66](#d66-keep-an-open-discussion-current) covers the same mistake in the live upgrade path.
+
+### Avoid rewriting a live cache entry
+
+A Phase 3 run missed the five-second reply deadline twice on a busy WSL2 host using SQLite. On a separate instrumented run the sole SQLite connection was syncing a comment commit or a cache write while readers waited. That observation cannot explain either original timeout on its own. It did raise a testable question. When four readers miss the same revision together, how many copies do we write?
+
+The [test](cache/fetch_test.go) holds four loaders until they have all missed and counts inserts and updates with a trigger. Both engines wrote four times. Keep independent loaders and cancellation. Have the [database](cache/store.go) skip the update when the stored key and bytes are identical and still live at the start of the attempt. A process lock would miss other servers. Sharing one request's loader would couple the other readers to its context. Another read before writing would still race.
+
+The test now counts one write. The first expiry wins. If the entry expires while a statement waits for a lock, the next read will miss. An expired entry, another key in the same slot or changed bytes still get [replaced](cache/store_test.go). The SQL still runs and can take a lock. This does not guarantee a single query, a single load or a latency bound.
+
+**In the served blog.** Eight guest clients fetched the same discussion after each of three new replies. We counted committed cache inserts and updates in disposable databases. On `14db100` the counts were 7, 7, 6 on SQLite and 2, 2, 2 on PostgreSQL. On `5b986e5` both wrote once per reply. All 24 responses per engine on each version contained the expected escaped replies exactly once. A further read after each group caused no new writes. A longer exploratory run on the old SQLite version outlived the one-minute test server. The three-reply comparison kept the same deadlines and durability settings.
+
+**Diagnostic limit.** A run with the cache change timed out while checking a shorter list on reconnect. The last reply had already redirected and returned 200. The diagnostic requests for the script and the posts page both reported deadlines. We reproduced the same diagnostic with an exhausted browser context, so those messages cannot establish whether either route was slow. Now [test cancellation separately](internal/check/live_test.go) and distinguish skipped or interrupted probes from requests that reach their own deadline. Keep the original limits on the browser and every assertion.
+
+### Check the restore before changing SQLite
+
+Keep the current database settings. Changing the journal mode on open would modify existing files before the app has even checked the migration target. A comparison on one busy disk also cannot establish a new default.
+
+On disposable SQLite 3.54.1 files, run the blog router with its database cache. Post a reply, then read the page and two discussions concurrently. Measure through the last of the three reads. Repeat with 24 replies in each group, using the default rollback journal, write-ahead logging twice, then the rollback journal again. Keep `synchronous=FULL`, one pooled connection and the same app code. Check each response, warm reads, write counts, integrity and the data on reopen.
+
+* With the rollback journal the median was 1,924 ms. Two of 48 requests redirected successfully but exceeded five seconds including the reads. The worst took 5,574 ms.
+* With [write-ahead logging](https://sqlite.org/wal.html) the median was 590 ms and the worst of 48 was 1,520 ms. Closing the database took 234 to 535 ms. This excluded network, browser and workers. System I/O varied throughout.
+
+A separate trial crossed 1,000 pages and held a reader open. The writer had committed 2,342 rows. A passive checkpoint reported no busy error but copied only 3 of 1,330 frames. A live copy of the main file alone passed integrity checks with just 1,041 rows. Both [`VACUUM INTO`](https://sqlite.org/backup.html) and a copy after clean shutdown retained all 2,342. In a separate abrupt process exit, two committed rows survived and 800 pending rows did not. This did not test power loss.
+
+[Verify the restored data](README.md#verify-a-backup) before an upgrade. Reconsider the journal mode only with a recovery path, a full application comparison and evidence on other hosts.
+
+## D68. Put a single binary in a container
+
+**Decision for [section 12](VISION.md#12-phase-3-acceptance-in-the-blog).** A developer who already built the app for Linux should be able to put that same executable in a minimal image. Migrations, account setup and serving should use one image. A new container with the same storage should still serve the post, browser assets and exact uploaded file. No development database, uploads, source code or credentials belong in the final image.
+
+Write the blog recipe first. Compare a [multi-stage build](https://docs.docker.com/build/building/multi-stage/) from source with a runtime recipe that accepts the result of a standard Go build. Exercise the blog’s local replacement and the independent app’s pinned module. A generated file is a small part of Tram’s own CLI. Use the existing generator conventions and standard Docker instructions. Leave building and running images to Docker. Keep the bare executable a complete option.
+
+Use an unprivileged process, a writable data directory, trusted root certificates and an explicit shutdown signal. Keep the default database and attachments together on a [named volume](https://docs.docker.com/engine/storage/volumes/). Check a replacement with an empty volume as a negative control. Make any changes to a developer’s existing Dockerfile their choice. Follows from sections 1, 3–6, 8, 9 and 12 and invariants 3, 4, 6, 9 and 10.
+
+**What we learned.** Generate the [blog’s recipe](blog/Dockerfile) with `go tool tram generate dockerfile`. The generator can work before a schema exists or while a controller fails to compile. It creates one app-owned file and refuses a collision, including the lowercase spelling or a symlink. A change to Tram’s recipe reaches an existing app through a deliberate edit. Rebuild the executable before every image and use a fresh context so a failed compile cannot quietly ship an older version.
+
+Building the app from source in Docker would require access to the blog’s local framework checkout or the outside app’s private dependencies. An offline build could resolve neither from the app alone. Vendoring the independent journal worked, at a cost of about 149 MB of context and 33.9 seconds to build once. The same trial with a prebuilt executable took 3.1 seconds to package with a warm builder. A cold Go compile took 27.8 seconds before a 3.5 second packaging run. The work moves outside Docker. These samples do not establish a speed advantage. We chose the smaller input and a verifiable connection to the executable we tested.
+
+The [container check](internal/check/container.go) builds for the local Linux engine. It compares the executable byte for byte, checks the non-root identity and assets, sends a file larger than the in-memory form threshold and replaces the container. On an empty volume SQLite loses the post. With the same PostgreSQL database the link survives but the bytes are missing. With the original volume both return the file intact. Traffic stays on an isolated loopback network. The [Phase 3 runner](internal/check/phase3.go) also checks browsers and both cache modes separately. A fresh operator also tried a Docker port bound to the host’s loopback address on SQLite. Plain HTTP served posts and rejected the WebSocket with 403. A temporary local TLS proxy preserved the browser Host and upgraded both connections. Two readers saw the reply once. Replacing the container kept the upload and the sign-out remained effective. No external host, remote builder, second architecture or Kamal deployment was involved.
+
+## D69. Give an existing bookmark a typed route
+
+**Decision from [D61](#d61-compare-a-moved-read-with-the-old-rails-behavior).** Start with the blog. Follow a post’s date to that month’s archive. Its route should fit on one line in [config/routes.go](blog/config/routes.go). The posts page can call `routes.ArchivePath(year, month)` and a normal controller can receive the two values. Existing links to posts and the sign-in rules stay unchanged.
+
+```go
+{Name: "archives", Only: route.Show, Path: "/archive/{year}/{month}"}
+```
+
+Then try the same convention on a legacy link. Preserve the path exactly even when the app that owns the book itself is still Rails.
+
+```go
+{Name: "chapters", Only: route.Show, Path: "/books/{book}/chapters/{chapter}", HTMLAliases: true}
+```
+
+Use Go’s HTTP matcher, URL escaping and ordinary controller arguments. Extend Tram’s own route generator, which already knows the public actions and checks their calls. A separate handwritten router works in the current experiment but leaves the old welcome route behind and bypasses the generated helpers. A special parent-and-two-slugs declaration would hide the exact old path, imply that a year is a parent resource and impose the reader’s URL shape on the blog. A fresh reader preferred seeing the path directly. An unrestricted routing language would require many decisions about other HTTP verbs, optional segments, types and conflicts. Keep the experiment to simple, named segments on an explicit read.
+
+Prove both routes without a new table, a guessed Rails association or a new writer. The blog should still regenerate with a broken controller. In the reader, remove the welcome route and hand wiring. Keep Rails’ missing-page response, compare the same old links before and after a Rails edit, withdraw and republish, and switch back. Keep the control that catches a leaked draft. Follows from sections 1–6 and 9 and invariants 1–3, 6, 9 and 10.
+
+**What the app decided.** The [date on the posts page](blog/app/views/posts/index.html) points to a [UTC month](blog/app/controllers/archives.go). Use one `Path` for a read with named string segments in URL order. Derive the controller and helper from the resource name. The month case has no aliases. An old application that used extension and trailing-slash forms opts in to `HTMLAliases`. Reject overlapping reads even if Go could pick the more specific one. Otherwise the helper might direct some requests to a different action. Reject an empty, dot, dot-dot, invalid UTF-8, NUL, slash or backslash segment. Reserve a final `.html` for the alias when enabled. A helper that cannot represent the supplied value returns the empty string. Validate inputs before linking.
+
+The [archive](blog/app/models/archive.go) selects titles and dates for a UTC year and month, including timestamps with offsets. The [model test](blog/app/models/archive_test.go) checks the selected columns and counts the candidate rows in addition to checking the result. The tests cover a month boundary, leap day, two years, escaped titles, literal URLs and unsupported aliases. A correctly typed call can still pass two strings in the wrong order. Use different example values and request the actual old URL in addition to checking the helper.
+
+**Migration evidence.** The new [reader](internal/check/testdata/rails/) failed on the old CLI at `unexpected field "Path"`. Replacing the welcome route and its test now works with an empty Tram schema. Regeneration succeeds with an unparseable controller and replaces both generated files. A stale action signature then fails in the generated router. Fix the action and rebuild. A plain `go build` can still serve old routes until regeneration. A separate trial added auth and two scaffolds afterward and retained the path and its aliases.
+
+Keep publication policy and the original missing-page response in the [controller](internal/check/testdata/rails/reader/app/controllers/chapters.go) and [query](internal/check/testdata/rails/reader/app/models/chapter.go). The reader uses `ctx.TextStatus` to return the old plain text exactly. Other routes keep their existing error handling. The replay compared 24 links at eight checkpoints. Removing publication checks, swapping the two slugs or omitting the book filter failed in test copies. A second book containing a chapter with the same slug remained readable when the first was withdrawn. The replay compares selected fields on synthetic SQLite data. It leaves the legacy driver setup and SQL in the app.
+
+**Independent review.** The [generator tests](internal/generate/routes_test.go) caught a collision with a collection helper that a custom read never emits. Reserve only the generated names. In a [fresh app](internal/project/bookmark_test.go) an extra encoded slash could match Go’s trailing-slash marker and return a chapter. Require a literal final slash on that alias. The old code failed those tests on both supported Go versions. Invalid segments rejected before the controller get the normal HTTP error. Keep the handoff to the tested HTML paths.
+
+**How much to read.** The first implementation read all posts, including all bodies, to show the month’s titles. In a disposable test with 2,400 daily posts and a 3,840-byte body on each, it returned 2,400 records to find 29. On SQLite and PostgreSQL the median model times were 10.3 and 101.9 ms. Go allocated 11.9 and 21.6 MB. Selecting only IDs, titles and dates for the whole history reduced the times to 2.7 and 1.9 ms. Bounding that projection to a little over a month returned 33 candidates. The medians were 1.4 and 0.7 ms with about 10 KB allocated. These are five warm reads in isolated transactions, before rendering. There is no index on the date in the blog. The database still examines the history.
+
+An exact SQL range passed PostgreSQL but missed valid SQLite records. A timestamp written by the SQLite default and a Go time with an offset can sort differently from their order in UTC. Keep a conservative window around both boundaries and make the final decision on the decoded UTC time. Special-case the year boundary where a five-digit year would sort before 9999. Keep the projection, dates and ordering in the application. Do not present a partial row as a complete `Post`. Like the [digest](#d58-run-the-editors-digest-on-a-schedule), this gives one observed use. Keep the general scope syntax open under [D31](#d31-the-query-surface).
+
+## D70. Leave the next maintainer a starting point in the app
+
+**Decision from the separate app trial.** A new maintainer working without the framework checkout had to infer how to show a form only to signed-in users. A second maintainer found the upload action but had to use `go doc` to discover storage setup. The maintainer added an ignore rule for the object directory by hand. A newly scaffolded app still printed commands for whichever `tram` happened to be on the machine. For an app that has just upgraded, that could be the old one.
+
+Start with the [blog’s own README](blog/README.md). A person or fresh agent with just an app should find the request path, distinguish source from generated files, run the pinned CLI and verify a change. Keep the short guide in the app, owned by its maintainer. Keep setup instructions for first-party packages beside their Go APIs, available at the app’s version. Show what belongs to the app, including authorization. Avoid adding a second CLI manual and instructions specific to one agent. Ignore local objects in a new app from the beginning. Never update a user’s README or ignore rules during regeneration.
+
+Check the blog copy against a new app. Test preservation of edits. Give a fresh maintainer only a pinned app and its feature request. Ask where the change first required guesswork. Follows from sections 1–6 and 9 and invariants 2, 3, 7, 9 and 10.
+
+**What happened with only the app.** A fresh agent received a generated journal with one existing public notice, the installed Go tools and a feature request. With an isolated module proxy and no framework checkout, the agent added accounts and a public attachment. Generating accounts alone still allowed guest publishing. After the app change a guest got 401, missing or repeated form tokens got 403 and the owner of an existing session could publish. A second editor attached files to the original notice and to the first editor’s new post. That app allows shared editing. The reference blog restricts uploads to the author.
+
+The first open question was how to report a rejected file. The journal accepted 65,536 bytes, rejected a larger or invalid text file with 422 and returned 409 for a second file. The original link and both files survived restart. Document the file limit and the larger request limit in [the storage package](storage/doc.go). The [real upgrade](#d57-exercise-tram-from-a-separate-app) also exposed a missing step before the first pinned command. Keep the same short recipe in the app and the framework guide. This is one observed change on SQLite. The permanent check verifies the generated files and preservation of local edits.
+
+## D71. Check the old address through the switch back
+
+**Decision from D69 review.** A team moves one read. A bookmark must keep working through the move and its reversal. The first [chapter replay](internal/check/testdata/rails/) checked the two applications separately. Stopping Tram and going directly to Rails cannot find a forgotten rule that sends one form of the URL to a stopped process. The original comparison also accepted a link to a book that actually returned 404.
+
+Keep the experiment in the optional fixture. Use the standard library for one stable local address and the existing Rails and Tram handlers. Record which app actually serves each request. Move only the selected chapter GETs. Follow a real link back to a book that stays on Rails. Reverse the rule before stopping Tram. Check the same bookmarks while both processes are alive and again after shutdown. Leave a single trailing slash alias behind in a test copy and require the replay to catch the mistake even when both apps give the same answer.
+
+This extends the check on the route used by the blog archive. A production proxy and a second writer would introduce deployment choices and questions about concurrent writes that a chapter read cannot answer. Keep Rails responsible for the data and compare the schema and rows throughout. Follows from sections 1, 4, 6 and 9 and invariants 6 and 9.
+
+**Result.** One Python loopback listener sends requests to Rails’ Rack dispatcher or to the running Tram reader. Each backend identifies itself on the response. The check visits 24 bookmarks at nine checkpoints, follows each published chapter’s book link and compares responses with the frozen expectations and a direct Rails read. With both apps running after the return to Rails, a deliberately forgotten rule for `/books/coast/chapters/ferry.html/` served a perfect match from Tram. The check failed on the backend name. With Tram stopped that same request returned 502. Both failure checks now run every time. The full rehearsal succeeds with the correct rule, including another withdrawal and republication after Tram has stopped.
+
+## D72. Give the chapter reader limited access on PostgreSQL
+
+**Decision from the database trial.** The reader's original SQLite query used `published = 1`. In a real PostgreSQL probe it failed because a boolean is not an integer. A chapter handoff should preserve the old data and publication rule on either database. Select published rows with `= TRUE` and bind the two slugs with numbered parameters. Prove that the same application query works on both. Keep it in the app. Nothing here justifies teaching the Tram migrator about a foreign schema.
+
+Use the existing Go driver and the Rails adapter. Keep the PostgreSQL trial opt-in and isolated. Give the reader only the ability to connect and select the two required tables. Prove that it cannot write, including creating a table. The reader can still read drafts, so retain the publication test. Compare the same links before and after the switch. Check schema, rows and sequence values while Rails edits the data. Running against a shared development database or using the owner account would lose the protection we are trying to demonstrate. Follows from sections 1, 4, 6 and 9 and invariants 5, 6, 9 and 10.
+
+**What the review caught.** PostgreSQL rejected writes, unrelated reads and table creation from the reader connection. The original check still passed if the reader was given extra insert or column privileges, or if a Go flag skipped the test. Check effective table and column permissions too. Require the named tests to pass before accepting their results. Deliberately advancing a sequence or changing a table changed the snapshot. Both modes reject a remote Docker endpoint. The PostgreSQL trial unwinds on ordinary interruption, including while waiting for the container ID. A hard kill or daemon failure can still interrupt cleanup.
+
+The SQLite and PostgreSQL replays both passed. This proves a reversible read on invented data with Rails as the only writer. Keep the reader's database access separate from any connection used to migrate. A reader that can see drafts still needs the publication check in its query.
+
+## D73. Let an author find older posts
+
+**Decision for [D31](#d31-the-query-surface).** A long-running blog should still open quickly. Show 20 titles at a time on `/posts`. An author can open **My posts** and page through just their work. A byline is public text. The signed-in account decides which posts appear on that list, including when two writers use the same byline. Older posts with no account still have public links.
+
+Start with two app calls. Keep the models and their methods in the blog.
+
+```go
+page, err := models.Posts().IndexPage(ctx, before)
+page, err := models.Posts().AuthorPage(ctx, session.ID, before)
+```
+
+Both methods need one narrow read in descending ID order. Keep the optional author filter private to it. Require an actual account for the author call. A separate filtered value like `Posts().ByAuthor(id).IndexPage(ctx, before)` is worth revisiting when two operations reuse the filter. A general builder would require answers about fields, types and how a projected row differs from a complete model. Today we can give both lists the same summary as the monthly archive. No caller needs a partial `Post` or the full body here.
+
+Fetch one more title to decide whether to offer **Older posts**. Link with the last displayed ID as `?before=`. Using a page offset repeated a post after a new publication in a disposable trial. A strict ID boundary keeps working if the boundary row goes away. It does not freeze a snapshot of the blog.
+
+Use the standard library to parse the query separately from form bodies. Share a small `ctx.Query()` accessor with the app. The app checks for one positive numeric cursor and constructs the link from its existing route helper. No new route or query grammar in the generator. Check the literal URLs on both databases, including a new post arriving between pages and an attempted author override. Measure the cost of finding a writer with a small share of the posts before adding an index. Follows from sections 1–6 and 9 and invariants 1–3, 5, 6, 9 and 10.
+
+**Result.** With 44 saved posts the previous index returned all of them at once and had no author list. After the change a deployed blog on both databases showed 20, 20 and 4 titles on the public pages. The first author's pages held 20 and 1. Publishing between pages did not repeat a title. Two authors could share a byline. A submitted account ID did not change whose work appeared. The tests [count the rows and columns](blog/app/models/post_page_test.go) and [delete a page boundary](blog/app/controllers/pages_test.go) before following a saved link. They also cover a missing, repeated, malformed or out-of-range value. On a missing parameter, start at the latest posts.
+
+In a separate browser trial, revisiting either author page after sign-out returned 401. Public pages still worked. The deployment check used copies, including two editors and an old post without an account. The regular Chrome check now [visits the signed-in list](internal/check/authors.go), verifies the new title and signs out. Removing the link made it fail.
+
+## D74. Find one author's posts by account and position
+
+**Decision for the [blog migration](blog/db/migrate/2026121104_index_posts_by_author.go).** Use `m.AddIndex("posts", "author_id", "id")` in its own migration. Choose a conventional name from the table and column names. Validate the identifiers and the full name before running SQL. Reject unknown or repeated columns, empty lists and an existing index with the same name. The index adds no fields to the Go model, so the generator's column description stays unchanged. Check the actual index and column order on both engines, including after a failed migration and retry.
+
+**Why now.** On a disposable blog with 10,000 daily posts and one author responsible for every hundredth post, the first two author pages needed just 21 titles each. PostgreSQL walked the primary key backwards and discarded 1,980 and 2,079 unrelated rows. Its buffer accesses fell from 301 and 314 to 23 each using the composite index. SQLite went from a table scan and a row ID range to an indexed search on the author and position. Public pages can keep using the primary key.
+
+| Engine | First read, µs | Older read, µs | Insert 100 posts, ms | Add index, ms | Added space |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SQLite | 386 → 73 | 405 → 80 | 0.914 → 1.077 | 6.94 | 368 KiB |
+| PostgreSQL | 636 → 319 | 652 → 321 | 1.614 → 1.747 | 12.89 | 592 KiB |
+
+The test used the blog migrations and 1 KiB bodies. Run `ANALYZE` after seeding or adding the index. The table shows medians of 31 warm reads and 11 batches of 100 inserts. The older page used a boundary of 8100 and started with 8000. SQLite was in memory. These measurements exclude concurrent traffic and durable SQLite writes.
+
+Use the database's ordinary transactional index creation. Adding an index costs space and slows writes. Use a scheduled migration window for large tables. An automatic index on every possible filter would make each app pay those costs. A backend-specific online build needs a different transaction and recovery policy. Leave that open until we have an app that needs it. Follows from sections 1–6 and 9 and invariants 1, 3, 5, 6, 9 and 10.
+
+**Check.** [The migration tests](db/index_test.go) stop after index creation but before commit. Rollback must leave the version available for retry. The same migration can run twice safely. Reusing the index name in a different migration fails. [The blog test](blog/db/setup/index_test.go) reads each engine's catalog to check the column order.
+
+## D75. Check the headers the browser receives
+
+**Decision from the My posts trial.** In a controller test an author should be able to verify both what a page says and how a browser may store it.
+
+```go
+mine := s.As(first).Get("/my_posts")
+mine.AssertHeader("Cache-Control", "no-store")
+```
+
+The independent deployment probe could inspect cache headers. The app test could only see status, redirects and text. Exposing the recorder or asking each app to set one up gives the test work that belongs in the first-party harness. A special assertion for one cache directive prevents another app from using the same check for the media type of a download. Use the existing recorder's final response and the standard library's header lookup. Keep the usual status expectation and omit header values from failure messages. Require exactly one matching field value so a conflicting second one fails.
+
+Check the author page, a guest refusal and the next page. [The response tests](apptest/response_test.go) distinguish a missing field from an empty value and a later edit from what the server sent. They reject a repeated value and a conflicting second value. A browser still has to publish, follow **My posts** and sign out. Follows from sections 3–6 and 9 and invariants 7, 9 and 10.
+
+**Which step failed?** A local journey stopped at the browser deadline after a queue warning. The same version passed on its own. We could not attribute the timeout to the queue or tell whether publishing failed. A field can become visible before the document has finished loading. For full-page submissions during recovery, sign-in, publishing and upload, wait for navigation, require the final 200 and still check the expected control. Report the action and the status with only recognized blog paths. In a disposable copy the second publish returned 422. The check identified the action, `/posts` and 422 without printing request data or response text. Keep the same time limits and keep the separate inline reply checks.
+
+## D76. Give a view one condition for two outcomes
+
+**Decision for [D30](#d30-views-are-written-as-html-escaped-by-default).** A maintainer starting from an installed app tried to show either an empty message or a list of headlines. `{{ else }}` failed generation. The workaround left an empty list in the page. The blog's [post index](blog/app/views/posts/index.html) repeated the account check to show either sign-in or the publishing form. A change to one test can leave both visible or both missing.
+
+Start with the HTML an author would expect.
+
+```html
+{{ if data.Email == "" }}
+  <p><a href="{{ routes.SessionsPath() }}">Sign in</a> to publish a post.</p>
+{{ else }}
+  <!-- The existing author forms go here. -->
+{{ end }}
+```
+
+Keep the typed Go conditional and evaluate it once. Compile both branches and evaluate expressions only in the selected one. Keep [standard contextual escaping](#d36-compiled-html-views) in charge of markup. A pair of unrelated conditions forces every author to write the negation. A runtime template by itself would lose the compiler's checks on a branch not exercised by tests. Use only a single optional `else` on an `if`. Nest another conditional for a third outcome. Keep loops unchanged.
+
+Check empty and populated lists, both account states and an outer loop containing a conditional. Reject a misplaced or repeated branch. A bad expression on either side must still identify the source HTML. Regenerate after editing a view and keep the last working page during a bad edit. Follows from sections 3, 4, 6 and 9 and invariants 1–3, 8–10.
+
+**Result.** The old generator rejected the blog’s `else` at line 34 of the index. The [generated Go](blog/app/views/posts/index_gen.go) now uses one ordinary conditional. Each branch has a separate group in the markup. This reuses the current renderer but requires each branch to preserve its HTML context on its own. Splitting a URL between two conditional prefixes and a shared dynamic suffix can be ambiguous. Put the whole URL in each branch.
+
+The [generated app test](internal/project/conditional_test.go) exercises both sides with unequal numbers of values, a partial, nested conditions, a loop, an empty arm and calls that record their order. Both arms filtered an unsafe URL and escaped text. The first compiler change hid a parameter named `add2` and confused an initializer named `data0` with its own variable. Scan the author's Go identifiers before choosing the generated names. Change only the names that conflict. [The diagnostics test](internal/generate/views_test.go) requires Go to report bad field, helper and type expressions on both sides at their original HTML lines.
+
+**Could a maintainer find it?** A fresh agent revisiting the newspaper changed the empty-month workaround to a single `if` and `else`. The agent had to guess the syntax. The project's own README, CLI help and installed package docs did not show it. The [starter guide](blog/README.md) now points to `go doc github.com/tramhq/tram/view`. A separate check copied [that example](view/view.go) into a generated blog, rendered both branches and verified escaping. A bad field on line 8 failed on that HTML line.
+
+## D77. Open an existing database for one read
+
+**Decision from the newspaper trial.** A team wants to check a saved month's archive against an older database before switching a route. With an explicit `DATABASE_URL`, run `./blog archive 2024-02` and compare the HTML with the same month from the running blog. Use the existing month query, public view and original links. No listener, migration, jobs, account or asset store is required. The app owns the command and assumes this blog's public posts. An unrelated publication needs its own access rules.
+
+```go
+database, err := db.OpenReader(ctx, os.Getenv("DATABASE_URL"))
+```
+
+For a reader, an unset source or missing file is an error. Keep ordinary changes to the source tables out of the reader's connection by default. Every physical connection needs those defaults. The ordinary `db.Open` has a different job. It can start a new app from an empty directory.
+
+**Why a first-party call.** Two apps trying to serve existing links on SQLite had to construct a file URI, name the driver and wrap a SQL pool. One maintainer imported the driver directly after `db.Open` rejected a URI with `mode=ro`. A recipe alone would leave each maintainer to handle special characters and the driver's delayed opening errors. A disposable filename containing a NUL silently selected a different file in a driver probe. Reject that name. Use a literal escaped absolute path and [read-only mode](https://www.sqlite.org/uri.html). Leave locking and change detection on for a live database.
+
+The newspaper check made 26 requests against a synthetic archive. It checked 20 links across five months, invalid dates, a story still served by the old site, an edit and a withdrawal. The first attempt needed a workaround for [conditional markup](#d76-give-a-view-one-condition-for-two-outcomes). The starter served no issues and opened an unrelated file. The new app ignored that file, rejected `migrate` and never created a missing archive. Its tests covered a live withdrawal and a rejected update.
+
+In an additional test the SQLite database used [write-ahead logging](https://www.sqlite.org/wal.html#read_only_databases). Reading left the main file intact and created a 32 KiB shared-memory file and an empty log next to it. A read-only connection makes no promise about the directory. Never assume an actively edited database is immutable.
+
+For PostgreSQL prefer the current wrapped driver and [read-only transaction defaults](https://www.postgresql.org/docs/17/runtime-config-client.html#GUC-DEFAULT-TRANSACTION-READ-ONLY). An app can explicitly change those defaults. Give it a role with only the reads it needs. Keep [the grants check](internal/check/testdata/rails/permissions_test.go) independent of those defaults. A rejection caused by a read-only transaction can hide excessive privileges. The Rails app owns its existing schema. The [migration safeguard](#protect-the-existing-database-on-first-migration) covers a separate connection.
+
+The [connection tests](db/reader_test.go) check the defaults on both engines, including replacement connections. The [standalone check](internal/check/archive.go) compares command output to HTTP and reads a table with only the public fields and no migration history. It observes a committed change. A test copy using ordinary `db.Open` created a missing file. A query requiring the body failed on the old posts table. Both defects were caught. Follows from sections 1, 3–6 and 9 and invariants 1, 4–7, 9 and 10.
+
+**Trying it outside Tram.** A fresh maintainer took the same newspaper app on a new local module snapshot, with no checkout or replacement. The starter guide led directly to `db.OpenReader`. The app kept its SQLite-only configuration check and verified the columns before serving. It dropped the driver import, file URI and pool setup. A separate writer in the tests still used `database/sql` for a filename with a literal question mark, which ordinary `db.Open` rejects. No public version or upgrade was involved.
+
+A clean copy ran the app tests and passed the independent 26 requests again. It rejected missing configuration, a missing file and the standalone migration command. The fixture, the edit and the withdrawal matched the original expectations. With write-ahead logging the main file again stayed byte-for-byte unchanged. The extra files failed a separate probe requiring an unchanged directory. The [starter guide](blog/README.md) points to `go doc github.com/tramhq/tram/db.OpenReader` for this limit. PostgreSQL coverage comes from the blog and chapter reader.
+
+**Which command belongs in a reader upgrade?** An independent app used only the reader connection but still had the starter migration program. The original upgrade guide always ran `go tool tram db:migrate`. That created a migration history on an empty scratch file. It correctly refused a separate file with an existing books table and left the file’s digest unchanged. With both the reader source and `DATABASE_URL` unset, `go tool tram generate` succeeded from the checked-in schema. The [app guide](blog/README.md#upgrade-tram) now separates this step from migrating a database the app owns.
+
+## D78. Test a reader against the old schema
+
+**Decision.** An editor wants to withdraw the last February post. The old database has only three columns. Can the app test show that the next request to the original URL returns 404, without running migrations?
+
+```go
+reader, source := apptest.NewReader(t)
+source.Exec("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, created_at TIMESTAMP)")
+source.Exec("INSERT INTO posts VALUES (83, $1, '2024-02-29 12:00:00')", "Leap day")
+reader.Get("/archive/2024/02").AssertContains("Leap day")
+source.Exec("DELETE FROM posts WHERE id = 83")
+reader.Get("/archive/2024/02").AssertStatus(404)
+```
+
+The editor writes through `source`. The router gets its own [reader](#d77-open-an-existing-database-for-one-read). Start with an empty, disposable database for each test. A test must never accept a production URL or take its source from the app's environment. Keep the PostgreSQL test schema and ordinary SQLite default for app tests. This two-connection test needs a private SQLite file. Do not run app migrations, install systems or queue tables, or expose a writable session to the handler.
+
+Use the existing Go HTTP recorder and response assertions. A handler-only helper would still leave a controller test to choose two connections and wire up its internal router. The usual `apptest.New(t)` rightly applies the application's migrations. A flag to skip them would leave writable fixture, mail and job operations on a session with none of those tables. Wrap just this combination in the app’s generated test package. Reload that wrapper with `go tool tram generate` when the app is out of step. Keep the actual binary checks for configuration, permissions, middleware and the real cutover. Follows from sections 1, 3–7 and 9 and invariants 1–3, 5–7, 9 and 10.
+
+**What the tests catch.** [The archive test](blog/app/controllers/archives_test.go) starts with only those three columns. It observes an edit through the original bookmark and gets 404 after withdrawal. The [harness checks](apptest/reader_test.go) start two sessions with different rows, reject a write from the handler and leave the development database absent. Check exact body bytes with `AssertBody`, including after an expected 404. Failures omit the body and the expected string.
+
+We generated a fresh [chapter reader](internal/check/testdata/rails/reader/main_test.go) without its migration program. Its tests ran independently on SQLite and PostgreSQL, including the same chapter slug in two books and a withdrawal. In each optional Rails rehearsal all 24 links agreed at nine checkpoints. Removing the publication condition in a disposable reader made the known draft return 200. The test rejected that response at the original address. This separates publication policy from the [database grants](#d72-give-the-chapter-reader-limited-access-on-postgresql).
+
+## D79. Let an editor supply a reading time
+
+**Decision.** In [the first CLI example](VISION.md#3-target-developer-experience-the-golden-path), `account:references` describes an ID. `amount_cents:integer` describes a value. A maintainer with the installed CLI created Account and then got `unsupported field "amount_cents:integer"`. The command left the app intact. Treating the amount as text would require the app to supply conversions and ordering. Floating point would lose some integers.
+
+First, try an optional estimate on the [blog post](blog/app/views/posts/show.html). Authors can account for diagrams or code samples. A word count would miss that judgment. A numbered series would also require a decision about gaps, order and uniqueness.
+
+```html
+{{ if post.ReadingMinutes > 0 }}
+  · {{ post.ReadingMinutes }} min read
+{{ end }}
+```
+
+On the old blog a signed-in author could submit seven minutes and the page would omit the estimate. A negative number or a fraction also saved the post. The same tests failed on both engines. Keep old posts, links, sessions and forms working. Leave the monthly and author queries alone.
+
+**What gets stored.** Use `t.Integer("amount_cents").Null(false)` for a new required value. Use `m.AddInteger("posts", "reading_minutes")` to add a non-null column with a zero default for existing rows and old writers. For the blog only, zero hides the estimate. Keep `int64` in models, parameters and fixtures. Use a signed 64-bit SQL column on each engine. Keep IDs, including unconstrained integer names ending in `_id`, out of writable fields. A missing foreign key must not quietly turn a reference into an ordinary value. Reject unknown defaults, nullable columns and narrower PostgreSQL integers in this path.
+
+**What gets accepted.** Bind only permitted form values from the body. Parse exactly one signed decimal with Go's `strconv.ParseInt` in base ten. Missing or empty input can mean zero only for a column with that default. Repeated values, a fraction, exponent, spaces and overflow fail as invalid form data before the action runs. Return 400 without quoting input. An authenticated author who submits a syntactically valid negative time gets the model's validation error and 422. A direct Go call gets that same rule. As with strings, callers building a Go struct are responsible for its zero values.
+
+**What the compiler does.** Keep the typed HTML expressions. Support decimal `int64` next to strings without permitting arbitrary values through a general formatter. Keep contextual escaping and Go errors at the original HTML line. Use the standard library for parsing and formatting, and Tram's existing migration, schema, binding and view generators to connect them. A code generator makes these choices from the dump and route declarations. Regenerate with `go tool tram db:migrate` after a schema change, even with a broken controller. Keep the previous binary available to verify reads. This follows from sections 2–7 and 9 and invariants 1–3, 5–10.
+
+**A rejected migration must be correctable.** Both engines recorded `editor_id` as a plain integer before regeneration rejected it. Correcting that version did nothing. Another trial found two more failures after the commit. The pairs `id_count` and `i_d_count` both declare `IDCount`. An editor's `posts` field collides with the generated `Editor.Posts()` collection.
+
+Share the [name checks](internal/schema/names.go) between migrations and generation. Reject unsupported integer names and nullable plain integers before issuing that DDL. For a pending change to a model, use one catalog query in the same transaction. Compare the fields and collection methods on affected models before recording the version. This also covers a new child table adding a method to an existing parent. Check the entire dump during regeneration. The [retry tests](db/selectors_test.go) cover both orders and retained rows. In an independent replay, correcting the names in the same version worked on both databases, the models compiled and a repeat did nothing. Names added by hand in Go still need the compiler. This check cannot distinguish an unrelated table that happens to follow the model conventions.
+
+**In the browser.** An installed app's nested form accepted `9223372036854775808`. The server returned 400 without saving it, yet Chrome showed no explanation. A text control with a simple decimal pattern and a small delegated validity check kept the draft, focused the amount and let the maintainer correct it. The signed limits and a value padded with 100 leading zeros survived exactly.
+
+Start with the blog's optional minutes field. Mark the input with `data-tram-integer`. Keep the decimal syntax in the pattern and distinguish the signed limits using digit strings. Avoid a long regular expression for the range, conversion to a JavaScript floating-point number or sending an incomplete page back to a frame. Serve this small first-party check alongside the already loaded Turbo module. Keep the vendored source intact. Existing layouts using the module need no extra script. A custom layout without the module still gets the server checks. Only a marked input opts in. The blog may restrict its field to nonnegative values. The server remains responsible for every submission, including direct requests and scripts that bypass browser validation.
+
+**Deployment evidence.** With the old blog at `d99c1bc` running, the trial at `0a92e97` migrated twice. A previously opened form and session still worked. The existing post, the post from the older form and the new post stored 0, 0 and 7 minutes on SQLite and PostgreSQL. Both binaries could read the three posts and the original attachment. The old binary received only GETs after the upgrade. This did not verify an older writer or schema downgrade. With a syntax error in a controller, the migration command recreated all 17 generated outputs, including the dump.
+
+The first [browser test](internal/check/authors.go) failed on SQLite when an author submitted one above the upper limit. With the marked input Chrome focused that field, showed the limit, kept the title and body, and published the correction on both databases. The handler checks input and reset events. The [server tests](blog/app/controllers/reading_minutes_test.go) cover requests made without it.
+
+### Keep the next author’s form empty
+
+On a shared browser, start a post and sign out. Sign in as a second author. Use Back to reach the original page. Chrome Headless Shell 159 showed the new identity and the previous author's unsent title, byline and text. A fresh response on each database contained none of it. The browser restored the controls after loading the page. A test that looks only at the response misses this.
+
+Ask the browser to discard that state with `autocomplete="off"` on the [New post form](blog/app/views/posts/index.html). HTML defines [how controls are restored](https://html.spec.whatwg.org/multipage/browsing-the-web.html#persisted-user-state-restoration). A server cache directive alone did not solve it. Avoid clearing unrelated fields or interfering with password managers across the app. The tradeoff is that even the same author can lose unfinished work when going Back. This does not clear another tab that is already open.
+
+[The browser test](internal/check/post_history.go) failed with the original form. With the change Chrome showed the second author and four empty controls, including the new reading time. That author could publish from that exact history entry and find the post in My posts. Both engines passed. This tests Chrome and makes no claim about all browsers. Follows from section 5, invariants 9 and 10.
+
+An unsent reply also returned on the post and on the separate discussion page after switching authors. Replies are anonymous. The risk was exposing unfinished text to the next person using this browser. Apply the same hint to the [shared form](blog/app/views/partials/discussion.html). The test now visits both pages, switches accounts, goes Back and submits a new reply in the original frame. Leave `data-tram-draft` in place. While the reader stays on the page, a live update still preserves typing and focus.
+
+### When Back restores the whole page
+
+On both GitHub runs the author check timed out. Full Chrome 158 and 159 reproduced the problem locally. On the separate discussion page Chrome restored the whole document and its unsent reply without a new load event. The form hint alone did not protect that text. Waiting longer for the event would have hidden the failure.
+
+Keep the hint for fresh pages. Also send `Cache-Control: no-store` for discussion HTML, including validation errors and posts with a file. [Chrome can still restore those pages](https://developer.chrome.com/docs/web-platform/bfcache-ccns) when the session stays the same. Signing out changes the session cookie. Public reply data can still use the app cache. Asset delivery and live updates are unchanged.
+
+[The test](internal/check/history.go) follows individual history entries, including consecutive visits to the same URL. It checks the displayed document even if Chrome restored it. Before the header change it found the previous reply. Both full browsers passed with the change on SQLite and PostgreSQL. In a separate ChromeDriver 159 run on SQLite, we followed 18 steps back through the attached post, discussion, New post and validation error. With a different author or signed out, each step was clear of unfinished text. This covers the tested session changes in Chrome. Always close other tabs when sharing a browser.
+
+### Keep the post editable after a validation error
+
+Clearing the form on Back had another cost. A writer entered three spaces as a title, a byline, seven minutes and a two-line body. Both versions saved nothing and returned a plain error. On SQLite in Chrome Headless Shell 159, Back restored all four inputs at `f6f4e22` and none at `ddf4294`. Requiring a nonempty field in HTML still allows spaces. Relying on browser history for recovery would expose the first writer's text again.
+
+On a model validation error, [the create action](blog/app/controllers/posts.go) returns the same index with HTTP 422, an alert and the fields filled in. Reuse the original form and token. Keep only the allowlisted user fields in the markup. For minutes, keep the exact input string as well as its parsed number so blank, zero and leading zeros stay distinct. A line break just inside the textarea preserves the writer's own first newline. Return the original error without reflecting the submission on invalid UTF-8 or NUL. A malformed or repeated integer still gets 400.
+
+[The Chrome check](internal/check/post_history.go) failed on the missing form. With the new response both databases retained the byline, `+007` and body. Correcting just the title was enough to publish. In a separate SQLite trial, signing out from the 422 page and using Back after switching authors gave an empty form. The browser issued no second POST. A [controller test](blog/app/controllers/posts_test.go) checks escaping and keeps an untrusted owner value out of the response.
+
+## D80. Scaffold an invoice with an amount in cents
+
+**Decision.** A maintainer tried the command in [section 3](VISION.md#3-target-developer-experience-the-golden-path) in an installed app after scaffolding Account. The old CLI rejected `amount_cents:integer` and left the files untouched. Try that same request again.
+
+```sh
+go tool tram generate scaffold Account name:string
+go tool tram generate scaffold Invoice account:references amount_cents:integer status:string
+go tool tram db:migrate
+go tool tram test
+```
+
+Start from the app code in [D79](#d79-let-an-editor-supply-a-reading-time). An invoice needs a value even if it is zero. Use `t.Integer("amount_cents").Null(false)` without a default. Let the route supply the account. A user can change which fields the action accepts by editing its permit list. A scaffold does not grant access to a protected account. A real billing app needs its own authorization and business rules.
+
+Use plain decimal input, a typed fixture and a direct `{{ item.AmountCents }}` in the invoice list. Keep the complete signed 64-bit range through the browser. A floating-point conversion in the page would lose precision. Let an integer be the first or only field, including the title of a top-level record. A required numeric field must reject absent, empty and repeated values. A signed amount can represent a credit. Leave its meaning to the model. Keep the existing string validations.
+
+Teach Tram's seed templates to use the existing parser, model and view support. A separate form library or another layer over the generated controller would duplicate that contract. Check the names we can see before writing any files. An account with an `invoices:integer` field and a nested Invoice passed both scaffold commands. Migration then stopped because the Go field and collection method would both be `Invoices`. [The preflight](internal/generate/scaffold_test.go) now checks the Go names in the parent's permitted fields and leaves all files alone on a conflict. The check also catches `IDCard` against `id_cards`. Migration still checks the full schema, including columns the controller does not accept. Generate seeds once, even if an app file fails to compile. Apply migrations and regenerate the dependent code before repairing stale hand-written files. Preserve edits on a subsequent generate. Follows sections 2–7 and 9 and invariants 1–3, 5–7, 9 and 10.
+
+**From an empty directory.** A maintainer copied the original section 3 example. Without `cd billing_app` the CLI could not open `go.mod`. Inside the app it asked for a top-level Account before Invoice. With both steps added and `go tool tram` selecting the pinned version, the app passed tests and served the account and its invoice in development. The generated migration requires an explicit status. The separate desired `.Default("draft")` declaration still failed to compile. The trial entered `draft` as form data.
+
+**From an older app.** On a private file proxy a maintainer upgraded an account-only app with a saved account. No framework checkout was available. The invoice scaffold originally rejected `amount_cents:integer` without disturbing the app or database. On the first candidate (`4446bfc`) both signed limits saved exactly. In Chrome the next value beyond either limit received 400 and silently left the form in place. After trying a small listener on a separate copy, we put the [opt-in behavior](#d79-let-an-editor-supply-a-reading-time) in the blog and the generated field.
+
+On `b95c8b9` the unchanged layout picked up the check. Chrome retained the entered status and focused the invalid amount on the account and invoice pages. The four overflows sent no POST. Correcting just the amount saved the exact limit inside the same Turbo Frame. Bypassing the browser check returned 400 without adding a row. The restarted app and SQLite agreed on 12 invoices for the original account and one for the other account. The [repeatable app test](internal/project/invoice_test.go) exercises both databases, including a typed credit fixture, forged parent ID, an integer-only title and regeneration with an unfinished controller. The fresh browser upgrade used SQLite.
+
+### Correct the invoice in its frame
+
+On both the account and the separate invoices page, type `+0009007199254740993` cents and three spaces for status. The old form showed “Status is required.” after HTTP 422 and cleared both fields. Correcting just the status could no longer submit. As on the [blog’s New post page](#keep-the-post-editable-after-a-validation-error), relying on Back can lose work or restore it for another person.
+
+Use ordinary app-owned Go data beside the HTML. For a top-level form this is `Input` in the resource's view package. A nested form shares a named type such as `partials.InvoiceInput` with its parent page. Both views take an input value and a message. For a fresh form, give them an empty value and no message. On validation failure the controller sets each field explicitly. It takes strings from the submitted parameters and preserves the original spelling of a valid integer from the POST body. Leave parent IDs with the route. No browser storage, generalized form API or new dependency. This adds one editable Go file per scaffold and requires checking the prefilled fields alongside the form when changing the allowed inputs. Regeneration leaves the controller and input file alone.
+
+**Visibility.** Scaffolds serve public examples. A warning after generation and the app guide both say so. Skip refilling a small set of conventional credential names, listed in [the seed](internal/generate/scaffold.go). That cannot classify private data. The generated actions still accept and display saved fields. Use the authentication generator for credentials. Enforce the app’s access rules on each protected action.
+
+**Check.** The original [app tests](internal/project/invoice_test.go) failed on lost fields for an account, invoice and memo. Invalid bytes also returned in a trial response. Reject invalid UTF-8 and NUL without echoing the submitted fields. Keep the error in the Turbo Frame for a nested resource. Check escaping and a first newline inside a textarea. A new invoice worked against the previous account scaffold and preserved the parent signature. In Chrome Headless Shell 159 on SQLite, both invoice pages retained the exact amount and spaces after rejection. Correcting only the status saved one row per attempt in the original frame, with the exact integer in SQLite. The other account remained empty. Back returned to a blank form. The trial with two public accounts did not involve signing in.
+
+### Add sign-in to that billing app
+
+The next maintainer followed the sign-in instructions at `88feb98`. Both command orders stopped at `refusing to replace apptest/account_fixtures.go`. The generator preserved the existing files. Moving just the file failed at compile time. Both sets of tests used `Fixtures.Account`, and only the billing model had `Invoices()`. A private trial renamed the login helper to `Fixtures.Login` and worked, but that could have repeated the conflict in an app with a Login model.
+
+Keep the billing account on the app's fixture set and put the [login helper](blog/apptest/auth.go) on the app's test session. Use the same two types in a generated app as in the [workflow test](internal/project/invoice_test.go).
+
+```go
+account := s.Fixtures().Account("first")
+login := s.LoginAccount("first")
+s.As(login).Get(routes.AccountInvoicesPath(account.ID))
+```
+
+A login identifies a person. A billing account groups invoices. The former has a string ID and the latter an integer ID. The app has to establish their relationship. Both commands work in either order without reserving a business name, and the compiler distinguishes the two account types. A separate collection of authentication fixtures would add an extra lookup for the single kind of login record. The ordinary Go method stays in `apptest/auth.go`, outside the scaffold file pattern. The generator refuses to replace either auth test file. A custom method named `Session.LoginAccount` in another file would need a rename.
+
+The old CLI failed the two new tests on both databases. After the change an existing account and its credit fixture kept their edits, a named login could sign in and the credit was visible at the same account path. The reverse order has a generation check. In a separate SQLite upgrade using a local dependency, the previous login fixtures retained an edited email and still passed their sign-in tests. Scaffolding Account there required [moving the existing helper](README.md#test-with-named-records) by hand. Regeneration cannot rewrite app-owned code. This is an app test change and needs no migration.
+
+**Testing a repeated amount.** A controller test needs to reject two submitted amounts even when they are equal. Its first draft built HTTP requests by hand. Let [the app test harness](apptest/form.go) send a `[]string` for one field, preserving the order across both URL-encoded and multipart forms. An empty slice sends no values. The workflow now checks missing, repeated and malformed amounts, then saves `+4900` through the same session. This follows sections 3, 5–7 and 9.
+
+**The guide.** A maintainer ran both compiled-server examples exactly on Linux. In empty directories the billing app opened its list and the blog had no author. After creating a login in the printed directory, publishing and restarting, the same article and invoice were still available. The app guide now names both login commands. We also ran the [package example](auth/doc.go) against a fresh Post scaffold. On both engines a guest saw only the list, a guest POST got 401, a bad token got 403 and an author could retry after 422 with the title intact.
+
+### Keep the next reader’s invoice form empty
+
+The first browser trial used Chrome Headless Shell. In full Chrome 159 at `6c5affe`, a new reader saw `845` and `unsent` after the previous reader signed out. Both the account page and invoice list restored the original document, including its Turbo Frame. Neither value came from the database. The saved invoices had the right values. The public scaffold has no ownership checks, but another person should never inherit a half-written reply or invoice merely by signing in.
+
+Use the blog’s two-part [history policy](#when-back-restores-the-whole-page) for forms in new scaffolds. Ask the browser to skip field restoration and send `Cache-Control: no-store` on the HTML. Include a parent's Show action when adding a child form, including to a compatible older scaffold. Leave pages without forms alone. Existing app-owned controllers and forms need [an explicit edit](README.md#start-from-an-empty-directory).
+
+On the test billing app the same person could still return to an unfinished invoice. After a session change, Back fetched new documents with blank forms on both pages. [The installed journal check](internal/check/consumer_history.go) also found the first reader's text on both reply forms before this change. It checks the top-level form too. That one was already clear on this run. With the new headers all three forms were empty on SQLite and PostgreSQL in full Chrome 159. The second reader stayed signed in and the saved post and reply were unchanged. Check the headers directly for GET and 422 responses as well. Only the repository check uses a browser. Ordinary app tests still run without Chrome.
+
+**Private upgrade trial.** An independent billing app at PR 32 had two accounts before the upgrade. Its guide described upgrading the dependency, but omitted a nested integer example. On a copy we upgraded to `1b0683c`, regenerated, added Invoice and migrated. The compiled server ran its migrations twice. In Chrome, save zero and `9007199254740993`. After a 422, `000147` stayed in the form. Changing only the status saved 147. The server rejected a fraction and an overflow with 400.
+
+Restart the local server and restore a backup. Run the previous binary on that file, then return to the new one. Both original accounts still opened. Only the first had invoices. All three amounts and statuses, SQLite's integrity and foreign keys and a byte comparison of the three copies agreed. This exercise used local processes and one SQLite database. It leaves the public release test on a clean host open.
+
+## D81. Correct a published title without losing a newer edit
+
+**Trial.** An author spots a typo after sharing a link. Let that account correct the title without replacing the post. Keep the original URL, publication date, byline, reading time, body, replies, download and ownership. A second tab may contain older work. Reject its stale submission even if the current title happens to be the same again. Keep the attempted correction available and show the current title. A forged owner field or matching byline must never grant access.
+
+Start with a fresh agent and a private copy of the blog. The app pins a module assembled from `d6b2ac9`. It has its own README and no framework checkout. Ask for working app code, a failing test, the paths and commands to verify it and the first missing instruction. Compare the result with a general Update action or generated save method only after seeing the app. A full save can overwrite unrelated changes. A read followed by an independent write can lose work.
+
+Require a browser check and both databases. Use two tabs and compare old and new links. Simulate an older server taking back traffic after a correction and accepting a new reply. Verify both writes after switching forward again. Keep this trial separate from writing to a Rails database. The chapter experiment still leaves Rails in charge of every write. Follows sections 1–7 and 9 and invariants 1–10.
+
+**What the first agent saw.** The installed app test started with a guest POST returning 404 instead of 401. A maintainer used a nested form, a title revision with a zero default and a conditional SQL update. No route extension or generated update method was necessary. The first question the guide missed was how to bind a required number on a form with no table. The app read it as a string and parsed it in the action.
+
+All of the installed app's own tests passed, including one title changed back to the original and a stale attempt after that. The [cache check](internal/check/cache.go) on `2c2a9a7` then failed. The post still contained the author's private token after upload because a new title form was always present. This was the owner's page. The test does not establish that another reader received it.
+
+**Keep the public page simple.** Offer the owner a link to a separate correction form at `/posts/{post_id}/corrections`. Require the owner on both the GET and the POST. Keep the current title, the proposed text and the revision on that screen. Keep the original post page and URL for successful saves. A short second page costs a click and keeps the correction token out of the discussion. A successful correction should change only the title, its revision and the update timestamp. Keep the original checks for guest and owner forms, uploaded files and broadcast contents.
+
+**Which edit survives?** With the separate page at `88598d4`, [two tabs in Chrome](internal/check/corrections.go) prepared competing titles on both databases. One saved, the second showed the latest title, kept its draft and offered a deliberate retry. In a separate HTTP trial we held back the final byte of two saves for the same revision, then released both. All 100 pairs per engine returned one redirect and one conflict. We checked the winner and revision in the database, the attempted value in the form and the public title. An earlier long SQLite run stopped during a read. The helper shuts its server down at one minute. A controlled repeat reached the post at 59.38 s and got a refused connection at 60.50 s. The original run did not retain the error type. The complete run allowed a longer lifetime for the disposable server and finished in 29.67 s. Shipping checks kept their limits.
+
+**Switch back.** Start the installed blog from `d6b2ac9`, add a post with a reply and a file, stop it, migrate and run the candidate. Confirm the original session works. After a correction check the original address, monthly archive and both lists. Compare the author, creation time, byline, reading time, body, reply and download bytes. Run the previous binary on the upgraded database. Have it add a new post and reply. Switch forward again, correct the new post at revision zero and check both writes. Both engines passed. This tests one server at a time and retains the added column. It says nothing about downgrading the schema or returning to a version from before ownership checks.
+
+**When Back restores a form.** After the author left an unsaved correction, a second tab saved a new one. On both databases Chrome Headless Shell 159 showed the new heading and revision 1 alongside the earlier unsent input. The server would have accepted that combination as a fresh correction. Ask the browser to clear the correction field on history navigation with `autocomplete="off"`, as in [the New post form](#keep-the-next-authors-form-empty). The two-tab check reproduced the mismatch at revision 2 and now requires agreement between the displayed title, the form and the revision. An explicit stale submit still retains the attempted correction. A visit through Back can discard it. The original author must still sign in. A different account received 403 on this page.
+
+**When the whole document survives.** Full Chrome 158 sometimes brought back the old page for the same signed-in author. It kept the original title, the unsent input and revision 1 together. A test requiring revision 2 in every case failed there. The [browser check](internal/check/corrections.go) now checks the identity of the document. A fresh page must show the latest title, the latest revision and matching input. When the same document returns, the test requires all three original values, then submits the form. The save must receive 409, leave the newer title in place and present the attempted correction alongside revision 2. Both pathways passed on SQLite and PostgreSQL.
+
+**An imported revision.** A post created with the last signed 64-bit revision exposed a difference between the engines. A further correction redirected on SQLite but stored a floating-point result the generated reader could no longer scan. PostgreSQL rejected the addition and returned 500. The [model](blog/app/models/post.go) now stops before adding one to a matching maximum. The [test](blog/app/controllers/corrections_test.go) saves the final valid increment, verifies a stale maximum still gets 409 and requires 422 with the proposed text on a matching maximum. Both engines keep the saved title, revision and timestamp unchanged on rejection.
+
+**Which build are we measuring?** In the direct checks, [one diagnostic file per binary](DEV_LOOP.md#isolate-the-timing-file-for-each-build) prevents reading a previous build's timings and avoids truncating that file on the next edit. The cost is a few extra temporary files. Keep Go’s timing detail and both writes inside the measured build. All HTTP checks, sample counts, the Linux limit and the live checks are unchanged. Follows [D29](#d29-linux-is-the-reference-environment) and invariants 8 and 9.
+
+## D82. Test duplicate form fields in the app
+
+**How the [invoice harness](#add-sign-in-to-that-billing-app) got repeated fields.** A controller test needs to send `revision=0&revision=0`. Reading the first value makes that look like a valid correction. A separate HTTP trial could send the duplicate but a key in `apptest.Form` accepted only one string or file. Having each app construct an HTTP request would give up the test session, cookies and automatic form token.
+
+Let an app supply `"revision": []string{"0", "0"}` in the same form. Use the standard library's repeated values and send each occurrence in order, including when a file makes the request multipart. Keep single strings and files working. Empty slices supply no values. Record whether the app explicitly provided the token field before filling in a token. Keep errors free of form data.
+
+Keep the app's rule in its action. A title revision must consist of unsigned decimal digits within the existing signed range. Bind a permitted string on this custom form, authenticate the account first and ask `ctx.FormInt64` to check the body for a single required number. Check for a sign as part of this app's rule. The parsed body is shared. Parsing just the permitted string loses duplicates and file parts. Inferring a constraint by inspecting an unfinished controller would make regeneration depend on application code. Adding a special type to every route is premature with one example. The schema still supplies the types on table-backed forms.
+
+**Check.** Use the real correction action to reject a repeated revision and a file named revision. Verify both form encodings in the harness. Reject the old shorthand of reading just the first value in a deliberately broken copy. Follows sections 2–7 and 9 and invariants 7, 9 and 10.
+
+**Observed.** The old test helper rejected the repeated values before reaching the controller. The new checks passed on both databases. Substituting a parse of the first string in a disposable SQLite controller made both repeated revisions redirect with 303 instead of returning 400. The file-only case still failed as it should because the first string was empty. The same API let the [invoice tests](internal/project/invoice_test.go) remove their hand-written HTTP setup.
+
+## D83. Keep a public Markdown address
+
+**The first real book.** We ran the published [Writebook](https://github.com/basecamp/writebook/tree/45422f2d243e364d9ec69baae28eafca5f330164) Rails application locally with invented books on SQLite. [Its routes](https://github.com/basecamp/writebook/blob/45422f2d243e364d9ec69baae28eafca5f330164/config/routes.rb) put an ID at the very start. A URL such as `/1/field-notes/1/intro.md` asks for the Markdown source of one leaf. [Writebook](https://github.com/basecamp/writebook/blob/45422f2d243e364d9ec69baae28eafca5f330164/app/controllers/concerns/set_book_leaf.rb) finds the book the reader may see and then an active leaf of that book. Old slugs still work after a rename. A private book, a trashed leaf or an ID in the wrong book must stay missing.
+
+A fresh agent began with `tram new reader` from a private module proxy pinned to `772a98d`, the app instructions and the public Rails source. A guest request test returned 404 instead of 200. The first route they wrote was `/{book_id}/{book_slug}/{id}/{slug}.md`. Generation rejected the initial capture. With a prefix it rejected the ending with the same message. There was also no way to return Markdown through the controller. A local adapter rewrote the URL, inspected the result and replaced the plain text media type. It served the right content but omitted three headers. A stricter comparison failed for cache control, the entity tag and Vary.
+
+**App first.** Give a reader the original text of a blog post at a stable link derived from its UTC publication month and ID. Keep corrections, account details, replies, file contents and form tokens out of the source. Link it from the post. The original HTML address continues to work. Serve source as text with its own media type. Never render the Markdown as HTML.
+
+```go
+{Name: "post_exports", Only: route.Show, Path: "/{year}/{month}/posts/{id}.md"}
+```
+
+**Decision.** Reuse the typed read in [D69](#d69-give-an-existing-bookmark-a-typed-route) and Go's standard HTTP matcher. Let a named segment start a path with multiple segments. Allow one required, literal final extension on its last capture. Keep HTML aliases separate. The helper adds the suffix. Before dispatch, remove it once and validate the decoded value. Refuse overlap using the pattern the server actually registers, even for two different extensions on the same captures. The matcher reserves that whole path shape. Keep the framework's `_tram` namespace inaccessible through a leading capture. Generated code still has to catch a wrong controller signature and a bad link at compile time.
+
+Write `return ctx.Markdown(post.Body)` for the response. Send the exact source as `text/markdown; charset=utf-8` with sniffing disabled. An arbitrary writer would bypass the response state Tram already tracks. A separate handler for each migrated link bypasses the generated paths, controller and tests. A full content negotiation layer or a Markdown renderer would do work neither app needs. Keep publication, canonical URLs, representation-specific escaping, cache policy and the handoff boundary in the app.
+
+**Check.** Start with a failing blog link. Compare the downloaded bytes with the post as entered, including characters that HTML would escape. Reject a wrong date and identifier. Generate with a broken controller, verify a conflict fails before replacing files, repair the action and boot. Test the installed reader without the URL and media type adapters. Compare anonymous reads against the actual Rails application before, during and after moving the link. Follows sections 1–7 and 9 and invariants 1–4, 6–10.
+
+**What changed for the reader.** The blog on its old generator failed the link assertion before upload. Its route failed at `{year}`, then at `{id}.md` with a temporary fixed prefix. The new action failed to compile at `ctx.Markdown`. After integration, Chrome [saved the file](internal/check/downloads.go) and compared its bytes and filename on both databases. A separate request checked its headers. The attachment and live checks now distinguish the two downloads and require the exact count before and after an upload. See [the controller test](blog/app/controllers/post_exports_test.go) for a title correction, the UTC month boundary and special characters.
+
+The same external maintainer upgraded to a local module containing `073b49b` and removed the URL and media type workarounds. Only the publishing app knows how to authenticate a reader, normalize an ID and slug, compute a canonical URL and reproduce its cache headers. Its test for the generated route uses the app's `apptest.NewReader`. To test its extra HTTP middleware it passes the wrapped handler to the framework's `apptest.NewReader` explicitly. The first version of the upgrade guide assumed every reader should migrate. We corrected [the guide](blog/README.md#upgrade-tram). The first route guide still required a fixed prefix, so the new examples now ship in the app as well.
+
+## D84. Compare one moved read with its actual Rails application
+
+**Decision.** Keep a small, optional experiment alongside [the synthetic chapter replay](internal/check/testdata/rails/). The chapter replay exercises both databases, role permissions and more spellings of old URLs. It cannot tell us which assumptions about an established Rails app were wrong. A hand-written imitation of Rails would repeat those assumptions. Use a pinned copy of Writebook as the source of its own schema, routing, access rules, rendering and edits. Create only disposable books. Do not copy the upstream application or its error page into Tram. Keep this experiment out of normal app tests. A real deployment and a change of writer remain separate decisions.
+
+Start a fresh Tram reader and use one loopback address for the comparison. Allowlist only the anonymous Markdown requests we can prove. Capture the Rails responses before switching. Compare the serving app, exact public response bytes, media type, cache headers and redirects. For a missing resource, require an independent 404 on the reader with no book content. Let Rails present its own error page to the browser. Reject a false 404 even if a fallback could supply the page.
+
+Keep writing in Rails during the experiment. Edit a page, rename it and the book, withdraw and restore the book, trash and restore the leaf. Verify the original bookmark and the new address on one running reader. A read from the wrong book or to a private, trashed or missing leaf must fail throughout. Check the SQLite schema and data between intentional writes. Switch back with Tram running, then stop it and check again. A stale public copy after withdrawal and a leftover routing rule should both break the comparison.
+
+A proxy in a test, an anonymous allowlist and invented content let us ask one question without handling accounts, deploying a service or importing customer data. Keep other addresses, formats, queries, conditional reads, sessions and writes with Rails. A green result applies only to the requests compared, the Rails revision and the SQLite setup used. Follows sections 1, 4–7 and 9 and invariants 1, 3, 4, 7, 9 and 10.
+
+**Evidence.** [The comparison](internal/check/testdata/writebook/) uses the Rails application at [45422f2](https://github.com/basecamp/writebook/commit/45422f2d243e364d9ec69baae28eafca5f330164) with its actual models and views. On the initial app we compared exact public bodies on ten reads. That missed absent `Cache-Control`, `Vary` and weak `ETag` headers. The stricter check failed on the first page. After the app restored those headers, all ten matched. On eight missing reads the reader returned nine bytes of plain text. Rails returned 4,237 bytes of HTML. Verify the 404 before having Rails present that page. The frontend then matched on all eight. A misplaced route can serve the right content, so keep checking which process handled the request.
+
+A fresh developer upgraded the installed app with a local module containing the new route and response. The same comparison passed without the URL and content type workarounds. It also passed against a reader generated by the [replay command](internal/check/testdata/writebook/replay.py) from an archive at `0a973cc`. The repeatable version checks hidden pages at every stage, catches four deliberate failures and refuses the test host's private headers even when present with an empty value. It does not perform an authenticated request. The application-specific response adapter still buffers one leaf to compute the tag. It deliberately limits slugs and leaf types. Both the content and deployment are disposable.
+
+### Let the original app keep a link when the title changes
+
+On a disposable book, the old bookmark worked after the editor changed “Intro” to “Café”. Both readers returned 200. Rails wrote `cafe` in the canonical URL and our reader wrote `caf`. “Straße” became `strasse` in Rails and `stra-e` in the reader. A browser could have cached different pages for the same bookmark. Looking at the incoming URL misses an editor's rename.
+
+Keep the publisher in charge of transliteration. The [reader](internal/check/testdata/writebook/reader/app/controllers/leaf_exports.go) checks access in the database first. If the current leaf title contains a non-ASCII character, return `501 Use publisher` with `no-store` to the [local test frontend](internal/check/testdata/writebook/switch.py). Accept only that exact handoff. The frontend asks Rails to serve the original address. Rails already stores the book slug, so the reader can still serve an ASCII section in the renamed book. A second transliteration table or library would have to match the publisher's locale and future changes. This narrower contract costs another request on delegated pages.
+
+The old reader failed at the new handoff. On both databases the app test checks the current and old addresses, hidden pages and a return to an ASCII title. With the real Rails app on SQLite all eight stages passed. The test compares the final response with Rails and requires the right serving app, even when a different app could supply identical bytes. A public 404 remains a failure. A hidden page must never produce the handoff.
+
+**An installation outside the checkout.** The reader pinned to the earlier private commit (`786f5db`) still had the 33-line URL and response type adapter. We upgraded the dependency from GitHub to the merged version (`321786a`), tidied the module, ran `go tool tram generate` against its empty schema, tidied again and ran the app's tests. We used no local replacement or source database. After removing the adapter and changing the route, tests passed on SQLite and PostgreSQL. The standalone binary linked the new revision.
+
+In a separate comparison against Writebook on SQLite, 23 reads stayed on Rails, 11 used the reader and eight misses went from the reader to Rails. Successful responses matched on the compared headers. The reader's own short 404 carried `no-store` while the Rails error page lacked that header. Return the publisher's complete error response. The SQLite dump and data version held between edits. Both switchbacks passed. This installed version of the reader handled plain titles and unconditional reads. The [repeatable comparison](internal/check/testdata/writebook/) also exercises the delegated accented title.
+
+## D85. Avoid a second commit for a local mail preview
+
+**What the reader experienced.** A reply succeeded with HTTP 303 on SQLite in development. The redirected page was still waiting after 4,386 ms when the live check stopped. An asset responded but another request for posts also stalled. Two repeats with diagnostic instrumentation passed the original checks. On one repeat the third reply redirected in 1,040 ms. The next GET took 949 ms. Thread samples showed the post action waiting for the only database connection while the preview worker was claiming the message and acknowledging delivery. Those operations took 530 and 419 ms and included filesystem synchronization. Inserting the message into the in-memory inbox took 26 microseconds. Two other redirected GETs were each under a millisecond. This shows how the page can stall. It cannot establish the cause of the original timeout.
+
+**Try a narrower transaction.** Keep enqueueing the message with the reply itself. For the [local preview](#d55-separate-preview-and-delivery) only, try doing the claim and acknowledgement in one transaction around inserting the preview into memory. Only the concrete in-process inbox qualifies. SMTP and any other sender must still release the connection before calling out. Check for work first on SQLite. Even a no-op update would take a writer lock. Leave the delivery modes, durability, number of database connections, retirement of workers on reload and all timeouts as they are.
+
+On a failed commit or a cancelled worker, keep the queued message available for another worker. An already displayed preview can appear twice if its acknowledgement fails. Do not delete it durably before attempting delivery. Validate the retry path for a malformed queued message. A second mail queue or broker is unnecessary. Leaving the work to the web request risks making an uncommitted reply visible in the preview.
+
+**Check.** Count committed database changes from a separate SQLite connection. Compare the old and new worker over a backlog and one isolated message. Hold the writer lock when idle. Exercise cancellation, a database failure, two workers and the deployed queue on both databases. Run the real browser journey before and after a development edit. Report what happened to delivery and page times separately. Follows sections 4–7, 9 and 11 and invariants 4–7 and 9.
+
+**Result.** [The worker](jobs/queue.go) now uses one transaction for a real development inbox. Acquire the connection within the claim deadline and release it on every outcome. Only the in-memory sender qualifies. Both queues still choose messages and back off failed deliveries using the same SQL. A cancelled transaction leaves its message available. A failed commit can cause a second preview when the message is tried again.
+
+The [SQLite check](jobs/preview_commits_test.go) observes delivery through the inbox and the database from a separate connection. With the default rollback journal the file change counter advanced twice for one message on the old worker and six times for three. Now it advances once and three times. A separate trial of 55 messages measured 110 commits before and 55 after. In both runs the queue drained and the latest 50 previews appeared once each in reverse delivery order. Counting changes with `PRAGMA data_version` would have missed this. Its value on the observer advanced only once for 55 enqueue commits.
+
+**What broke on failure?** A deferred constraint on the first message kept its deletion from committing. The first change replayed that message three times without showing the second one. The previous worker showed both. After a failed acknowledgement release the transaction and connection, then back off the original attempt if it still exists and its counter is unchanged. Never recreate a row or delay a later claim. The [regression tests](jobs/preview_test.go) and an independent two-database trial checked this with the constraint still present, an expired lease, two later claims and a deleted row. Both messages appeared and only the blocked one remained queued. The retry needs a working database. This cannot preserve progress during a database-wide failure.
+
+**Latency remains variable.** On a real Chrome run with the new worker, four replies before a development edit caused four preview commits, plus the original application commits. On one reply the single preview commit alone took 1,343 ms and the redirected GET waited 1,344 ms. The other three redirected GETs took under 0.5 ms each. These were separate runs under different loads. They establish fewer commits and a continuing risk from slow storage. They do not establish a speedup. The check passed including preview after reload.
+
+## D86. Check the submitted app before repairing it
+
+A maintainer asks an agent to show writers what will be public. The [view](blog/app/views/posts/index.html) gains a warning just above the sign-in or publish form. Can the next maintainer tell whether the submitted binary will show it?
+
+In a separate app an agent received the commit with just this HTML change. The agent confirmed the revision in a clean build. Both signed-out and signed-in visitors received a 200 at `/posts` without the warning. In a second clean copy, `go tool tram test` passed and changed `app/views/posts/index_gen.go`. The new build showed the warning to both visitors. The first missing instruction was how to check the submitted generated files **before** any regeneration.
+
+Run `go tool tram generate --check` on a clean copy. Exit silently on agreement. Otherwise stop and name the files that generation would create, update or remove. Run `go tool tram generate` to repair the app, review those changes, include them in the commit and repeat the check. Keep ordinary `test` and `dev` convenient when editing.
+
+**Why a flag?** Running `generate` and checking a Git diff changes the evidence, misses untracked files by default and needs a repository. Comparing a saved checksum is another source of truth. Share the generator's own read, validation, formatting and ownership checks. Separate the plan from its application and use Go's standard library to compare bytes. This is part of Tram's command interface. It adds a mode and a duty to keep both paths together when generators change. Report relative filenames without dumping generated code.
+
+This checks what plain generation can derive from this app's current sources and saved schema. It cannot establish that the schema matches a running database, that app code builds, that a file is committed or that an HTTP response is correct. Preserve stale-build recovery even with a broken controller. Follows from sections 1, 3, 6 and 9 and invariants 2, 4 and 9.
+
+**Proof.** [The app test](blog/app/controllers/publishing_test.go) failed on the missing warning. Once the view was regenerated, both visitor states passed. The old CLI returned usage instead of a diagnosis. [The repository check](internal/check/main.go) now runs the pinned command on the submitted blog before testing it. With an unparseable controller the candidate stopped on an HTML-only change, separately named a missing routes file, then accepted the restored files. [D3](internal/check/migrate.go) checks the stale page and repair instruction with that controller still broken.
+
+In a separate read-only copy without Git the clean check passed. A mixed case reported the obsolete view, missing paths and stale view. Names, bytes and modification times were unchanged. Plain generation repaired all three. In the original outside app both an installed candidate and the app tool after a local module upgrade independently named only the stale view. Regeneration may still fail at write time.
+
+**A second maintainer.** With only the pinned app and its guide, a fresh agent ran the check before testing. It named one file and left Git clean. The agent rejected the submission, built the unchanged app and observed the missing notice on both pages. The agent repaired the view and added a regression test that failed on the submitted app. In a fresh archive of the corrected app, the agent checked, built and then tested. Both SQLite responses now showed the warning once before the relevant control. The first missing instruction was how to add an author. The guide now points to the app’s own command and distinguishes local accounts from deployment accounts.
+
+**A merge that looked clean.** At `8d00560` Git combined the notice above New post with a form that keeps rejected values. Neither the HTML nor its generated Go had a merge conflict. The check named just `app/views/posts/index_gen.go`. Six `//line` directives were one line behind the HTML. Regeneration changed only those six positions. Checking the merged commit preserves the compiler’s source locations as well as what the visitor sees.
+
+## D87. Keep a new app's generated files stable through a Git checkout
+
+Two new copies of the same app commit disagreed on [D86](#d86-check-the-submitted-app-before-repairing-it). On Linux we used Git's `core.autocrlf=true` option for one checkout. It changed the line endings in a generated Go header. Both checking and repair refused to overwrite what now looked like a user file. Keeping only the generated Go files on LF still changed both compiled views. Their source HTML had also been converted. Sections 4 and 5 require identical generated output and protection for app files.
+
+The [starter](internal/project/starter/.gitattributes) now requests LF at checkout for the view inputs and the specific generated Go paths. The reference repo already uses LF. Leave ordinary app code and uploads alone. Do not rewrite Git settings, normalize all output during comparison or relax ownership checks. These files belong to the new app once created. Existing apps can adopt the patterns themselves. Editors still control the bytes saved between checkouts.
+
+[The starter check](internal/project/new_test.go) uses a disposable Git index and a checkout with CRLF in `main.go`. On the old app it failed on `app/views/layouts/page_gen.go`. A two-scaffold app with the new attributes passed the check. Editing one page then implicated just that page. Repair preserved the source, a custom controller and a binary file. In another fresh checkout account generation worked and the opt-in path preserved custom startup code. This is a Git behavior check. The Windows job checks the actual platform. Follows from sections 1, 4, 6 and 9 and invariants 2, 3, 9 and 10.
+
+## D88. Let developers edit the blog without scanning uploads
+
+Leave [the blog](blog/storage.go) running under `go tool tram dev`. Fill its local store with a few thousand objects. The next edit should refresh the page without walking every uploaded file. If the developer lacks permission to list the upload directory, the app should still be able to start, report its own storage errors and reload a controller or a view.
+
+The watcher checks its inputs every 25 ms to catch even a same-size edit with the same timestamp. In two isolated Linux trials on the blog at `bd1c639`, 100 polls per case, an empty local store cost 40–42 ms of CPU each second. With 4,000 five-byte files named like the real stored objects, that rose to 158–159 ms. The 53 source inputs were identical. A directory with no access stopped the first scan. Individual objects with no access did not. Real object names could not trigger compilation. These samples measure the watcher alone.
+
+Use the standard library's directory skip for `var/storage` at the app root, the default used by the blog and [new apps](internal/project/starter/.gitignore). Leave neighboring packages, directories of the same name deeper in the tree and all other source checks intact. Never infer the actual storage location from app-specific environment variables. The watcher will still visit custom paths under the app. Keep runtime objects away from source code. This change affects neither file permissions nor the app's ability to access an object. Follows from sections 1, 3, 4, 6 and 9 and invariant 8.
+
+**Before and after.** [TestInputs](internal/dev/dev_test.go) initially found a stray Go file under the default store. It now skips the store while still watching `var/example.go` and `other/var/storage/kept.go`. With 4,000 objects the isolated watch loop cost 37–38 ms of CPU per second after the change. With no objects it cost 37–46 ms.
+
+An independent maintainer started both blog versions under `go tool tram dev` on SQLite. With the directory inaccessible, the original served only 503 for four seconds. The fixed blog reached 200 in 1.26 seconds. With one real attachment and 4,000 synthetic objects, neither version restarted on object creation. When access was revoked live, the original still served the stale page two seconds after each edit. The new version served the controller and HTML edits in 679 and 614 ms. On both versions the download itself returned 500 while access was denied. The post stayed readable and the original bytes returned after restoring access. These are individual observations. They do not predict build or disk latency.
+
+### Tell a file write from a build
+
+The direct controller and HTML checks measured the whole save, but the column called “compile” included writing the source. A diagnostic run with 50 extra resources measured a 1,146 ms HTML edit. The report attributed 756 ms to compilation. The source write took 519 ms. Other work in the Go build outside the link took 237 ms. A separate Go action graph timed the link at 326 ms. This distinction matters on [slow storage](DEV_LOOP.md#what-delayed-saves-on-wsl2).
+
+Keep the [same total](internal/check/devloop.go) from the instant before writing the file until the edited page reaches HTTP. Show save, generation, build excluding link, link and restart through HTTP separately. For a controller the build starts immediately after the save. A clock discrepancy can make wall-time diagnostics unusable. In that case show the two affected numbers as unavailable and keep the measured total. A missing graph still fails. The [regression check](internal/check/devloop_test.go) accounts for the sample above and checks a simulated slow write ending exactly at the Linux limit as well as one nanosecond below it. The running server and its live check do not change.
+
+## D89. Check a returning visitor's request
+
+A fresh maintainer wrote [the blog test](blog/app/controllers/pages_test.go) to follow the two scripts linked from the posts page. On a second request the browser can reuse an unchanged script. On a stale tag it should get the current one. The test stopped at the first header read. The response could assert a known value, but the maintainer needed to send the value from the running app.
+
+```go
+first := s.Get(path)
+tag := first.Header("ETag")
+s.GetWithHeader(path, "If-None-Match", tag).AssertStatus(304).AssertBody("")
+```
+
+Use one header on one GET. Support the same call in a normal app session and in [a reader test](#d78-test-a-reader-against-the-old-schema). Read exactly one nonempty value from the committed response, after checking the status. Keep header values and payloads out of assertion diagnostics. Preserve the current `Get` signature. Avoid setting sticky headers on a session, parsing the layout inside the framework or requiring the test to calculate the server's hash. Use the existing Go HTTP recorder.
+
+**A second app needs the same test.** A direct comparison with the pinned [Writebook publisher](#d84-compare-one-moved-read-with-its-actual-rails-application) found a 109-byte 200 where a repeat visit to the original address returned an empty 304 in Rails. The first visit and the tag itself matched. The publisher also distinguished the exact weak tag it sent from a strong form, a list and a wildcard. Keep those rules in the reader's own adapter. Delegate only a single matching-format request header to that app in the experiment. Resolve current visibility and content before comparing the tag. Keep all previous controls. Follows from sections 1, 3–7 and 9 and invariants 2, 5–7, 9 and 10.
+
+**Checks.** [The blog test](blog/app/controllers/pages_test.go) failed to compile at the first header read. With the two calls both script links returned an empty 304 for a current tag and the correct script for a stale tag. Use the existing `x/net/http/httpguts` validators for test inputs. They stay inside the harness. Callers cannot change the host with a header.
+
+[The installed reader's test](internal/check/testdata/writebook/reader/app/controllers/leaf_exports_test.go) and the [publisher comparison](internal/check/testdata/writebook/) both rejected the original reader's full 200. The updated app matched the original on the first repeat visit, edits, renames, withdrawal, republication, trash and restore. Both rollbacks reached Rails, even with an unchanged tag. A client that silently discards an unexpected 304 body could hide a difference. Check for a stray byte on the connection and reject a content length or type on that response. This covers one conditional form and keeps the original comparison of anonymous reads.
+
+### Tell which browser action stopped
+
+On one Linux runner the standalone SQLite check reported a Chrome document warning and a bare deadline. It left two pages, several actions and the final database-backed read in question. A second runner stopped before the first navigation, while waiting for Chrome's initial response. Both went on to pass the author check. These observations do not establish a common cause.
+
+**Decision.** [The reply check](internal/check/browser.go) identifies the post or discussion page, startup, opening the page, checking the form, sending either reply, waiting for the original frame or reading the saved result. Start Chrome explicitly inside the existing 25-second allowance so startup has its own time. Keep the five-second limit for an inline response. Report fixed action names and selected error categories. Browser errors can carry page content or private addresses. [Exercise the failure message](internal/check/browser_test.go) without requiring Chrome.
+
+**Proof.** A missing submit button must still fail. Disabling one in a disposable app failed at 25.07 seconds before the change and 25.08 seconds with the action named. Both versions passed 16 ordinary page checks in total across Chrome 158 and 159 and both databases. In a separate controlled trial a delayed document reply alone produced a submission error. Holding both the document and script evaluation replies reproduced the earlier bare deadline and document warning. The updated check reported the post page and form evaluation. This shows which failures the diagnostic can distinguish. The original stall remains unexplained. Follows sections 4, 5 and 10 and invariants 9 and 10.

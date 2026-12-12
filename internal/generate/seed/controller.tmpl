@@ -1,0 +1,89 @@
+package controllers
+
+import (
+	"errors"
+	"net/http"
+
+	"[[.Module]]/app/models"
+	[[if ne .Pages .Table]][[.Pages]] [[end]]"[[.Module]]/app/views/[[.Table]]"
+	[[if .Parent]]"[[.Module]]/app/views/partials"
+	[[end]]"[[.Module]]/routes"
+	"github.com/tramhq/tram/app"
+	[[if .StringFields]]"github.com/tramhq/tram/db"[[end]]
+)
+
+type [[.Collection]]Controller struct{}
+
+[[if .Parent]]func (c *[[.Collection]]Controller) Index(ctx *app.Context, parentID int64) error {
+	parent, err := models.[[.ParentCollection]]().Find(ctx, parentID)
+	if err != nil {
+		return err
+	}
+	return c.discussion(ctx, parent, http.StatusOK, partials.[[.Name]]Input{}, "")
+}
+
+func (c *[[.Collection]]Controller) discussion(ctx *app.Context, parent models.[[.Parent]], statusCode int, input partials.[[.Name]]Input, message string) error {
+	items, err := parent.[[.Collection]]().All(ctx)
+	if err != nil {
+		return err
+	}
+	ctx.NoStore()
+	return ctx.HTMLStatus(statusCode, [[.Pages]].Index(parent, items, input, message))
+}
+
+func (c *[[.Collection]]Controller) Create(ctx *app.Context, parentID int64, submitted models.[[.Name]]Params) error {
+	parent, err := models.[[.ParentCollection]]().Find(ctx, parentID)
+	if err != nil {
+		return err
+	}
+	if _, err := parent.[[.Collection]]().Create(ctx, submitted); err != nil {
+		[[template "invalid" .]]
+	}
+	return ctx.Redirect(routes.[[.Parent]]Path(parent.ID))
+}
+[[else]]func (c *[[.Collection]]Controller) Index(ctx *app.Context) error {
+	return c.index(ctx, http.StatusOK, [[.Pages]].Input{}, "")
+}
+
+func (c *[[.Collection]]Controller) index(ctx *app.Context, statusCode int, input [[.Pages]].Input, message string) error {
+	all, err := models.[[.Collection]]().All(ctx)
+	if err != nil {
+		return err
+	}
+	ctx.NoStore()
+	return ctx.HTMLStatus(statusCode, [[.Pages]].Index("[[.Label]]", all, input, message))
+}
+
+func (c *[[.Collection]]Controller) Show(ctx *app.Context, id int64) error {
+	record, err := models.[[.Collection]]().Find(ctx, id)
+	if err != nil {
+		return err
+	}
+	return ctx.HTML([[.Pages]].Show(record))
+}
+
+func (c *[[.Collection]]Controller) Create(ctx *app.Context, submitted models.[[.Name]]Params) error {
+	record, err := models.[[.Collection]]().Create(ctx, submitted)
+	if err != nil {
+		[[template "invalid" .]]
+	}
+	return ctx.Redirect(routes.[[.Name]]Path(record.ID))
+}
+[[end]]
+[[define "invalid"]]var invalid app.Invalid
+		if !errors.As(err, &invalid) {
+			return err
+		}
+		[[if .StringFields]]if db.ValidateText([[range $i, $f := .StringFields]][[if $i]], [[end]]submitted.[[.Name]][[end]]) != nil {
+			[[if .Parent]]return c.discussion(ctx, parent, http.StatusUnprocessableEntity, partials.[[.Name]]Input{}, invalid.Error())[[else]]return err[[end]]
+		}
+		[[end]][[if .RefillInteger]]// Keep the original spelling of valid integers, including leading zeros.
+		form, err := ctx.Form()
+		if err != nil {
+			return err
+		}
+		[[end]]input := [[if .Parent]]partials.[[.Name]][[else]][[.Pages]].[[end]]Input{
+			[[range .Fields]][[if .Refill]][[.Name]]: [[if .Integer]]form.Get("[[.Key]]")[[else]]submitted.[[.Name]][[end]],
+			[[end]][[end]]
+		}
+		return c.[[if .Parent]]discussion(ctx, parent, [[else]]index(ctx, [[end]]http.StatusUnprocessableEntity, input, invalid.Error())[[end]]

@@ -1,0 +1,30 @@
+package controllers_test
+
+import (
+	"testing"
+
+	[[if not .Parent]]"[[.Module]]/app/models"
+	[[end]]"[[.Module]]/apptest"
+	"[[.Module]]/routes"
+)
+
+func TestCreate[[.Name]](t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	[[if .Parent]]parent := s.Fixtures().[[.Parent]]("first")
+	[[end]]res := s.Post(routes.[[.Parent]][[.Collection]]Path([[if .Parent]]parent.ID[[end]]), apptest.Form{
+		[[range .Fields]]"[[.Key]]": "[[.Sample]]",
+		[[end]]})
+	[[if .Parent]]res.AssertRedirect(routes.[[.Parent]]Path(parent.ID))
+	record := apptest.Last(s, parent.[[.Collection]]())
+	if record.[[.Parent]]ID != parent.ID {
+		t.Fatalf("wrong parent for %+v", record)
+	}
+	[[else]]record := apptest.Last(s, models.[[.Collection]]())
+	res.AssertRedirect(routes.[[.Name]]Path(record.ID))
+	[[end]][[range .Fields]][[if .Integer]]if record.[[.Name]] != [[.Sample]] {
+		t.Fatalf("[[.Name]] = %d, want [[.Sample]]", record.[[.Name]])
+	}
+	[[end]][[end]][[if .Parent]]s.Get(routes.[[.Parent]]Path(parent.ID)).AssertContains("[[if .First.Integer]]<p>[[.First.Sample]]</p>[[else]][[.First.Sample]][[end]]")
+	[[else]]s.Get(routes.[[.Name]]Path(record.ID)).AssertContains("[[if .First.Integer]]<h1>[[.First.Sample]]</h1>[[else]][[.First.Sample]][[end]]")
+	[[end]]}

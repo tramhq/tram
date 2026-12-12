@@ -1,0 +1,92 @@
+package schema
+
+import (
+	"fmt"
+	"go/token"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Identifier matches the lowercase names used in generated Go code.
+var Identifier = regexp.MustCompile("^[a-z][a-z0-9]*(_[a-z][a-z0-9]*)*$")
+
+func ValidColumnName(name string) bool {
+	return len(name) <= 63 && Identifier.MatchString(name)
+}
+
+func ValidTableName(name string) bool {
+	base, plural := strings.CutSuffix(name, "s")
+	return plural && ValidColumnName(name) && Identifier.MatchString(base) && !token.Lookup(name).IsKeyword()
+}
+
+// Exported converts a valid identifier to its Go name.
+func Exported(name string) string {
+	var b strings.Builder
+	for part := range strings.SplitSeq(name, "_") {
+		if part == "id" {
+			b.WriteString("ID")
+		} else {
+			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
+		}
+	}
+	return b.String()
+}
+
+// CheckIntegerName keeps plain integer values distinct from references
+// and the validation method on generated parameters.
+func CheckIntegerName(name string) error {
+	if !ValidColumnName(name) {
+		return fmt.Errorf("invalid integer column %q, use a name like amount_cents up to 63 bytes", name)
+	}
+	field := Exported(name)
+	// Both owner_id and owner_i_d become OwnerID.
+	if strings.HasSuffix(field, "ID") {
+		return fmt.Errorf("integer column %q becomes %s, use References for IDs or rename the value", name, field)
+	}
+	if field == "Validate" {
+		return fmt.Errorf("rename integer column %q to avoid a conflict with Params.Validate", name)
+	}
+	return nil
+}
+
+// CheckSelectors checks fields and child collection methods together.
+// A migration checks only affected models, generation checks all (nil).
+func CheckSelectors(tables map[string][]Column, changed map[string]bool) error {
+	type selector struct{ table, name string }
+	seen := make(map[selector]string)
+	claim := func(table, name, source string) error {
+		if changed != nil && !changed[table] {
+			return nil
+		}
+		key := selector{table, Exported(name)}
+		if prior, ok := seen[key]; ok {
+			return fmt.Errorf("%s: %s and %s both generate %s, rename one", table, prior, source, key.name)
+		}
+		seen[key] = source
+		return nil
+	}
+	hasID := func(c Column) bool { return c.Name == "id" && c.PrimaryKey }
+	for _, table := range slices.Sorted(maps.Keys(tables)) {
+		// Raw migration catalogs can include system and unrelated tables.
+		if !ValidTableName(table) || (changed != nil && !slices.ContainsFunc(tables[table], hasID)) {
+			continue
+		}
+		for _, c := range tables[table] {
+			if !ValidColumnName(c.Name) {
+				continue
+			}
+			source := table + "." + c.Name
+			if err := claim(table, c.Name, source); err != nil {
+				return err
+			}
+			if parent := c.References; parent != "" && c.Name == strings.TrimSuffix(parent, "s")+"_id" {
+				if err := claim(parent, table, "association from "+source); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}

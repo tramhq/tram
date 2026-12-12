@@ -1,0 +1,8 @@
+*.sqlite3
+*.sqlite3-*
+/blog/blog
+/blog/blog.exe
+/blog/migrate
+/blog/migrate.exe
+/blog/var/storage/
+/var/storage/
