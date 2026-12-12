@@ -1,9 +1,9 @@
 package db
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -90,13 +90,12 @@ func TestMigrationStatusSQLiteLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("real/sub", "alias"); err != nil {
-		t.Skip("symlinks unavailable")
+		t.Fatal(err)
 	}
 	// A second, empty database would incorrectly look safe to migrate
 	// if the reader cleaned alias/.. before resolving the link.
-	if err := os.WriteFile("source", nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	other := filepath.Join(dir, "source")
+	before := seedSideFileDatabase(t, other, "PRAGMA journal_mode=WAL")
 	const name = "alias/../source"
 	seedSideFileDatabase(t, name, "CREATE TABLE posts (id INTEGER PRIMARY KEY)")
 	check := func(path string) {
@@ -107,9 +106,6 @@ func TestMigrationStatusSQLiteLink(t *testing.T) {
 		}
 	}
 	check(name)
-	if runtime.GOOS == "windows" {
-		return // Windows resolves .. before following directory links.
-	}
 	t.Setenv("DATABASE_URL", "missing/../source")
 	if _, err := MigrationStatus(t.Context()); err != errSQLitePath {
 		t.Fatalf("expected a missing directory, got %v", err)
@@ -117,4 +113,21 @@ func TestMigrationStatusSQLiteLink(t *testing.T) {
 	// Unix shells can preserve the symlink in PWD.
 	t.Chdir(filepath.Join(dir, "alias"))
 	check("../source")
+
+	// Preflight must inspect the same side files as the reader.
+	seedSideFileDatabase(t, "../source-wal", "CREATE TABLE reports (id INTEGER PRIMARY KEY)")
+	t.Setenv("DATABASE_URL", dir+"/"+name)
+	if _, err := MigrationStatus(t.Context()); err != errSQLitePath {
+		t.Fatalf("expected refusal for a database in the WAL path, got %v", err)
+	}
+
+	// Opening even a read-only WAL database can create side files.
+	if after, err := os.ReadFile(other); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("other database changed or disappeared: %v", err)
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(other + suffix); !os.IsNotExist(err) {
+			t.Errorf("expected other database's %s file to remain absent, got %v", suffix, err)
+		}
+	}
 }
