@@ -33,7 +33,7 @@ func TestPostPageRead(t *testing.T) {
 			}
 		}
 	}
-	if _, err := models.Posts().AuthorPage(ctx, "", 0); err == nil {
+	if _, err := models.Posts().AuthorPage(ctx, "", models.PostFilter{}); err == nil {
 		t.Error("an empty account must not select public or ownerless posts")
 	}
 
@@ -69,9 +69,9 @@ func TestPostPageRead(t *testing.T) {
 		}
 	}
 	check(all, func(before int64) (models.PostPage, error) {
-		return models.Posts().IndexPage(ctx, before)
+		return models.Posts().IndexPage(ctx, models.PostFilter{Before: before})
 	})
 	check(mine, func(before int64) (models.PostPage, error) {
-		return models.Posts().AuthorPage(ctx, owner, before)
+		return models.Posts().AuthorPage(ctx, owner, models.PostFilter{Before: before})
 	})
 }

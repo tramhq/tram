@@ -18,97 +18,120 @@ func Index(data IndexData) view.HTML {
 	if data.Email != "" {
 		var data1 view.Data
 //line index.html:7
-		data1.Text(view.Text(routes.PostsPath()))
+		data1.Text(view.Text(data.AllPath))
 //line index.html:7
-		data1.Text(view.Text(routes.MyPostsPath()))
+		data1.Text(view.Text(data.MinePath))
 		add1(data1)
 	}
-	add2 := data0.Group()
 //line index.html:9
-	if data.LatestPath != "" {
+	data0.Text(view.Text(data.SearchPath))
+//line index.html:11
+	data0.Text(view.Text(data.Search))
+	add2 := data0.Group()
+//line index.html:13
+	if data.Search != "" {
 		var data1 view.Data
-//line index.html:10
-		data1.Text(view.Text(data.LatestPath))
+//line index.html:14
+		data1.Text(view.Text(data.SearchPath))
 		add2(data1)
 	}
 	add3 := data0.Group()
-//line index.html:12
-	if len(data.Posts) == 0 && data.LatestPath == "" {
+//line index.html:17
+	if data.LatestPath != "" {
 		var data1 view.Data
+//line index.html:18
+		data1.Text(view.Text(data.LatestPath))
 		add3(data1)
 	}
 	add4 := data0.Group()
-//line index.html:15
-	if len(data.Posts) == 0 && data.LatestPath != "" {
+//line index.html:20
+	if len(data.Posts) == 0 && data.LatestPath == "" {
 		var data1 view.Data
+		add5 := data1.Group()
+//line index.html:21
+		if data.Search != "" {
+			var data2 view.Data
+			add5(data2)
+			data1.Group() // empty else branch
+		} else {
+			add6 := data1.Group()
+			var data2 view.Data
+			add6(data2)
+		}
 		add4(data1)
 	}
-	add5 := data0.Group()
-//line index.html:18
+	add7 := data0.Group()
+//line index.html:27
+	if len(data.Posts) == 0 && data.LatestPath != "" {
+		var data1 view.Data
+		add7(data1)
+	}
+	add8 := data0.Group()
+//line index.html:30
 	for _, p := range data.Posts {
 		var data1 view.Data
-//line index.html:20
+//line index.html:32
 		data1.Text(view.Text(p.PublishedDate()))
-//line index.html:21
+//line index.html:33
 		data1.Text(view.Text(p.Published()))
-//line index.html:21
+//line index.html:33
 		data1.Text(view.Text(routes.ArchivePath(p.ArchiveMonth())))
-//line index.html:21
+//line index.html:33
 		data1.Text(view.Text(p.Published()))
-//line index.html:23
+//line index.html:35
 		data1.Text(view.Text(routes.PostPath(p.ID)))
-//line index.html:23
+//line index.html:35
 		data1.Text(view.Text(p.Title))
-		add5(data1)
+		add8(data1)
 	}
-	add6 := data0.Group()
-//line index.html:26
+	add9 := data0.Group()
+//line index.html:38
 	if data.OlderPath != "" {
 		var data1 view.Data
-//line index.html:27
+//line index.html:39
 		data1.Text(view.Text(data.OlderPath))
-		add6(data1)
+		add9(data1)
 	}
-	add7 := data0.Group()
-//line index.html:33
+	add10 := data0.Group()
+//line index.html:45
 	if data.Email == "" {
 		var data1 view.Data
-//line index.html:34
+//line index.html:46
 		data1.Text(view.Text(routes.SessionsPath()))
-		add7(data1)
+		add10(data1)
 		data0.Group() // empty else branch
 	} else {
-		add8 := data0.Group()
+		add11 := data0.Group()
 		var data1 view.Data
-//line index.html:36
+//line index.html:48
 		data1.Text(view.Text(routes.DraftsPath()))
-//line index.html:37
+//line index.html:49
 		data1.Text(view.Text(routes.SignOutsPath()))
-//line index.html:38
+//line index.html:50
 		data1.Text(view.Text(data.Token))
-//line index.html:39
+//line index.html:51
 		data1.Text(view.Text(data.Email))
-//line index.html:42
+//line index.html:54
 		data1.Text(view.Text(routes.PostsPath()))
-//line index.html:43
+//line index.html:55
 		data1.Text(view.Text(data.Token))
-		add9 := data1.Group()
-//line index.html:44
+		add12 := data1.Group()
+//line index.html:56
 		if data.Message != "" {
 			var data2 view.Data
-//line index.html:45
+//line index.html:57
 			data2.Text(view.Text(data.Message))
-			add9(data2)
+			add12(data2)
 		}
-//line index.html:47
+//line index.html:59
 		data1.Text(view.Text(data.Draft.Title))
-//line index.html:48
+//line index.html:60
 		data1.Text(view.Text(data.Draft.Byline))
-//line index.html:49
+//line index.html:61
 		data1.Text(view.Text(data.ReadingMinutes))
-//line index.html:51
+//line index.html:63
 		data1.Text(view.Text(data.Draft.Body))
-		add8(data1)
+		add11(data1)
 	}
 //line index.html:2
 	return layouts.Page(data.Title, templateIndex.Render(data0))
@@ -120,16 +143,28 @@ var templateIndex = view.MustParse("index.html", `<div class="columns">
     {{range index . 1}}
       <p><a href="{{index . 0}}">All posts</a> · <a href="{{index . 1}}">My posts</a></p>
     {{end}}
-    {{range index . 2}}
+    <form class="title-search" role="search" aria-labelledby="search-label" method="get" action="{{index . 2}}">
+      <label id="search-label" for="title-query">Search titles (case-sensitive)</label>
+      <input id="title-query" type="search" name="q" value="{{index . 3}}" autocomplete="off">
+      <button>Search</button>
+      {{range index . 4}}
+        <a href="{{index . 0}}">Clear search</a>
+      {{end}}
+    </form>
+    {{range index . 5}}
       <p><a href="{{index . 0}}">Latest posts</a></p>
     {{end}}
-    {{range index . 3}}
-      <p>No posts yet.</p>
+    {{range index . 6}}
+      {{range index . 0}}
+        <p>No matching posts.</p>
+      {{end}}{{range index . 1}}
+        <p>No posts yet.</p>
+      {{end}}
     {{end}}
-    {{range index . 4}}
+    {{range index . 7}}
       <p>No older posts.</p>
     {{end}}
-    {{range index . 5}}
+    {{range index . 8}}
       <article>
         <time datetime="{{index . 0}}">
           <a aria-label="{{index . 1}} monthly archive" href="{{index . 2}}">{{index . 3}}</a>
@@ -137,16 +172,16 @@ var templateIndex = view.MustParse("index.html", `<div class="columns">
         <h2><a href="{{index . 4}}">{{index . 5}}</a></h2>
       </article>
     {{end}}
-    {{range index . 6}}
+    {{range index . 9}}
       <p><a href="{{index . 0}}">Older posts</a></p>
     {{end}}
   </section>
   <section class="publishing">
     <h2>New post</h2>
     <p>Anyone can read your post and download its text and attached file.</p>
-    {{range index . 7}}
+    {{range index . 10}}
       <p><a href="{{index . 0}}">Sign in</a> to publish a post.</p>
-    {{end}}{{range index . 8}}
+    {{end}}{{range index . 11}}
       <p>Still writing? <a href="{{index . 0}}">My draft</a> is private.</p>
       <form method="post" action="{{index . 1}}" class="account">
         <input type="hidden" name="_csrf" value="{{index . 2}}">

@@ -4,13 +4,25 @@
   <section>
     <h1>{{ data.Title }}</h1>
     {{ if data.Email != "" }}
-      <p><a href="{{ routes.PostsPath() }}">All posts</a> · <a href="{{ routes.MyPostsPath() }}">My posts</a></p>
+      <p><a href="{{ data.AllPath }}">All posts</a> · <a href="{{ data.MinePath }}">My posts</a></p>
     {{ end }}
+    <form class="title-search" role="search" aria-labelledby="search-label" method="get" action="{{ data.SearchPath }}">
+      <label id="search-label" for="title-query">Search titles (case-sensitive)</label>
+      <input id="title-query" type="search" name="q" value="{{ data.Search }}" autocomplete="off">
+      <button>Search</button>
+      {{ if data.Search != "" }}
+        <a href="{{ data.SearchPath }}">Clear search</a>
+      {{ end }}
+    </form>
     {{ if data.LatestPath != "" }}
       <p><a href="{{ data.LatestPath }}">Latest posts</a></p>
     {{ end }}
     {{ if len(data.Posts) == 0 && data.LatestPath == "" }}
-      <p>No posts yet.</p>
+      {{ if data.Search != "" }}
+        <p>No matching posts.</p>
+      {{ else }}
+        <p>No posts yet.</p>
+      {{ end }}
     {{ end }}
     {{ if len(data.Posts) == 0 && data.LatestPath != "" }}
       <p>No older posts.</p>

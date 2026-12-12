@@ -3,7 +3,9 @@ package controllers
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"example.com/blog/app/models"
 	"example.com/blog/app/views/posts"
@@ -20,45 +22,64 @@ func (c *PostsController) Index(ctx *app.Context) error {
 	if err != nil {
 		return err
 	}
-	before, ok := postCursor(ctx)
+	filter, ok := postFilter(ctx)
 	if !ok {
 		return ctx.TextStatus(http.StatusBadRequest, "Invalid page")
 	}
-	data, err := allPosts(ctx, session, before)
+	data, err := allPosts(ctx, session, filter)
 	if err != nil {
 		return err
 	}
 	return ctx.HTML(posts.Index(data))
 }
 
-func allPosts(ctx *app.Context, session auth.Session, before int64) (posts.IndexData, error) {
-	page, err := models.Posts().IndexPage(ctx, before)
+func allPosts(ctx *app.Context, session auth.Session, filter models.PostFilter) (posts.IndexData, error) {
+	page, err := models.Posts().IndexPage(ctx, filter)
 	if err != nil {
 		return posts.IndexData{}, err
 	}
-	return postIndex(session, "Posts", routes.PostsPath(), before, page), nil
+	return postIndex(session, "Posts", routes.PostsPath(), filter, page), nil
 }
 
-func postCursor(ctx *app.Context) (int64, bool) {
+func postFilter(ctx *app.Context) (models.PostFilter, bool) {
 	query, err := ctx.Query()
-	if err != nil {
-		return 0, false
+	if err != nil || len(query["q"]) > 1 {
+		return models.PostFilter{}, false
 	}
-	values := query["before"]
-	if len(values) == 0 {
-		return 0, true
+	title := query.Get("q")
+	// A single-line search input strips carriage returns and line feeds.
+	if strings.ContainsAny(title, "\r\n") || db.ValidateText(title) != nil {
+		return models.PostFilter{}, false
 	}
-	before, err := strconv.ParseUint(values[0], 10, 63)
-	return int64(before), len(values) == 1 && err == nil && before > 0
+	filter := models.PostFilter{TitleContains: title}
+	if values := query["before"]; len(values) > 0 {
+		before, err := strconv.ParseUint(values[0], 10, 63)
+		if len(values) != 1 || err != nil || before == 0 {
+			return models.PostFilter{}, false
+		}
+		filter.Before = int64(before)
+	}
+	return filter, true
 }
 
-func postIndex(session auth.Session, title, path string, before int64, page models.PostPage) posts.IndexData {
-	data := posts.IndexData{Title: title, Posts: page.Posts, Email: session.Email, Token: session.FormToken}
-	if before != 0 {
-		data.LatestPath = path
+func postIndex(session auth.Session, title, path string, filter models.PostFilter, page models.PostPage) posts.IndexData {
+	query := url.Values{}
+	var suffix string
+	if filter.TitleContains != "" {
+		query.Set("q", filter.TitleContains)
+		suffix = "?" + query.Encode()
+	}
+	data := posts.IndexData{
+		Title: title, Posts: page.Posts, Email: session.Email, Token: session.FormToken,
+		SearchPath: path, Search: filter.TitleContains,
+		AllPath: routes.PostsPath() + suffix, MinePath: routes.MyPostsPath() + suffix,
+	}
+	if filter.Before != 0 {
+		data.LatestPath = path + suffix
 	}
 	if page.NextBefore != 0 {
-		data.OlderPath = path + "?before=" + strconv.FormatInt(page.NextBefore, 10)
+		query.Set("before", strconv.FormatInt(page.NextBefore, 10))
+		data.OlderPath = path + "?" + query.Encode()
 	}
 	return data
 }
@@ -75,7 +96,7 @@ func (c *PostsController) Create(ctx *app.Context, params models.PostParams) err
 		if !errors.As(err, &invalid) || db.ValidateText(params.Title, params.Byline, params.Body) != nil {
 			return err
 		}
-		data, err := allPosts(ctx, session, 0)
+		data, err := allPosts(ctx, session, models.PostFilter{})
 		if err != nil {
 			return err
 		}

@@ -12,9 +12,9 @@ func Page(title string, content view.HTML) view.HTML {
 	var data0 view.Data
 //line page.html:7
 	data0.Text(view.Text(title))
-//line page.html:50
+//line page.html:53
 	data0.Text(view.Text(routes.PostsPath()))
-//line page.html:51
+//line page.html:54
 	data0.Include(content)
 	return templatePage.Render(data0)
 }
@@ -56,6 +56,9 @@ input,textarea,button { font: 1rem/1.5 system-ui,sans-serif; padding: .65rem; bo
 input,textarea { width: 100%; display: block; margin-top: .35rem; border: 1px solid #88928d; resize: vertical }
 button { padding-inline: 1.3rem; cursor: pointer; border: 0; background: #9f351d; color: white; font-weight: 600 }
 button:hover { background: #74230f }
+.title-search { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; padding: 0; background: none }
+.title-search label { flex-basis: 100%; margin: 0 }
+.title-search input { flex: 1 1 10rem; min-width: 0; margin: 0 }
 .publishing { background: #eeefe8; padding: 1.5rem; border-radius: .5rem }
 .publishing p { margin-bottom: 0 }
 .publishing form { padding: 0 }

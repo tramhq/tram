@@ -311,15 +311,18 @@ The [review form](blog/app/views/publications/index.html) submits a session toke
 
 Open [All posts](http://127.0.0.1:3000/posts). Select a date for the month's archive, or sign in and follow **My posts** for work by that account. An author can share a byline with someone else. Only the account saved on a post determines whose list it appears on.
 
-The [index](blog/app/views/posts/index.html) displays 20 titles at a time. **Older posts** uses the last visible ID as the boundary. If somebody publishes while you read, the next page starts below the same title. **Latest posts** returns to the start.
+Search for part of a title, such as [50%](http://127.0.0.1:3000/posts?q=50%25). The search is case-sensitive. A plus sign, an underscore and a percent sign mean exactly what you type. You can share a search by copying the URL, even on a page of older results. **My posts** uses the account opening the link. Drafts stay out of both lists. Submitted terms remain in the browser’s history.
 
-The [public controller](blog/app/controllers/posts.go) reads a single positive `before` value from `ctx.Query()`. The [author controller](blog/app/controllers/my_posts.go) gets the author ID from the session. Each calls a method in [the app's model package](blog/app/models/post_page.go).
+The [index](blog/app/views/posts/index.html) shows 20 matching titles at a time. **Older posts** starts below the last visible ID. A newer publication cannot push that post onto the next page. **Latest posts**, **All posts** and **My posts** keep the search and start over. **Clear search** removes it.
+
+The [controller](blog/app/controllers/posts.go) reads the search and page boundary with `ctx.Query()`. It accepts at most one `q` and one positive `before`. The [author controller](blog/app/controllers/my_posts.go) takes the account from the session. Both pass a [filter](blog/app/models/post_page.go) to the same query.
 
 ```go
-page, err := models.Posts().AuthorPage(ctx, session.ID, before)
+filter := models.PostFilter{TitleContains: "50%", Before: before}
+page, err := models.Posts().AuthorPage(ctx, session.ID, filter)
 ```
 
-Pass zero from Go to get the first page. A nonzero `page.NextBefore` gives the next link. The query returns only IDs, titles and creation times. A [migration](blog/db/migrate/2026121104_index_posts_by_author.go) adds the index with `m.AddIndex("posts", "author_id", "id")`. Plan a migration window on a busy site. [D74](DECISIONS.md#d74-find-one-authors-posts-by-account-and-position) records the read and write costs.
+Use `models.PostFilter{}` for the first page without a search. A nonzero `page.NextBefore` gives the next boundary. The query returns IDs, titles and creation times. A [migration](blog/db/migrate/2026121104_index_posts_by_author.go) adds the index with `m.AddIndex("posts", "author_id", "id")`. Plan a migration window on a busy site. [D74](DECISIONS.md#d74-find-one-authors-posts-by-account-and-position) records the read and write costs. A [title fragment](DECISIONS.md#d96-find-a-post-by-part-of-its-title) can still require scanning many titles.
 
 ### Correct a published title
 
@@ -767,7 +770,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
 | `watchtrace` | Run separately to [break down a live build](DECISIONS.md#trace-a-running-build) on each save. Recording Go’s action graph adds work. Regular checks and app builds leave it off. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. |
-| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Go Back](internal/check/post_history.go) to check the blank forms. |
+| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |

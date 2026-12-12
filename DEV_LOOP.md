@@ -1328,3 +1328,23 @@ The new diagnostic caught a view edit of 2,555 ms. Go spent 66 ms before its fir
 | Final | 4,533 / 2,768 / 1,557 / 1,499 / 1,991 | 1,407 / 1,681 / 1,538 / 1,457 / 1,642 | 1,133 / 1,511 / 1,090 |
 
 The first build in the last row also spent 2,902 ms in the linker without an intentional delay there. The check refused stale, missing and malformed records and duplicate links. Removing the third graph after a successful build still let the new page load and both recoveries complete. Corrupting only the optional install kept the link breakdown. Five ordinary development builds used no graph flag.
+
+## Finding a title
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/7a475558b49457a10bf77531ac4dd6df44e729e3). The next three cover [PR 13](https://github.com/tramhq/tram/pull/13) on its proposed merge. The new app reached a saved browser reply in 3.798 seconds and 4.418 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49009032216/job/150743428173) | 584 / 594 | 557 / 567 | 634 / 666 | 605 / 609 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49009032329/job/150743428391) | — | — | 455 / 489 | 453 / 472 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49013299640/job/150757482851) | 660 / 711 | 616 / 628 | 718 / 728 | 676 / 686 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49013299600/job/150757482969) | — | — | 435 / 442 | 439 / 451 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49013299595/job/150757482580) | 1,342 / 1,437 | 1,296 / 1,391 | 1,909 / 3,286 | 1,482 / 1,555 |
+| WSL2, title search | 1,474 / 3,306 | 883 / 989 | 729 / 884 | 753 / 843 |
+| WSL2, new app | — | — | 540 / 622 | 570 / 625 |
+| WSL2, unchanged repeat | 767 / 1,044 | 660 / 851 | 694 / 703 | 639 / 682 |
+| WSL2, temporary directory in memory | 675 / 767 | 660 / 688 | 698 / 3,334 | 638 / 643 |
+
+Three direct controller saves missed on the first run. The first took 2,012 ms, with 1,503 ms between Go’s first action and linking. The second took 3,306 ms with 1,688 ms in that interval and 1,541 ms linking. On the fifth, the source write alone took 700 of 1,474 ms. All ten live saves passed. The new app saved a browser reply in 7.177 seconds.
+
+Repeating the 20 blog edits unchanged, only controller one missed at 1,044 ms. Go took 227 ms before the first action, 420 ms from there to link, 381 ms linking and 5 ms after linking. Changing only the temporary directory gave one different miss. The fifth live controller save took 3,334 ms with a 3,308 ms build. Its source write rounded to zero. Keep the ordinary storage locations. [Additional Linux trials](https://github.com/tramhq/tram/pull/13) measured how much tracing itself can cost.

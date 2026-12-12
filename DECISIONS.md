@@ -331,7 +331,7 @@ The first live HTML miss in the integrated trial took 1,102 ms. The write alone 
 
 ## D31. The query surface
 
-* **Status:** Keep app-specific reads on the model package’s query types. [D58](#d58-run-the-editors-digest-on-a-schedule) exercises an aggregate. [D69](#d69-give-an-existing-bookmark-a-typed-route) and [D73](#d73-let-an-author-find-older-posts) use a shared summary for a month and two ordered lists. Revisit reusable scopes when more than one operation needs the same filter.
+* **Status:** Keep app-specific reads on the model package’s query types. [D58](#d58-run-the-editors-digest-on-a-schedule) exercises an aggregate. [D69](#d69-give-an-existing-bookmark-a-typed-route) and [D73](#d73-let-an-author-find-older-posts) use a shared summary for a month and two ordered lists. [D96](#d96-find-a-post-by-part-of-its-title) shares one typed filter across the two lists. Revisit reusable scopes when independent queries need the same filters.
 * **Question:** what does querying look like beyond `All`, `Find`, `Create` and `Last`? Filtering, ordering, limits and reusable scopes are what a Rails developer uses ActiveRecord for most.
 * **Notes:** this is as user-visible as views, so settle it app-code-first in the reference app (Vision section 9) with one mind, not inside a generator workstream. Until then, generators reproduce only what the blog uses.
 * **Follows from:** Vision section 9; invariants 1 and 10; tie-breakers 1 and 2.
@@ -1436,3 +1436,18 @@ Each run holds one database connection and reads every linked file. It can incur
 **What belongs to the app.** A version bump leaves `main.go` alone. Follow the [manual upgrade](README.md#stop-a-linux-service). A first auth install can still replace an exact older starter, including one with CRLF endings. Compare [known versions](internal/generate/auth_boot.go) before writing. A single added comment is enough to require the custom startup path. A second install in an app with session routes still stops at the route conflict.
 
 **Proof and limits.** The [Linux check](internal/check/shutdown.go) holds the last byte of a reply. After HTTP 100 Continue it sends SIGTERM, waits for the listener to close, completes the form and requires a 303 to the post, exit status zero and one copy of the text after restart. The old executable failed. A clean Linux VM also tested keeping the body back past the deadline. The updated process exited with status 1 after five seconds, without a redirect or a saved reply. An interrupted response alone cannot tell a client whether a write committed. Check before resubmitting. Follows sections 4, 5 and 12.
+
+## D96. Find a post by part of its title
+
+A maintainer received [the blog guide](blog/README.md) and a reader’s request to find an old title, switch between all posts and one author’s work, and share a page of results. The first gap in the guide was how to read a query on a GET request. Use `ctx.Query()` and Go’s `net/url` for links. The [view](blog/app/views/posts/index.html) submits a regular search form. The same guidance goes in [new apps](internal/project/starter/README.md.tmpl).
+
+```go
+filter := models.PostFilter{TitleContains: "a+b", Before: before}
+page, err := models.Posts().AuthorPage(ctx, session.ID, filter)
+```
+
+[D73](#d73-let-an-author-find-older-posts) used a single cursor. Both lists now take one typed [filter](blog/app/models/post_page.go). Replacing the cursor in this blog costs a change to its callers. In return the two lists and their links carry the same value. The first attempt added two more methods for the title variants. A chain of reusable scopes would need another query type. This is still one projection and one ordering. Keep these reads in the app and leave [D31](#d31-the-query-surface) open. Account identity comes only from the signed-in session and stays separate from anything in a link.
+
+Match a literal fragment, preserving case and spaces. Reject repeated or malformed values, including line breaks the single-line control would drop. Bind the fragment and compare the title with the result of removing it. SQL `LIKE` has wildcard and case rules that would surprise readers. SQLite’s `instr` and PostgreSQL’s `strpos` would need separate queries. Both engines support `replace` on the blog’s schema. It can scan many titles and construct a replacement string per row. Measure before adopting this example for a large catalogue. Custom collations are untested.
+
+[Controller tests](blog/app/controllers/title_search_test.go) first found unrelated titles and the wrong page boundary. The [browser check](internal/check/post_history.go) caught Chrome restoring an unsent search after an account switch. The input now asks the browser to disable autocomplete. A submitted search remains part of the URL. A saved link to **My posts** always uses the current account. Regenerate after editing the HTML and run the tests. No database change or framework query API is required. Follows from sections 1, 5, 6 and 9.
