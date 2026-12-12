@@ -32,6 +32,11 @@ func postHistory(ctx context.Context, s *server, binary, database, password stri
 			return err
 		}
 	}
+	if err := withBrowser(ctx, func(tab context.Context) error {
+		return savedPosts(tab, s, password, email, next)
+	}); err != nil {
+		return err
+	}
 	err = withBrowser(ctx, func(tab context.Context) error {
 		if err := loginInChrome(tab, s, password); err != nil {
 			return browserFailure(tab, "signing in before switching authors")
@@ -175,7 +180,7 @@ func backAfterSwitch(tab context.Context) error {
 	}
 	clean, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
 		const fields = document.querySelectorAll('form[method=post][action="/posts"] :is(input:not([type=hidden]), textarea)')
-		const list = location.pathname === "/posts" || location.pathname === "/my_posts"
+		const list = ["/posts", "/my_posts", "/bookmarks"].includes(location.pathname)
 		const term = new URLSearchParams(location.search).get("q") ?? ""
 		return !document.body.innerText.includes(%q) && document.querySelector('input[name=email]')?.value !== %q &&
 			!Array.from(fields).some(field => field.value) &&

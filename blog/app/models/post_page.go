@@ -17,34 +17,40 @@ type PostSummary struct {
 
 const selectSummaries = "SELECT id, title, created_at FROM posts"
 
-func scanSummary(row db.Scanner) (PostSummary, error) {
-	var p PostSummary
-	err := row.Scan(&p.ID, &p.Title, &p.CreatedAt)
-	return p, err
-}
-
 type PostPage struct {
 	Posts      []PostSummary
 	NextBefore int64 // Zero on the last page.
 }
 
 type PostFilter struct {
-	Before        int64  // Zero starts at the latest posts.
+	Before        int64  // A bookmark ID for saved posts, a post ID elsewhere. Zero starts at the latest.
 	TitleContains string // Literal and case-sensitive. Empty matches all titles.
 }
 
 func (PostQuery) IndexPage(ctx db.Context, filter PostFilter) (PostPage, error) {
-	return postPage(ctx, "", filter)
+	return postList{}.page(ctx, filter)
 }
 
 func (PostQuery) AuthorPage(ctx db.Context, accountID string, filter PostFilter) (PostPage, error) {
 	if accountID == "" {
 		return PostPage{}, errors.New("an author page requires an account")
 	}
-	return postPage(ctx, accountID, filter)
+	return postList{authorID: accountID}.page(ctx, filter)
 }
 
-func postPage(ctx db.Context, accountID string, filter PostFilter) (PostPage, error) {
+func (PostQuery) SavedPage(ctx db.Context, readerID string, filter PostFilter) (PostPage, error) {
+	if err := (BookmarkParams{ReaderID: readerID}).Validate(); err != nil {
+		return PostPage{}, err
+	}
+	return postList{readerID: readerID}.page(ctx, filter)
+}
+
+type postList struct {
+	authorID string
+	readerID string
+}
+
+func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
 	const size = 20
 	query := selectSummaries
 	var args []any
@@ -53,11 +59,18 @@ func postPage(ctx db.Context, accountID string, filter PostFilter) (PostPage, er
 		return "$" + strconv.Itoa(len(args))
 	}
 	var filters []string
-	if accountID != "" {
-		filters = append(filters, "author_id = "+bind(accountID))
+	order := "id"
+	if list.readerID != "" {
+		query = `SELECT posts.id, posts.title, posts.created_at, bookmarks.id AS bookmark_id
+			FROM bookmarks JOIN posts ON posts.id = bookmarks.post_id`
+		order = "bookmarks.id"
+		filters = append(filters, "bookmarks.reader_id = "+bind(list.readerID))
+	} else if list.authorID != "" {
+		filters = append(filters, "author_id = "+bind(list.authorID))
 	}
 	if filter.Before != 0 {
-		filters = append(filters, "id < "+bind(filter.Before))
+		// Compare positions directly so a removal or re-save cannot move an older link.
+		filters = append(filters, order+" < "+bind(filter.Before))
 	}
 	if filter.TitleContains != "" {
 		// Removing a literal substring changes the title only if it occurs.
@@ -67,19 +80,30 @@ func postPage(ctx db.Context, accountID string, filter PostFilter) (PostPage, er
 	if len(filters) > 0 {
 		query += " WHERE " + strings.Join(filters, " AND ")
 	}
-	query += " ORDER BY id DESC LIMIT " + strconv.Itoa(size+1)
+	query += " ORDER BY " + order + " DESC LIMIT " + strconv.Itoa(size+1)
 	rows, err := ctx.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return PostPage{}, err
 	}
-	posts, err := db.Collect(rows, scanSummary)
-	if err != nil {
-		return PostPage{}, err
+	defer rows.Close()
+	var page PostPage
+	var before int64
+	for rows.Next() {
+		if len(page.Posts) == size {
+			page.NextBefore = before
+			break
+		}
+		var p PostSummary
+		if list.readerID != "" {
+			err = rows.Scan(&p.ID, &p.Title, &p.CreatedAt, &before)
+		} else {
+			err = rows.Scan(&p.ID, &p.Title, &p.CreatedAt)
+			before = p.ID
+		}
+		if err != nil {
+			return PostPage{}, err
+		}
+		page.Posts = append(page.Posts, p)
 	}
-	page := PostPage{Posts: posts}
-	if len(posts) > size {
-		page.Posts = posts[:size]
-		page.NextBefore = posts[size-1].ID
-	}
-	return page, nil
+	return page, rows.Err()
 }

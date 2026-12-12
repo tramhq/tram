@@ -92,7 +92,7 @@ func TestArchiveRead(t *testing.T) {
 	}
 }
 
-func (r *summaryRead) summaryCount(t *testing.T) int {
+func (r *summaryRead) summaryCount(t *testing.T, extra ...string) int {
 	t.Helper()
 	rows, err := r.Executor.QueryContext(r, r.query, r.args...)
 	if err != nil {
@@ -103,7 +103,7 @@ func (r *summaryRead) summaryCount(t *testing.T) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(columns, []string{"id", "title", "created_at"}) {
+	if !slices.Equal(columns, append([]string{"id", "title", "created_at"}, extra...)) {
 		t.Errorf("unexpected summary columns %v", columns)
 	}
 	n := 0

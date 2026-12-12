@@ -159,7 +159,7 @@ func authors(ctx context.Context, dir string) error {
 		if err := postHistory(ctx, s, binary, database, password); err != nil {
 			return err
 		}
-		fmt.Println("Verified Chrome publishing, title search across pages and authors, My posts, post ownership, two-tab title corrections, guest replies, form protection, session revocation and blank posts and replies after switching authors and going Back")
+		fmt.Println("Verified Chrome publishing, title search across pages and authors, private saved posts, My posts, post ownership, two-tab title corrections, guest replies, form protection, session revocation and blank posts and replies after switching authors and going Back")
 		return nil
 	})
 }
@@ -293,7 +293,7 @@ func browserAuthor(tab context.Context, s *server, password string) error {
 		return fmt.Errorf("signing out in Chrome: %w", err)
 	}
 	guest, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`location.pathname === "/posts" &&
-		!document.querySelector('a[href="/my_posts"], a[href="/drafts"], form[method=post][action="/posts"], form[action="/sign_outs"]') &&
+		!document.querySelector('a[href="/my_posts"], a[href="/bookmarks"], a[href="/drafts"], form[method=post][action="/posts"], form[action="/sign_outs"]') &&
 		!document.body.innerText.includes(%q)`, authorEmail)))
 	if err != nil {
 		return err

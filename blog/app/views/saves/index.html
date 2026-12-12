@@ -1,0 +1,19 @@
+{{ view Index(post models.Post, saved bool, token string) }}
+{{ layout layouts.Page("Reading list") }}
+<div class="story">
+  <a href="{{ routes.PostPath(post.ID) }}">← Back to post</a>
+  <section>
+    <h1>{{ post.Title }}</h1>
+    <p>Only you can see your <a href="{{ routes.BookmarksPath() }}">saved posts</a>.</p>
+    <form method="post" action="{{ routes.PostSavesPath(post.ID) }}" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{ token }}">
+      {{ if saved }}
+        <input type="hidden" name="saved" value="false">
+        <button>Remove from saved posts</button>
+      {{ else }}
+        <input type="hidden" name="saved" value="true">
+        <button>Save for later</button>
+      {{ end }}
+    </form>
+  </section>
+</div>

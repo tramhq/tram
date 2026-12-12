@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+
+	"github.com/chromedp/chromedp"
+)
+
+// Both readers save the same post. Removing it from the second reader's
+// list must leave it in the first reader's list.
+func savedPosts(tab context.Context, s *server, password, email, next string) error {
+	const title = searchTerm + " part 0"
+	if err := loginInChrome(tab, s, password); err != nil {
+		return browserFailure(tab, "signing in to save a post")
+	}
+	if err := submitForm(tab, "finding an older post", "article h2 a",
+		chromedp.SendKeys(chromedp.CSS("input[name=q]"), title),
+		chromedp.Click(chromedp.CSS("form[role=search] button"))); err != nil {
+		return err
+	}
+	if err := submitForm(tab, "opening the older post", "article h1", chromedp.Click(chromedp.CSS("article h2 a"))); err != nil {
+		return err
+	}
+	post, err := chromedp.Run(tab, chromedp.Evaluate[string](`location.pathname`))
+	if err != nil || !regexp.MustCompile(`^/posts/[1-9][0-9]*$`).MatchString(post) {
+		return browserFailure(tab, "expected a public post URL")
+	}
+	list := func(email string, count int) error {
+		ok, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+			const links = document.querySelectorAll("article h2 a")
+			const title = %q
+			return location.pathname === "/bookmarks" && !location.search &&
+				document.body.innerText.includes("Signed in as " + %q) &&
+				links.length === %d && (links.length ? links[0].getAttribute("href") === %q &&
+					links[0].innerText === title : !document.body.innerText.includes(title))
+		})()`, title, email, count, post)))
+		if err != nil || !ok {
+			return browserFailure(tab, fmt.Sprintf("expected %d saved posts for the current reader", count))
+		}
+		return nil
+	}
+	change := func(label, reader string, count int) error {
+		link := chromedp.CSS(`a[href="` + post + `/saves"]`)
+		visible, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`!!document.querySelector(%q)?.getClientRects().length`, link)))
+		if err != nil || !visible {
+			return browserFailure(tab, "missing reading list link for the signed-in reader")
+		}
+		button := chromedp.CSS(`form[method=post][action="` + post + `/saves"] button`)
+		if err := submitForm(tab, "opening the reading list form", button, chromedp.Click(link)); err != nil {
+			return err
+		}
+		if text, err := chromedp.Run(tab, chromedp.Text(button)); err != nil || text != label {
+			return browserFailure(tab, "expected "+label+" on the reading list form")
+		}
+		if err := submitForm(tab, label, "input[name=q]", chromedp.Click(button)); err != nil {
+			return err
+		}
+		return list(reader, count)
+	}
+	if err := change("Save for later", authorEmail, 1); err != nil {
+		return err
+	}
+	if err := chromedp.Do(tab, chromedp.SendKeys(chromedp.CSS("input[name=q]"), "unfinished")); err != nil {
+		return browserFailure(tab, "starting a private search")
+	}
+	if err := switchAndReturn(tab, email, next, ""); err != nil {
+		return err
+	}
+	if err := list(email, 0); err != nil {
+		return err
+	}
+	if err := chromedp.Do(tab, chromedp.Navigate(s.url+post)); err != nil {
+		return browserFailure(tab, "opening the same public post as another reader")
+	}
+	if err := change("Save for later", email, 1); err != nil {
+		return err
+	}
+	if err := change("Remove from saved posts", email, 0); err != nil {
+		return err
+	}
+	signOut := func() error {
+		return submitForm(tab, "signing out after viewing saved posts", `a[href="/sessions"]`,
+			chromedp.Click(chromedp.CSS(`form[action="/sign_outs"] button`)))
+	}
+	if err := signOut(); err != nil {
+		return err
+	}
+	if err := loginFromPosts(tab, authorEmail, password); err != nil {
+		return browserFailure(tab, "returning as the first reader")
+	}
+	if err := submitForm(tab, "reopening saved posts", "input[name=q]", chromedp.Click(chromedp.CSS(`a[href="/bookmarks"]`))); err != nil {
+		return err
+	}
+	if err := list(authorEmail, 1); err != nil {
+		return err
+	}
+	if err := signOut(); err != nil {
+		return err
+	}
+	if err := goBack(tab); err != nil {
+		return err
+	}
+	guest, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`location.pathname === "/bookmarks" &&
+		!document.body.innerText.includes(%q) && !document.body.innerText.includes(%q) &&
+		!document.querySelector("article, input[name=q]")`, authorEmail, title)))
+	if err != nil || !guest {
+		return browserFailure(tab, "expected no saved posts after signing out and going Back")
+	}
+	return nil
+}

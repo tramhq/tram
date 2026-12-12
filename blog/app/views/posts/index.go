@@ -9,6 +9,8 @@ type IndexData struct {
 	SearchPath string
 	AllPath    string
 	MinePath   string
+	SavedPath  string
+	SavedOnly  bool
 	LatestPath string
 	OlderPath  string
 	Email      string
@@ -17,4 +19,11 @@ type IndexData struct {
 	Message        string
 	Draft          models.PostParams
 	ReadingMinutes string
+}
+
+func (data IndexData) LayoutClass() string {
+	if data.SavedOnly {
+		return "story"
+	}
+	return "columns"
 }
