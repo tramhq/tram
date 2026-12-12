@@ -32,19 +32,12 @@ var Routes = route.Map{
 }
 `)
 	write("app/controllers/posts.go", `package controllers
-import (
-	"database/sql"
-	"errors"
-	"github.com/tramhq/tram/app"
-)
+import "github.com/tramhq/tram/app"
 type PostsController struct{}
 func (*PostsController) Show(ctx *app.Context, id int64) error {
 	var title string
 	if err := ctx.DB().QueryRowContext(ctx, "SELECT title FROM posts WHERE id = $1 AND published = TRUE", id).Scan(&title); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return sql.ErrNoRows
-		}
-		return errors.New("cannot read post")
+		return err
 	}
 	return ctx.TextStatus(200, title)
 }
@@ -71,6 +64,8 @@ func TestPosts(t *testing.T) {
 		reader.Get("/posts/10").AssertStatus(404)
 		reader.Get("/posts/11").AssertStatus(404)
 	}
+	source.Exec("INSERT INTO posts VALUES (12, NULL, TRUE)")
+	reader.Get("/posts/12").AssertStatus(500).AssertBody("Internal Server Error\n")
 	reader.Get("/posts/invalid").AssertStatus(404)
 	reader.Request("POST", "/posts/7").AssertStatus(405)
 }

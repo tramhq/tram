@@ -48,12 +48,7 @@ Run `go tool tram test`. The new controller is missing. Add it in `app/controlle
 ```go
 package controllers
 
-import (
-    "database/sql"
-    "errors"
-
-    "github.com/tramhq/tram/app"
-)
+import "github.com/tramhq/tram/app"
 
 type PostsController struct{}
 
@@ -61,17 +56,14 @@ func (*PostsController) Show(ctx *app.Context, id int64) error {
     var title string
     err := ctx.DB().QueryRowContext(ctx,
         "SELECT title FROM posts WHERE id = $1 AND published = TRUE", id).Scan(&title)
-    if errors.Is(err, sql.ErrNoRows) {
-        return sql.ErrNoRows
-    }
     if err != nil {
-        return errors.New("cannot read post")
+        return err
     }
     return ctx.TextStatus(200, title)
 }
 ```
 
-Missing and private rows both return 404. The server logs unexpected errors. A driver error can contain private values, so return a fixed message. Format, regenerate, test and build from the app root.
+Missing and private rows both return 404. For unexpected controller errors, Tram logs the registered route and the stage of the failure. Use `go tool tram routes` to find the action. A database error can contain private data. Avoid logging the error yourself. Format, regenerate, test and build from the app root.
 
 ```sh
 gofmt -w config/routes.go app/controllers/posts*.go

@@ -1512,3 +1512,37 @@ The WSL2 new app saved its first reply in 8.921 seconds. The first blog trial ov
 On [the first push run](https://github.com/tramhq/tram/actions/runs/49023290841/job/150789785751) the race checks passed. In the SQLite development server a blank reply reached 422, then Chrome reported a failed fetch. The proxy logged a closed connection during the response. The original form stayed in place for five seconds. [Only the failed job ran again](https://github.com/tramhq/tram/actions/runs/49023290841/job/150792331323), on the same commit. It passed both database engines, both cache modes and container replacement. A deliberately truncated 422 reproduced the browser result locally. We could not establish the cause of the original closure.
 
 Two local repeats of the unmodified SQLite live check passed. A third failed earlier in the standalone binary with a pending POST and a slow posts index. An independent trial using temporary storage in memory completed 108 blank submissions from 18 fresh sets of three browser sessions on the development server. Those observations describe different failures. A pending POST does not explain losing the body of a 422.
+
+## Diagnosing a controller failure
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/a55f8844d89beb48c2dd82f460695e95a72912ea). The next three cover [PR 21](https://github.com/tramhq/tram/pull/21) on its proposed merge. The new app reached a saved browser reply in 15.847 seconds and 13.078 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49023290841/job/150792333722) | 681 / 685 | 666 / 688 | 749 / 775 | 690 / 699 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49023290796/job/150789785510) | — | — | 388 / 394 | 389 / 399 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49024923817/job/150795101972) | 690 / 722 | 664 / 666 | 762 / 772 | 713 / 740 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49024923885/job/150795102031) | — | — | 510 / 521 | 506 / 512 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49024923880/job/150795101902) | 1,273 / 1,357 | 1,220 / 1,247 | 1,344 / 1,373 | 1,262 / 1,283 |
+| WSL2 blog | 651 / 688 | 634 / 680 | 728 / 733 | 642 / 662 |
+| WSL2 new app | — | — | 556 / 1,964 | 538 / 558 |
+| WSL2 new app, unchanged | — | — | 551 / 627 | 550 / 689 |
+
+On WSL2 the new app saved its first browser reply in 6.412 seconds. The first live controller edit took 1,964 ms. Writing the temporary file and renaming it over the controller took 1,400 ms of that. Generation began 1,406 ms after the start of the save. Repeating the new app benchmark unchanged reached the saved reply in 5.060 seconds. All ten saves passed on that run.
+
+[The earlier failed 422](#getting-help-in-the-app) prompted a check with a disposable proxy on SQLite. Returning only part of the invalid reply produced the same browser state. Chrome reported incomplete chunked encoding in that trial and a length mismatch when a second trial advertised a fixed response length. Canceling the fetch intentionally after the headers gave a separate cancellation signal. The new diagnostic distinguishes these cases if Chrome has already reported a failure. It can still show a pending request. The original connection closure remains unexplained.
+
+### Review time after moving Phase 3
+
+Measure all five checks from the first job’s creation to the final completion, [as before](#how-long-review-checks-took). Each row describes one proposed merge. Times are seconds. Runner time is the sum of job durations. The race job includes Phase 3.
+
+| PR | Reference | Race job | Phase 3 within it | Windows | Full wait | Runner time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [17](https://github.com/tramhq/tram/pull/17/checks) | 284 | 265 | 98 | 191 | 287 | 803 |
+| [18](https://github.com/tramhq/tram/pull/18/checks) | 241 | 233 | 80 | 204 | 244 | 739 |
+| [19](https://github.com/tramhq/tram/pull/19/checks) | 247 | 266 | 86 | 207 | 268 | 778 |
+| [20](https://github.com/tramhq/tram/pull/20/checks) | 287 | 315 | 102 | 201 | 318 | 864 |
+| [21](https://github.com/tramhq/tram/pull/21/checks) | 306 | 226 | 80 | 192 | 309 | 795 |
+| Median | 284 | 265 | 86 | 201 | 287 | 795 |
+
+Compared with [12 earlier runs](#moving-the-live-check), the median wait fell from 355.5 to 287 seconds. Median total runner time rose from 783 to 795 seconds. Windows finished before the last Linux check every time. Keep the split. Five changes on different runners cannot establish the cause or predict a cold run. This measures review time only. The [retry on main](#getting-help-in-the-app) happened after the merge.

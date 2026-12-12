@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/chromedp/cdproto/network"
 )
 
 type stalledProbes int
@@ -46,5 +48,22 @@ func TestReaderDiagnose(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestFetchFailure(t *testing.T) {
+	for _, tc := range []struct {
+		reason   string
+		canceled bool
+		want     string
+	}{
+		{"net::ERR_INCOMPLETE_CHUNKED_ENCODING", false, " failed after 8ms (net::ERR_INCOMPLETE_CHUNKED_ENCODING, canceled=false)"},
+		{"net::ERR_ABORTED", true, " failed after 8ms (net::ERR_ABORTED, canceled=true)"},
+		{"net::ERR_ABORTED private draft", true, " failed after 8ms (unknown, canceled=true)"},
+	} {
+		failure := &network.EventLoadingFailed{ErrorText: tc.reason, Canceled: tc.canceled}
+		if got := fetchFailure(failure, 8*time.Millisecond); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }
