@@ -57,6 +57,7 @@ func RunWithDevLink(ctx context.Context, listener net.Listener, handler http.Han
 		handler.ServeHTTP(w, r)
 	})
 	server := &http.Server{Handler: tracked, ReadHeaderTimeout: 5 * time.Second}
+	closePendingOnShutdown(server)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	marker := os.Getenv(DevMarkerEnv)
@@ -91,4 +92,38 @@ func RunWithDevLink(ctx context.Context, listener net.Listener, handler http.Han
 		return nil
 	}
 	return err
+}
+
+// A client can connect without sending a request. Waiting for its first
+// headers would use the entire shutdown budget. Track only StateNew:
+// net/http calls StateActive before the handler can start reading a body.
+func closePendingOnShutdown(server *http.Server) {
+	var mu sync.Mutex
+	pending := make(map[net.Conn]struct{})
+	server.ConnState = func(c net.Conn, state http.ConnState) {
+		if state == http.StateIdle || state == http.StateHijacked {
+			return // Already removed by StateActive.
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if state != http.StateNew {
+			delete(pending, c)
+			return
+		}
+		if pending == nil {
+			// Accept raced with Shutdown closing the listener.
+			c.Close()
+			return
+		}
+		pending[c] = struct{}{}
+	}
+	server.RegisterOnShutdown(func() {
+		mu.Lock()
+		conns := pending
+		pending = nil
+		mu.Unlock()
+		for c := range conns {
+			c.Close()
+		}
+	})
 }

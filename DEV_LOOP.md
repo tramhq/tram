@@ -1562,3 +1562,23 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 | WSL2 new app | — | — | 563 / 623 | 587 / 827 |
 
 The WSL2 app reached a saved reply in 6.981 seconds. All 30 edits passed. Moving the account form into its own partial changed which generated file the rename test found first. The original assertion expected `articles/index_gen.go`. It now checks the exact path `articles/account_gen.go` along with the package mismatch, recovery message and unchanged files. The clean suite passed, including all 24 generated targets in the broken-controller recovery. [Chrome](internal/check/bookmarks.go) also checked the two accounts on both databases.
+
+## Stopping while a spare connection is open
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/06dae55138e2b3be5b33bd708c0b0802952d64ae). The next three cover [PR 23](https://github.com/tramhq/tram/pull/23) on its proposed merge. The new app reached a saved browser reply in 3.233 seconds and 4.405 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49026220634/job/150799235627) | 651 / 667 | 617 / 639 | 729 / 735 | 697 / 705 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49026220564/job/150799235169) | — | — | 383 / 405 | 376 / 425 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49026504332/job/150801984977) | 664 / 675 | 665 / 675 | 736 / 739 | 705 / 715 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49026504283/job/150800162407) | — | — | 550 / 554 | 536 / 552 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49026504339/job/150800162530) | 1,337 / 1,354 | 1,336 / 1,357 | 1,449 / 1,484 | 1,375 / 1,471 |
+| WSL2 blog | 640 / 686 | 629 / 664 | 779 / 970 | 833 / 891 |
+| WSL2 new app | — | — | 584 / 609 | 647 / 821 |
+
+All 30 WSL2 edits passed. A new app reached the saved reply in 5.501 seconds.
+
+[The first run on PR 23](https://github.com/tramhq/tram/actions/runs/49026504332/job/150800185469) failed in the SQLite SIGTERM check before timing began. The command received a 303. The process exited with a deadline error. [The unchanged reference job](https://github.com/tramhq/tram/actions/runs/49026504332/job/150801984977) passed on repeat, including restart on both databases.
+
+On the preceding merge a deliberate spare connection reproduced the same failure. In a separate local trial, delivering a login response’s headers before releasing its body led the HTTP client to dial a spare that never sent a request. The redirect took about 2 ms after SIGTERM. The process failed after 5,003 ms. With [the pending connection change](DECISIONS.md#d106-stop-with-an-unused-connection-open), another such trial closed the spare within 2 ms, received the redirect within 3 ms, exited successfully within 11 ms and found the reply once on restart. No comparable trace exists for the hosted failure. The new Linux check holds a spare connection open on every run.
