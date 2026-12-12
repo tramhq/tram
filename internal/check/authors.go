@@ -81,6 +81,10 @@ func tokenFromForm(page, path string) (string, error) {
 
 func authors(ctx context.Context, dir string) error {
 	return withDeployment(ctx, dir, func(binary, database string) (err error) {
+		password := rand.Text()
+		if err := saveDrafts(ctx, binary, database, password); err != nil {
+			return fmt.Errorf("before restart: %w", err)
+		}
 		s, err := start(ctx, filepath.Dir(binary), binary, database)
 		if err != nil {
 			return err
@@ -90,8 +94,14 @@ func authors(ctx context.Context, dir string) error {
 		if _, err := s.expect(ctx, "POST", "/posts", form, http.StatusUnauthorized); err != nil {
 			return fmt.Errorf("guest publishing: %w", err)
 		}
-		password := rand.Text()
-		author, token, err := signIn(ctx, s, binary, database, password)
+		if err := resumeDrafts(ctx, s, password); err != nil {
+			return fmt.Errorf("after restart: %w", err)
+		}
+		author, err := login(ctx, s, authorEmail, password)
+		if err != nil {
+			return err
+		}
+		token, err := author.formToken(ctx, "/posts")
 		if err != nil {
 			return err
 		}
@@ -277,7 +287,7 @@ func browserAuthor(tab context.Context, s *server, password string) error {
 		return fmt.Errorf("signing out in Chrome: %w", err)
 	}
 	guest, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`location.pathname === "/posts" &&
-		!document.querySelector('a[href="/my_posts"], form[action="/posts"], form[action="/sign_outs"]') &&
+		!document.querySelector('a[href="/my_posts"], a[href="/drafts"], form[action="/posts"], form[action="/sign_outs"]') &&
 		!document.body.innerText.includes(%q)`, authorEmail)))
 	if err != nil {
 		return err

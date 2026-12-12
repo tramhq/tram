@@ -123,6 +123,18 @@ func (m *Migrator) addColumn(table, column, definition string) error {
 // For example, AddIndex("posts", "author_id", "id") names the index
 // index_posts_on_author_id_and_id.
 func (m *Migrator) AddIndex(table string, columns ...string) error {
+	return m.addIndex(table, columns, false)
+}
+
+// AddUniqueIndex enforces uniqueness across the given columns together.
+// Use non-null columns to prevent duplicates containing NULL.
+// It uses the same name as AddIndex and fails if that name is taken
+// or existing rows violate uniqueness.
+func (m *Migrator) AddUniqueIndex(table string, columns ...string) error {
+	return m.addIndex(table, columns, true)
+}
+
+func (m *Migrator) addIndex(table string, columns []string, unique bool) error {
 	if !identifier.MatchString(table) {
 		return fmt.Errorf("invalid table name %q", table)
 	}
@@ -160,6 +172,10 @@ func (m *Migrator) AddIndex(table string, columns ...string) error {
 			return fmt.Errorf("unknown index column %q on %q", column, table)
 		}
 	}
-	_, err = m.tx.ExecContext(m.ctx, fmt.Sprintf(`CREATE INDEX "%s" ON "%s" ("%s")`, name, table, strings.Join(columns, `", "`)))
+	statement := "CREATE INDEX"
+	if unique {
+		statement = "CREATE UNIQUE INDEX"
+	}
+	_, err = m.tx.ExecContext(m.ctx, fmt.Sprintf(`%s "%s" ON "%s" ("%s")`, statement, name, table, strings.Join(columns, `", "`)))
 	return err
 }

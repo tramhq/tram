@@ -1010,3 +1010,43 @@ The [workflow change](DECISIONS.md#run-windows-on-the-proposed-merge) kept every
 On WSL2 three controller edits took 1,328, 1,468 and 1,245 ms. Three view edits took 1,510, 1,353 and 4,984 ms. On the slowest view edit, Go took 4,267 ms before its first recorded build action. Another cold build overlapped part of this run. The fourth live view edit took 2,803 ms. The new app missed on the fifth controller edit and the first four view edits at 10,994, 4,218, 1,329, 2,600 and 1,011 ms respectively. The browser reached a saved reply in 6.425 seconds. The unchanged repeat ran separately and reached it in 4.070 seconds. Keep the one-second check.
 
 The first Windows run failed at `TestGenerateAuthWithCustomStartup` because the local module proxy lacked test dependencies. It still ran all 20 edits. Repeating with the full dependency set passed correctness. Every edit in both runs exceeded a second. Windows reports timings under D29.
+
+## Opening the source
+
+[The first public commit](https://github.com/tramhq/tram/commit/bd089bed84c58f7926116f703c0e403312ff4b28) passed the [reference blog](https://github.com/tramhq/tram/actions/runs/48990395995/job/150683344952), [quality checks](https://github.com/tramhq/tram/actions/runs/48990395995/job/150683344697), [empty-directory benchmark](https://github.com/tramhq/tram/actions/runs/48990396056/job/150683344928) and [Windows](https://github.com/tramhq/tram/actions/runs/48990432334/job/150683466352). GitHub Linux reached a saved reply from an empty directory in 22.198 seconds. Each cell gives the median / worst of five edits in milliseconds.
+
+| GitHub runner | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Linux blog | 537 / 612 | 501 / 511 | 573 / 578 | 534 / 542 |
+| Linux new app | — | — | 556 / 567 | 575 / 663 |
+| Windows blog | 1,393 / 1,506 | 1,386 / 1,416 | 1,534 / 1,625 | 1,435 / 1,479 |
+
+## Editing a private draft
+
+The [editor](DECISIONS.md#d90-resume-a-private-draft) adds a generated model, a page and a pair of routes. WSL2 with Go 1.27.5 and Chrome 159 ran the blog and the separate benchmark. Cells again give median / worst in milliseconds. Each pair of rows covers 30 edits.
+
+| WSL2 run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 1,170 / 3,223 | 709 / 859 | 874 / 1,249 | 716 / 796 |
+| New app | — | — | 572 / 749 | 566 / 760 |
+| Blog unchanged | 681 / 879 | 615 / 749 | 709 / 1,138 | 653 / 831 |
+| New app unchanged | — | — | 639 / 1,018 | 625 / 652 |
+
+The first run missed the Linux budget on controller edits 1, 4 and 5 at 1,176, 3,223 and 1,170 ms and live controller edit 2 at 1,249 ms. The slowest edit spent 2,817 ms building before the link. Its source write rounded to zero. The second run missed on the first live controller edit at 1,138 ms and the new app’s second live controller edit at 1,018 ms. Their builds took 1,112 and 993 ms. The new app reached a saved browser reply in 8.202 and 5.048 seconds respectively. These are failed runs. The one-second limit still applies.
+
+We compared the normal temporary directory, a memory-backed one twice, then the normal directory again. Only `TMPDIR` changed for those middle runs. The Go build cache stayed on disk. This covered the blog, build outputs, Go’s temporary files and the new app. The normal directory was on a WSL2 virtual disk hosted on a hard drive.
+
+| WSL2 temporary storage | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Normal blog | 707 / 805 | 731 / 1,468 | 825 / 957 | 717 / 762 |
+| Normal new app | — | — | 563 / 645 | 587 / 636 |
+| Memory blog | 769 / 2,651 | 668 / 746 | 899 / 1,153 | 778 / 826 |
+| Memory new app | — | — | 610 / 660 | 550 / 591 |
+| Memory blog again | 655 / 743 | 648 / 699 | 748 / 3,329 | 642 / 676 |
+| Memory new app again | — | — | 567 / 620 | 544 / 598 |
+| Normal blog again | 649 / 689 | 617 / 690 | 672 / 717 | 627 / 655 |
+| Normal new app again | — | — | 586 / 3,209 | 528 / 545 |
+
+On the first normal run, the third view edit took 1,468 ms including 1,188 ms linking. In memory, controller edit 5 took 2,651 ms including 2,204 ms linking. Live controller edit 2 took 1,153 ms including a 1,099 ms build. On the memory repeat, live controller edit 5 took 3,329 ms including a 3,283 ms build. The last normal run passed all 20 blog edits, but the second live controller edit in the new app took 3,209 ms including a 3,189 ms build. In order, the four new apps reached a saved reply in 6.517, 3.402, 3.259 and 4.948 seconds. Temporary storage alone did not resolve the misses.
+
+Repeating just the new-app check unchanged reached the reply in 9.164 seconds. Controller edits measured 598 / 617 ms and views 628 / 1,380 ms. View edits 4 and 5 took 1,278 and 1,380 ms, including builds of 1,250 and 1,313 ms. The benchmark failed.

@@ -81,30 +81,32 @@ func Index(data IndexData) view.HTML {
 		add8 := data0.Group()
 		var data1 view.Data
 //line index.html:36
-		data1.Text(view.Text(routes.SignOutsPath()))
+		data1.Text(view.Text(routes.DraftsPath()))
 //line index.html:37
-		data1.Text(view.Text(data.Token))
+		data1.Text(view.Text(routes.SignOutsPath()))
 //line index.html:38
+		data1.Text(view.Text(data.Token))
+//line index.html:39
 		data1.Text(view.Text(data.Email))
-//line index.html:41
-		data1.Text(view.Text(routes.PostsPath()))
 //line index.html:42
+		data1.Text(view.Text(routes.PostsPath()))
+//line index.html:43
 		data1.Text(view.Text(data.Token))
 		add9 := data1.Group()
-//line index.html:43
+//line index.html:44
 		if data.Message != "" {
 			var data2 view.Data
-//line index.html:44
+//line index.html:45
 			data2.Text(view.Text(data.Message))
 			add9(data2)
 		}
-//line index.html:46
-		data1.Text(view.Text(data.Draft.Title))
 //line index.html:47
-		data1.Text(view.Text(data.Draft.Byline))
+		data1.Text(view.Text(data.Draft.Title))
 //line index.html:48
+		data1.Text(view.Text(data.Draft.Byline))
+//line index.html:49
 		data1.Text(view.Text(data.ReadingMinutes))
-//line index.html:50
+//line index.html:51
 		data1.Text(view.Text(data.Draft.Body))
 		add8(data1)
 	}
@@ -145,21 +147,22 @@ var templateIndex = view.MustParse("index.html", `<div class="columns">
     {{range index . 7}}
       <p><a href="{{index . 0}}">Sign in</a> to publish a post.</p>
     {{end}}{{range index . 8}}
-      <form method="post" action="{{index . 0}}" class="account">
-        <input type="hidden" name="_csrf" value="{{index . 1}}">
-        <span>Signed in as {{index . 2}}</span>
+      <p>Still writing? <a href="{{index . 0}}">My draft</a> is private.</p>
+      <form method="post" action="{{index . 1}}" class="account">
+        <input type="hidden" name="_csrf" value="{{index . 2}}">
+        <span>Signed in as {{index . 3}}</span>
         <button>Sign out</button>
       </form>
-      <form autocomplete="off" method="post" action="{{index . 3}}">
-        <input type="hidden" name="_csrf" value="{{index . 4}}">
-        {{range index . 5}}
+      <form autocomplete="off" method="post" action="{{index . 4}}">
+        <input type="hidden" name="_csrf" value="{{index . 5}}">
+        {{range index . 6}}
           <div role="alert">{{index . 0}}</div>
         {{end}}
-        <label>Title<input name="title" required value="{{index . 6}}"></label>
-        <label>Byline (optional)<input name="byline" value="{{index . 7}}"></label>
-        <label>Reading time in minutes (optional)<input type="text" name="reading_minutes" inputmode="numeric" pattern="[+]?[0-9]+" title="Enter zero or a positive whole number." data-tram-integer value="{{index . 8}}"></label>
+        <label>Title<input name="title" required value="{{index . 7}}"></label>
+        <label>Byline (optional)<input name="byline" value="{{index . 8}}"></label>
+        <label>Reading time in minutes (optional)<input type="text" name="reading_minutes" inputmode="numeric" pattern="[+]?[0-9]+" title="Enter zero or a positive whole number." data-tram-integer value="{{index . 9}}"></label>
         <label>Body<textarea name="body" rows="6" required>
-{{index . 9}}</textarea></label>
+{{index . 10}}</textarea></label>
         <button>Publish post</button>
       </form>
     {{end}}

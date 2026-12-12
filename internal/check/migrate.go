@@ -13,6 +13,7 @@ import (
 var generatedFiles = []string{
 	"app/models/post_gen.go",
 	"app/models/comment_gen.go",
+	"app/models/draft_gen.go",
 	"routes/paths_gen.go",
 	"internal/router/router_gen.go",
 	"apptest/app_gen.go",
@@ -23,6 +24,7 @@ var generatedFiles = []string{
 	"app/views/archives/show_gen.go",
 	"app/views/comments/index_gen.go",
 	"app/views/corrections/index_gen.go",
+	"app/views/drafts/index_gen.go",
 	"app/views/posts/index_gen.go",
 	"app/views/posts/show_gen.go",
 	"app/views/sessions/index_gen.go",

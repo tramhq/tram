@@ -6,6 +6,7 @@ import "github.com/tramhq/tram/route"
 var Routes = route.Map{
 	{Name: "posts", Root: true, Only: route.Index | route.Show | route.Create, Permit: []string{"title", "body", "byline", "reading_minutes"}},
 	{Name: "my_posts", Only: route.Index},
+	{Name: "drafts", Only: route.Index | route.Create, Permit: []string{"title", "body", "revision"}},
 	{Name: "archives", Only: route.Show, Path: "/archive/{year}/{month}"},
 	{Name: "post_exports", Only: route.Show, Path: "/{year}/{month}/posts/{id}.md"},
 	{Name: "comments", Under: "posts", Only: route.Index | route.Create, Permit: []string{"body"}},
