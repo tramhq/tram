@@ -143,6 +143,12 @@ jobs:
           cache-dependency-path: |
             go.sum
             blog/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check OpenWiki batch inputs and simulated failures without credentials
+        run: node --test .github/openwiki/{batch,guide}.test.mjs
       - name: Check formatting in both modules
         run: |
           gofmt -l . > "$RUNNER_TEMP/unformatted"
