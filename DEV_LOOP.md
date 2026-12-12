@@ -1699,3 +1699,44 @@ The workflow runs on request and leaves the Go sources unchanged. On WSL2 the fi
 | a0e3345, same Go sources | 711 / 926 | 635 / 660 | 728 / 749 | 775 / 829 |
 
 The fifth controller edit spent 828 ms linking. The second live controller edit spent 1,154 ms building. Both missed the Linux limit. All edits passed on the repeat after a documentation merge. Both runs recovered from broken edits and a missing view.
+
+## Inspecting migration history in a broken app
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/a0e3345cf0acab7eec2cfe1181f4061532d5d39e). The next three cover [PR 29](https://github.com/tramhq/tram/pull/29) on its proposed merge. The new app reached a saved browser reply in 12.846 seconds and 4.605 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49032072176/job/150818172524) | 490 / 503 | 482 / 510 | 553 / 562 | 554 / 555 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49032072105/job/150818171891) | — | — | 586 / 618 | 579 / 609 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49032173728/job/150818501316) | 460 / 465 | 463 / 472 | 503 / 513 | 496 / 502 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49032173731/job/150818500936) | — | — | 512 / 523 | 476 / 506 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49032173627/job/150818500507) | 1,450 / 1,509 | 1,489 / 1,520 | 1,599 / 1,610 | 1,531 / 1,584 |
+| WSL2 blog before comparison check | 704 / 6,061 | 640 / 768 | 937 / 1,775 | 1,007 / 1,227 |
+| WSL2 new app before comparison check | — | — | 532 / 624 | 510 / 550 |
+| WSL2 blog unchanged repeat | 771 / 1,164 | 682 / 882 | 724 / 747 | 858 / 1,222 |
+| WSL2 blog with comparison check | 673 / 1,112 | 639 / 839 | 739 / 1,087 | 671 / 722 |
+| WSL2 new app with comparison check | — | — | 511 / 650 | 503 / 647 |
+| WSL2 blog with comparison check, unchanged repeat | 660 / 813 | 670 / 832 | 702 / 744 | 731 / 787 |
+
+The first WSL2 test of migration status preceded the restored history comparison check. The new app reached a saved reply in 16.615 seconds. On the blog the fifth direct controller edit took 6,061 ms. The interval from the first build action to link accounted for 5,641 ms. Live controller edits 3 and 5 took 1,380 and 1,775 ms, including 1,319 and 1,711 ms building. Live view edits 2, 3 and 4 took 1,007, 1,227 and 1,126 ms with builds of 976, 1,175 and 1,072 ms. On the unchanged repeat controller edit 3 took 1,164 ms including 617 ms linking. Live view edits 2 and 3 took 1,222 and 1,170 ms with builds of 1,194 and 1,139 ms. All nine slow saves failed the checks. The writes rounded to zero. System-wide I/O pressure was high during both runs. Other work shared this machine. Neither run isolates a cause.
+
+A separate local suite ran from a plain archive with an empty `.git` directory above it. Go failed to obtain a revision at the first live Phase 3 build. Moving the unchanged archive to a directory outside that tree made the complete suite pass with normal build settings.
+
+With the comparison check, the new app saved its first reply in 4.951 seconds. The fourth direct controller edit took 1,112 ms, including 739 ms linking. The third live controller edit took 1,087 ms, with 1,050 ms building. Both writes rounded to zero. Initial startup for this live run took 6,878 ms after the build, separate from the saves. The unchanged repeat passed all 20 blog edits.
+
+### Linux checks after the platform decision
+
+The [first proposal for PR 31](https://github.com/tramhq/tram/commit/431919574a7c85e0a9b15fe889e84663118f53f1) passed all four Linux jobs. The new app saved a reply in 13.02 seconds. The [former Windows job](https://github.com/tramhq/tram/actions/runs/49033333477/job/150822254045) failed `TestMigrationStatusSQLiteLink`. A directory link followed by `..` can identify a different database there. That failure stands. [PR 33](https://github.com/tramhq/tram/pull/33) retired native Windows support and testing. On Linux the test now requires a working link, checks that a second database stays untouched and refuses a database at the target’s WAL path.
+
+The first two rows show the first proposal for PR 31. The next two show the proposed merge for PR 33, where a new app saved a reply in 11.337 seconds. Entries are median / worst milliseconds over five edits.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49033333466/job/150822254128) | 556 / 561 | 550 / 564 | 605 / 614 | 583 / 589 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49033333465/job/150822253629) | — | — | 558 / 566 | 570 / 597 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49035655863/job/150829765847) | 465 / 469 | 463 / 469 | 504 / 512 | 479 / 503 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49035655839/job/150829765414) | — | — | 358 / 386 | 349 / 356 |
+| WSL2 blog, discarded compatibility trial | 769 / 913 | 655 / 714 | 756 / 1,026 | 673 / 755 |
+| WSL2 new app, same trial | — | — | 607 / 628 | 621 / 797 |
+
+During a separate compatibility experiment on WSL2, the third live controller edit took 1,026 ms. The write and rename rounded to zero. That run failed the Linux budget. The new app saved a reply in 4.728 seconds. The compatibility code was discarded. These local samples describe that experiment only.

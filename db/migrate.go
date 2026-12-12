@@ -73,7 +73,7 @@ func Migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) erro
 			return err
 		}
 	}
-	if err := checkTarget(ctx, database); err != nil {
+	if _, err := checkTarget(ctx, database, database.postgres); err != nil {
 		return err
 	}
 	if err := applySteps(ctx, database, slices.Clone(migrations), true); err != nil {
@@ -108,7 +108,7 @@ func apply(ctx context.Context, database *Database, steps []migration) error {
 	return applySteps(ctx, database, steps, false)
 }
 
-func applySteps(ctx context.Context, database *Database, steps []migration, checkModels bool) error {
+func validateSteps(steps []migration) error {
 	slices.SortFunc(steps, func(a, b migration) int { return cmp.Compare(a.version, b.version) })
 	for i, step := range steps {
 		if strings.HasPrefix(step.version, "tram:") {
@@ -117,6 +117,13 @@ func applySteps(ctx context.Context, database *Database, steps []migration, chec
 		if !validVersion(step.version) || step.up == nil || (i > 0 && steps[i-1].version == step.version) {
 			return fmt.Errorf("invalid or duplicate migration %q", step.version)
 		}
+	}
+	return nil
+}
+
+func applySteps(ctx context.Context, database *Database, steps []migration, checkModels bool) error {
+	if err := validateSteps(steps); err != nil {
+		return err
 	}
 	if _, err := database.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS tram_migrations (version TEXT PRIMARY KEY)"); err != nil {
 		return err

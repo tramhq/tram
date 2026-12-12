@@ -28,9 +28,9 @@ inside it. Choose the starter by who owns the schema.
   tram new blog              This app owns its migrations.
   tram new --reader library  The original app owns the schema and writes.
 
-Readers skip db:migrate, scaffold and auth. Test without the source first.
-The welcome page reads no posts. See README.md to add a route and test
-which rows visitors can see.
+Readers skip db:status, db:migrate, scaffold and auth.
+Test without the source first. The welcome page reads no posts.
+See README.md to add a route and test which rows visitors can see.
 
 For go tool tram dev, set SOURCE_DATABASE_URL to an existing SQLite copy
 or a PostgreSQL URL with read-only access.`
@@ -46,6 +46,7 @@ Inspect without an app build, database connection or file changes
 
 Work from the app root
   go tool tram generate     Refresh generated Go files.
+  go tool tram db:status    List applied and pending app migrations. Skip for readers.
   go tool tram db:migrate   Apply migrations and regenerate. Skip for readers.
   go tool tram test         Regenerate and run app tests.
   go tool tram dev          Serve the app and reload changes.
@@ -93,6 +94,18 @@ Use --keep-custom-startup to merge startup changes by hand before migrating.`,
 
 Add a Dockerfile without replacing an existing one. Review the build and
 run commands at the top of the file.`,
+	"db:status": `go tool tram db:status
+
+List applied and pending app migrations on an existing database.
+Set DATABASE_URL to a SQLite filename (default tram.sqlite3) or a
+PostgreSQL URL. Pending versions are normal. Unrecognized app history
+fails the command. Readers skip this command.
+
+Tram builds and initializes db/migrate and its imports. Use trusted
+code that only registers migrations at startup. Tram does not apply
+migrations, refresh the schema dump or regenerate files. SQLite may
+create WAL side files. Go uses the app's normal build settings.
+Workspaces and custom build flags can update Go module checksums.`,
 	"db:migrate": `go tool tram db:migrate
 
 Apply migrations, save db/schema.json and regenerate Go files.

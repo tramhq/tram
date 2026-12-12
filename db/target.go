@@ -8,6 +8,8 @@ import (
 
 // Inspect the tracker before reading from it. A table name alone (or a view
 // with the same name) does not establish ownership of a schema.
+// Unique keys must distinguish the same versions as Go, even in an empty
+// tracker. Custom constraints and triggers can still reject an insert.
 // SQLite reserves sqlite_ for its internal objects, including sqlite_sequence.
 const sqliteTarget = `
 SELECT EXISTS (SELECT 1 FROM main.sqlite_schema
@@ -16,8 +18,22 @@ SELECT EXISTS (SELECT 1 FROM main.sqlite_schema
        EXISTS (SELECT 1 FROM main.sqlite_schema WHERE name = 'tram_migrations' AND type = 'table')
          AND (SELECT count(*) FROM pragma_table_xinfo('tram_migrations')) = 1
          AND EXISTS (SELECT 1 FROM pragma_table_xinfo('tram_migrations')
-                     WHERE name = 'version' AND upper(type) = 'TEXT' AND pk = 1 AND dflt_value IS NULL)`
+                     WHERE name = 'version' AND upper(type) = 'TEXT' AND pk = 1 AND dflt_value IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM pragma_index_list('tram_migrations') i
+                         JOIN pragma_index_xinfo(i.name) k
+                         WHERE i."unique" AND k."key" AND upper(k.coll) <> 'BINARY')`
 
+// SQLite lookups use the column collation, which can differ from the key.
+// UNION takes the leftmost column's collation even when it supplies no rows.
+// Check the built-in NOCASE and RTRIM equivalences without reading history.
+const sqliteExactVersions = `
+SELECT count(*) = 3 FROM (
+    SELECT version FROM tram_migrations WHERE 0
+    UNION SELECT 'v' UNION SELECT 'V' UNION SELECT 'v '
+)`
+
+// Before PostgreSQL 12 every collation was deterministic. Read the optional
+// flag through JSON so an older catalog returns NULL for the missing field.
 const postgresTarget = `
 WITH local AS (
     SELECT c.* FROM pg_catalog.pg_class c
@@ -32,15 +48,22 @@ SELECT EXISTS (SELECT FROM local WHERE relkind IN ('r','p','f') AND relname <> '
                WHERE t.relname = 'tram_migrations' AND t.relkind = 'r' AND t.relpersistence = 'p'
                  AND NOT t.relhassubclass AND NOT t.relrowsecurity AND t.relnatts = 1
                  AND a.attname = 'version' AND a.atttypid = 'pg_catalog.text'::regtype
-                 AND NOT a.atthasdef AND a.attinhcount = 0)`
+                 AND NOT a.atthasdef AND a.attinhcount = 0
+                 AND NOT EXISTS (SELECT FROM pg_catalog.pg_index i
+                                 JOIN pg_catalog.pg_collation k ON k.oid = a.attcollation OR k.oid = ANY(i.indcollation)
+                                 WHERE i.indrelid = t.oid AND i.indisunique
+                                   AND to_jsonb(k)->>'collisdeterministic' = 'false'))`
 
 const recovery = ". Use a dedicated empty database or schema, or restore the real migration history from backup."
 
+var ambiguousTarget = errors.New("ambiguous PostgreSQL migration target. Set search_path to one application schema before migrating, using an empty schema for a new app.")
+var untrackedTables = errors.New("existing tables have no Tram migration history" + recovery)
+var missingMigration = errors.New("this build lacks an applied migration. Check DATABASE_URL and retry with an app build that includes all applied migrations.")
 var invalidHistory = errors.New("invalid Tram migration history" + recovery)
 
-func checkTarget(ctx context.Context, d *Database) error {
+func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]bool, error) {
 	query := sqliteTarget
-	if d.postgres {
+	if postgres {
 		// Even a local tracker cannot prevent unqualified ALTER TABLE
 		// from reaching a missing table further down the search path.
 		var dedicated bool
@@ -50,42 +73,47 @@ func checkTarget(ctx context.Context, d *Database) error {
 			   AND NOT EXISTS (SELECT FROM unnest(current_schemas(false)) n
 			                   WHERE n NOT IN (current_schema(), 'pg_catalog', 'information_schema'))`).Scan(&dedicated)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !dedicated {
-			return errors.New("ambiguous PostgreSQL migration target. Set search_path to one application schema before migrating, using an empty schema for a new app.")
+			return nil, ambiguousTarget
 		}
 		query = postgresTarget
 	}
 	var tables, tracker, valid bool
 	if err := d.QueryRowContext(ctx, query).Scan(&tables, &tracker, &valid); err != nil {
-		return err
+		return nil, err
 	}
 	if tracker {
-		if !valid {
-			return invalidHistory
+		if valid && !postgres {
+			if err := d.QueryRowContext(ctx, sqliteExactVersions).Scan(&valid); err != nil {
+				return nil, err
+			}
 		}
-		recorded, err := hasHistory(ctx, d)
+		if !valid {
+			return nil, invalidHistory
+		}
+		applied := make(map[string]bool, len(migrations))
+		for _, step := range migrations {
+			applied[step.version] = false
+		}
+		recorded, err := hasHistory(ctx, d, applied)
 		if err != nil || recorded {
-			return err
+			return applied, err
 		}
 	}
 	if tables {
-		return errors.New("existing tables have no Tram migration history" + recovery)
+		return nil, untrackedTables
 	}
-	return nil
+	return nil, nil
 }
 
-func hasHistory(ctx context.Context, d *Database) (bool, error) {
+func hasHistory(ctx context.Context, d Executor, applied map[string]bool) (bool, error) {
 	rows, err := d.QueryContext(ctx, "SELECT version FROM tram_migrations")
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
-	registered := make(map[string]bool, len(migrations))
-	for _, step := range migrations {
-		registered[step.version] = true
-	}
 	var recorded, missing bool
 	for rows.Next() {
 		// SQLite permits NULL and blobs in a TEXT PRIMARY KEY.
@@ -98,7 +126,12 @@ func hasHistory(ctx context.Context, d *Database) (bool, error) {
 			return false, invalidHistory
 		}
 		recorded = true
-		if !strings.HasPrefix(version, "tram:") && !registered[version] {
+		if strings.HasPrefix(version, "tram:") {
+			continue
+		}
+		if _, ok := applied[version]; ok {
+			applied[version] = true
+		} else {
 			// Finish validating the history before diagnosing a missing migration.
 			missing = true
 		}
@@ -107,7 +140,7 @@ func hasHistory(ctx context.Context, d *Database) (bool, error) {
 		return false, err
 	}
 	if missing {
-		return false, errors.New("this build lacks an applied migration. Check DATABASE_URL and retry with an app build that includes all applied migrations.")
+		return false, missingMigration
 	}
 	return recorded, nil
 }
