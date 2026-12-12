@@ -1390,3 +1390,27 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 **Local trials.** The first fix changed the browser script. Live controller saves one and four missed at 1,105 and 2,958 ms. The corresponding builds took 1,066 and 2,922 ms. An unchanged live repeat missed on controller four and view two at 1,532 and 1,149 ms, with builds of 1,498 and 1,098 ms. All ten fresh-app edits passed. Its saved reply took 5.241 seconds.
 
 The [final approach](DECISIONS.md#d98-close-replies-without-losing-a-draft) works with the previous script. The second and third direct controller edits took 1,264 and 1,058 ms, with 528 and 644 ms before the link and 726 and 403 ms in it. All ten live blog edits passed. The new app saved a reply in 4.723 seconds. Its first view edit took 2,579 ms, of which the source write and rename alone took 2,079 ms. That missed the limit before Tram could rebuild. The unchanged repeat of the direct controller edits and fresh app passed all 15 saves. The new app reached a saved browser reply in 10.173 seconds. A slow file operation explains one miss. The underlying cause and the varying build time remain open.
+
+## Moving the live check
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/fdb0213af5d4407f8f70e704d58c66370dc9250e). The next three cover [PR 16](https://github.com/tramhq/tram/pull/16) on its proposed merge. The new app reached a saved browser reply in 15.421 seconds and 12.208 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49017124198/job/150769768395) | 661 / 702 | 641 / 646 | 739 / 776 | 695 / 708 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49017124179/job/150769768389) | — | — | 356 / 378 | 357 / 368 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49017961653/job/150772492682) | 657 / 664 | 635 / 639 | 727 / 754 | 696 / 723 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49017961654/job/150772492302) | — | — | 467 / 491 | 443 / 465 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49017961689/job/150772492225) | 1,219 / 1,755 | 1,211 / 1,329 | 1,339 / 1,910 | 1,193 / 1,304 |
+| WSL2 blog, separate study | — | — | 650 / 712 | 630 / 1,266 |
+| WSL2 new app, separate study | — | — | 484 / 497 | 472 / 485 |
+| WSL2 blog, second pass | — | — | 675 / 792 | 640 / 662 |
+| WSL2 new app, second pass | — | — | 473 / 481 | 480 / 511 |
+
+The job change leaves the CLIs and apps as tested for [closing replies](#closing-replies). In a separate local study of those sources, time the write and rename separately in the live check. Read Linux system-wide full I/O pressure totals before and after each edit and collect child CPU and elapsed build times. Keep the ordinary budget, builds and temporary directories. Two passes in the same order reached the new app’s saved reply in 4.737 and 8.557 seconds.
+
+One of 40 saves missed. On the fifth blog view edit the direct write took 404 ms with no rename. The Go command took 829 ms against a 603 ms median for the ten view edits. User CPU was 878 ms against 856 ms. The system-wide full I/O counter advanced by 502 ms against a 1.4 ms median. These intervals overlap. This supports investigating storage waits. It cannot identify a particular drive. One passing 609 ms controller save lacked a matching breakdown. The instrumentation stayed in the disposable copy.
+
+**Why try a different split?** Following the [same method](#how-long-review-checks-took), compare all jobs on [PR 4](https://github.com/tramhq/tram/pull/4/checks) through [PR 16](https://github.com/tramhq/tram/pull/16/checks). Exclude [PR 11](https://github.com/tramhq/tram/pull/11/checks) from this comparison because Windows needed a retry. The 12 remaining waits in order were 355, 344, 397, 317, 379, 366, 330, 332, 380, 356, 317 and 380 seconds. Median wait was 355.5 seconds with 783 seconds of total runner time at the median.
+
+The median reference job took 353.5 seconds, including a median of 84 seconds on Phase 3. The median race job took 163.5 seconds. Subtracting each Phase 3 step from the reference finish time, adding it to the race finish time and checking which of all five jobs finishes last projects a median wait of 284 seconds. This assumes identical start times and step costs. It does not account for extra compilation. Compare the [new split](DECISIONS.md#check-live-replies-after-the-race-detector) with this baseline after several PRs.

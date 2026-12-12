@@ -417,6 +417,8 @@ Linux remains the reference environment. Its four jobs repeat on main to verify 
 
 ### Run race tests alongside the blog
 
+Updated by [the Phase 3 move](#check-live-replies-after-the-race-detector).
+
 **Decision.** Run the same four race commands in a separate Linux job with its own PostgreSQL service. The reference job keeps browser journeys, container checks and timing measurements. A second process on the timing runner would compete with the build being measured. A separate runner costs another checkout, Go setup and database startup. It can start even if another job fails early. Keep the existing timeouts, read-only permissions and pinned actions. Require all five results on the proposed merge, including `race`.
 
 **Why split here?** The reference job took [560](https://github.com/tramhq/tram/actions/runs/48994350897), [556](https://github.com/tramhq/tram/actions/runs/48995516323) and [386](https://github.com/tramhq/tram/actions/runs/48996604201) seconds on three proposed merges. The last 165, 160 and 101 seconds respectively went to race detection. Those tests use their own databases and need no files produced by the other checks. Total time saved depends on runner availability and cache state.
@@ -424,6 +426,14 @@ Linux remains the reference environment. Its four jobs repeat on main to verify 
 **Which results count?** For each workflow, group the first attempt by PR number so a [new run can cancel an obsolete one](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency). Group [retries](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) and other events by the [original workflow run ID](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context). Retrying an older failure must leave current work alone. A canceled run supplies no evidence for merge. Compare the tested revision with the PR again before merging. See [the review steps](AGENTS.md#how-i-review-a-change).
 
 **Evidence.** An independent comparison matched the old race commands, database setup, tooling and permissions. A deliberate edit to a view without regeneration failed at the first generation check. A separate trial of group names covered two PRs, an update, an old retry and pushes to main. This checks how groups are chosen. GitHub controls scheduling.
+
+### Check live replies after the race detector
+
+This revises the [earlier split](#run-race-tests-alongside-the-blog). Keep five PR jobs. Run Phase 3 in the existing Linux job with the race detector. Its check name is now **Race detector and Phase 3**. Both use a dedicated PostgreSQL service. Only the four race commands use cgo. The plain Go live, cache and container check runs afterward even if a race test failed, provided checkout and Go setup succeeded and the job was not canceled. Either failure blocks merge.
+
+The blog job still checks submitted generated files, tests both modules and measures edits on its own runner. Running another process alongside those edits would affect the measurements. A new job would repeat runner and database setup. [Recent job timings](DEV_LOOP.md#moving-the-live-check) suggest that moving just Phase 3 can shorten the wait. The second runner may pay for a cold Go build. Judge the result by the full wait and summed runner time over several changes.
+
+On a disposable copy a malformed blog module made the real Phase 3 command fail at its first live check. Simulating a failure in each race command stopped that shell step. The following step retained the non-race environment. A stale blog view still failed the separate generation check. Verify both parts of the combined job on [the proposed merge](AGENTS.md#which-checks-to-expect). Follows sections 4, 5 and 12.
 
 ## D39. CI toolchain patches
 
