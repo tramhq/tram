@@ -1546,3 +1546,19 @@ Measure all five checks from the first job’s creation to the final completion,
 | Median | 284 | 265 | 86 | 201 | 287 | 795 |
 
 Compared with [12 earlier runs](#moving-the-live-check), the median wait fell from 355.5 to 287 seconds. Median total runner time rose from 783 to 795 seconds. Windows finished before the last Linux check every time. Keep the split. Five changes on different runners cannot establish the cause or predict a cold run. This measures review time only. The [retry on main](#getting-help-in-the-app) happened after the merge.
+
+## Saving a post privately
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/de73e012e08f403bbf1ba27facd81a63d1471747). The next three cover [PR 22](https://github.com/tramhq/tram/pull/22) on its proposed merge. The new app reached a saved browser reply in 3.895 seconds and 12.207 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49025461574/job/150796834735) | 725 / 746 | 708 / 726 | 817 / 835 | 806 / 924 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49025461557/job/150796834774) | — | — | 463 / 489 | 438 / 456 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49025625503/job/150797346075) | 699 / 711 | 678 / 686 | 799 / 806 | 763 / 783 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49025625453/job/150797346345) | — | — | 500 / 512 | 498 / 510 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49025625450/job/150797345910) | 1,300 / 1,489 | 1,300 / 1,355 | 1,411 / 1,476 | 1,332 / 1,398 |
+| WSL2 blog | 757 / 763 | 661 / 737 | 708 / 751 | 703 / 723 |
+| WSL2 new app | — | — | 563 / 623 | 587 / 827 |
+
+The WSL2 app reached a saved reply in 6.981 seconds. All 30 edits passed. Moving the account form into its own partial changed which generated file the rename test found first. The original assertion expected `articles/index_gen.go`. It now checks the exact path `articles/account_gen.go` along with the package mismatch, recovery message and unchanged files. The clean suite passed, including all 24 generated targets in the broken-controller recovery. [Chrome](internal/check/bookmarks.go) also checked the two accounts on both databases.

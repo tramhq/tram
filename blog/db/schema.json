@@ -1,4 +1,35 @@
 {
+  "bookmarks": [
+    {
+      "name": "id",
+      "type": "integer",
+      "nullable": false,
+      "primary_key": true
+    },
+    {
+      "name": "post_id",
+      "type": "integer",
+      "nullable": false,
+      "references": "posts"
+    },
+    {
+      "name": "reader_id",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp",
+      "nullable": false,
+      "default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp",
+      "nullable": false,
+      "default": "CURRENT_TIMESTAMP"
+    }
+  ],
   "comments": [
     {
       "name": "id",

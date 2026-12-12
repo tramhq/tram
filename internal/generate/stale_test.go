@@ -185,7 +185,7 @@ func TestViewRenameDiagnostics(t *testing.T) {
 	}{
 		{"posts/show.html", "posts/show.HTML", []string{"show.HTML", "lowercase .html"}},
 		{"posts/show.html", "posts/show.HtMl", []string{"show.HtMl", "lowercase .html"}},
-		{"posts", "articles", []string{"app/views/articles/index_gen.go", "package posts", "only the HTML", "rerun go tool tram generate"}},
+		{"posts", "articles", []string{"app/views/articles/account_gen.go", "package posts", "only the HTML", "rerun go tool tram generate"}},
 	} {
 		t.Run(tc.to, func(t *testing.T) {
 			dir := copyBlog(t)

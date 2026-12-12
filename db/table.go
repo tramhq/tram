@@ -10,8 +10,14 @@ import (
 )
 
 type Table struct {
-	columns []*Column
+	columns   []*Column
+	noIDReuse bool
 }
+
+// NoIDReuse keeps generated IDs above previously committed IDs after deletes.
+// SQLite uses AUTOINCREMENT. PostgreSQL already uses an identity sequence.
+// This does not cover explicit IDs, sequence resets or restoring older backups.
+func (t *Table) NoIDReuse() { t.noIDReuse = true }
 
 type Column struct {
 	name, kind, target string
@@ -60,6 +66,8 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 	id := "id INTEGER PRIMARY KEY"
 	if m.postgres {
 		id = "id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
+	} else if t.noIDReuse {
+		id += " AUTOINCREMENT"
 	}
 	defs := []string{id}
 	var foreignKeys []string

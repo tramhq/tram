@@ -19,7 +19,7 @@ import (
 func TestReplyHoldsPostUntilCommit(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	database := replyDatabase(t)
+	database := twoConnectionDatabase(t)
 	begin := func() (*app.Tx, *sql.Tx) {
 		t.Helper()
 		tx, err := database.BeginTx(ctx, nil)
@@ -74,7 +74,7 @@ func TestReplyHoldsPostUntilCommit(t *testing.T) {
 	}
 }
 
-func replyDatabase(t *testing.T) *db.Database {
+func twoConnectionDatabase(t *testing.T) *db.Database {
 	t.Helper()
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") != "" {
 		return apptest.NewDatabase(t)

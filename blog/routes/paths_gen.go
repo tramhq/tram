@@ -13,6 +13,7 @@ const (
 	PostsPattern             = "/posts"
 	PostPattern              = PostsPattern + "/{id}"
 	MyPostsPattern           = "/my_posts"
+	BookmarksPattern         = "/bookmarks"
 	DraftsPattern            = "/drafts"
 	PublicationsPattern      = "/publications"
 	ArchivePattern           = "/archive/{year}/{month}"
@@ -25,6 +26,8 @@ const (
 	PostCorrectionsPattern   = PostsPattern + "/{post_id}" + correctionsSuffix
 	reply_settingsSuffix     = "/reply_settings"
 	PostReplySettingsPattern = PostsPattern + "/{post_id}" + reply_settingsSuffix
+	savesSuffix              = "/saves"
+	PostSavesPattern         = PostsPattern + "/{post_id}" + savesSuffix
 	SessionsPattern          = "/sessions"
 	PasswordsPattern         = "/passwords"
 	PasswordResetsPattern    = "/password_resets"
@@ -36,6 +39,8 @@ func PostsPath() string { return PostsPattern }
 func PostPath(id int64) string { return PostsPath() + "/" + strconv.FormatInt(id, 10) }
 
 func MyPostsPath() string { return MyPostsPattern }
+
+func BookmarksPath() string { return BookmarksPattern }
 
 func DraftsPath() string { return DraftsPattern }
 
@@ -62,6 +67,8 @@ func PostAttachmentsPath(postID int64) string { return PostPath(postID) + attach
 func PostCorrectionsPath(postID int64) string { return PostPath(postID) + correctionsSuffix }
 
 func PostReplySettingsPath(postID int64) string { return PostPath(postID) + reply_settingsSuffix }
+
+func PostSavesPath(postID int64) string { return PostPath(postID) + savesSuffix }
 
 func SessionsPath() string { return SessionsPattern }
 

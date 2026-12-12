@@ -73,6 +73,7 @@ func postIndex(session auth.Session, title, path string, filter models.PostFilte
 		Title: title, Posts: page.Posts, Email: session.Email, Token: session.FormToken,
 		SearchPath: path, Search: filter.TitleContains,
 		AllPath: routes.PostsPath() + suffix, MinePath: routes.MyPostsPath() + suffix,
+		SavedPath: routes.BookmarksPath() + suffix,
 	}
 	if filter.Before != 0 {
 		data.LatestPath = path + suffix
@@ -135,7 +136,7 @@ func (c *PostsController) Show(ctx *app.Context, id int64) error {
 	if owner && file.Name == "" {
 		uploadToken = session.FormToken
 	}
-	return ctx.HTML(posts.Show(post, replies, file.Name, owner, uploadToken))
+	return ctx.HTML(posts.Show(post, replies, file.Name, session.ID != "", owner, uploadToken))
 }
 
 func ownedPost(ctx *app.Context, postID int64) (models.Post, string, error) {

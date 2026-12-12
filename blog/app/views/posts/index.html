@@ -1,10 +1,14 @@
 {{ view Index(data IndexData) }}
 {{ layout layouts.Page(data.Title) }}
-<div class="columns">
-  <section>
+<div class="{{ data.LayoutClass() }}">
+  <div>
     <h1>{{ data.Title }}</h1>
     {{ if data.Email != "" }}
-      <p><a href="{{ data.AllPath }}">All posts</a> · <a href="{{ data.MinePath }}">My posts</a></p>
+      <p><a href="{{ data.AllPath }}">All posts</a> · <a href="{{ data.MinePath }}">My posts</a>{{ if !data.SavedOnly }} · <a href="{{ data.SavedPath }}">Saved posts</a>{{ end }}</p>
+    {{ end }}
+    {{ if data.SavedOnly }}
+      {{ render Account(data) }}
+      <p>Only you can see this list. Most recently saved first.</p>
     {{ end }}
     <form class="title-search" role="search" aria-labelledby="search-label" method="get" action="{{ data.SearchPath }}">
       <label id="search-label" for="title-query">Search titles (case-sensitive)</label>
@@ -21,7 +25,11 @@
       {{ if data.Search != "" }}
         <p>No matching posts.</p>
       {{ else }}
-        <p>No posts yet.</p>
+        {{ if data.SavedOnly }}
+          <p>No saved posts yet.</p>
+        {{ else }}
+          <p>No posts yet.</p>
+        {{ end }}
       {{ end }}
     {{ end }}
     {{ if len(data.Posts) == 0 && data.LatestPath != "" }}
@@ -33,36 +41,37 @@
           <a aria-label="{{ p.Published() }} monthly archive" href="{{ routes.ArchivePath(p.ArchiveMonth()) }}">{{ p.Published() }}</a>
         </time>
         <h2><a href="{{ routes.PostPath(p.ID) }}">{{ p.Title }}</a></h2>
+        {{ if data.SavedOnly }}
+          <a href="{{ routes.PostSavesPath(p.ID) }}" aria-label="Remove {{ p.Title }} from saved posts">Remove…</a>
+        {{ end }}
       </article>
     {{ end }}
     {{ if data.OlderPath != "" }}
       <p><a href="{{ data.OlderPath }}">Older posts</a></p>
     {{ end }}
-  </section>
-  <section class="publishing">
-    <h2>New post</h2>
-    <p>Anyone can read your post and download its text and attached file.</p>
-    {{ if data.Email == "" }}
-      <p><a href="{{ routes.SessionsPath() }}">Sign in</a> to publish a post.</p>
-    {{ else }}
-      <p>Still writing? <a href="{{ routes.DraftsPath() }}">My draft</a> is private.</p>
-      <form method="post" action="{{ routes.SignOutsPath() }}" class="account">
-        <input type="hidden" name="_csrf" value="{{ data.Token }}">
-        <span>Signed in as {{ data.Email }}</span>
-        <button>Sign out</button>
-      </form>
-      <form autocomplete="off" method="post" action="{{ routes.PostsPath() }}">
-        <input type="hidden" name="_csrf" value="{{ data.Token }}">
-        {{ if data.Message != "" }}
-          <div role="alert">{{ data.Message }}</div>
-        {{ end }}
-        <label>Title<input name="title" required value="{{ data.Draft.Title }}"></label>
-        <label>Byline (optional)<input name="byline" value="{{ data.Draft.Byline }}"></label>
-        <label>Reading time in minutes (optional)<input type="text" name="reading_minutes" inputmode="numeric" pattern="[+]?[0-9]+" title="Enter zero or a positive whole number." data-tram-integer value="{{ data.ReadingMinutes }}"></label>
-        <label>Body<textarea name="body" rows="6" required>
+  </div>
+  {{ if !data.SavedOnly }}
+    <section class="publishing">
+      <h2>New post</h2>
+      <p>Anyone can read your post and download its text and attached file.</p>
+      {{ if data.Email == "" }}
+        <p><a href="{{ routes.SessionsPath() }}">Sign in</a> to publish a post.</p>
+      {{ else }}
+        <p>Still writing? <a href="{{ routes.DraftsPath() }}">My draft</a> is private.</p>
+        {{ render Account(data) }}
+        <form autocomplete="off" method="post" action="{{ routes.PostsPath() }}">
+          <input type="hidden" name="_csrf" value="{{ data.Token }}">
+          {{ if data.Message != "" }}
+            <div role="alert">{{ data.Message }}</div>
+          {{ end }}
+          <label>Title<input name="title" required value="{{ data.Draft.Title }}"></label>
+          <label>Byline (optional)<input name="byline" value="{{ data.Draft.Byline }}"></label>
+          <label>Reading time in minutes (optional)<input type="text" name="reading_minutes" inputmode="numeric" pattern="[+]?[0-9]+" title="Enter zero or a positive whole number." data-tram-integer value="{{ data.ReadingMinutes }}"></label>
+          <label>Body<textarea name="body" rows="6" required>
 {{ data.Draft.Body }}</textarea></label>
-        <button>Publish post</button>
-      </form>
-    {{ end }}
-  </section>
+          <button>Publish post</button>
+        </form>
+      {{ end }}
+    </section>
+  {{ end }}
 </div>

@@ -1,4 +1,4 @@
-{{ view Show(post models.Post, replies models.Discussion, filename string, owner bool, uploadToken string) }}
+{{ view Show(post models.Post, replies models.Discussion, filename string, signedIn bool, owner bool, uploadToken string) }}
 {{ layout layouts.Page(post.Title) }}
 <div class="story">
   <a href="{{ routes.PostsPath() }}">← All posts</a>
@@ -10,6 +10,9 @@
       {{ end }}
     </div>
     <h1>{{ post.Title }}</h1>
+    {{ if signedIn }}
+      <a href="{{ routes.PostSavesPath(post.ID) }}">Reading list</a>
+    {{ end }}
     {{ if owner }}
       <a href="{{ routes.PostCorrectionsPath(post.ID) }}">Correct title</a>
       <a href="{{ routes.PostReplySettingsPath(post.ID) }}">Manage replies</a>

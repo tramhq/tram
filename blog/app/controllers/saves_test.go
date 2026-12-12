@@ -1,0 +1,172 @@
+package controllers_test
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"example.com/blog/app/models"
+	"example.com/blog/apptest"
+	"example.com/blog/routes"
+)
+
+func TestPrivateSavedPosts(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	author, reader := s.LoginAccount("first"), s.LoginAccount("other")
+	post, err := models.Posts().Create(s, models.PostParams{
+		AuthorID: author.ID, Title: "A long walk", Body: "Story",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := routes.PostPath(post.ID)
+	path := routes.PostSavesPath(post.ID)
+	s.Get(page).AssertNotContains(path)
+	s.Get("/posts").AssertNotContains("/bookmarks")
+	s.Get("/bookmarks").AssertStatus(http.StatusUnauthorized).AssertHeader("Cache-Control", "no-store")
+	s.Get(path).AssertStatus(http.StatusUnauthorized)
+	s.Post(path, apptest.Form{"saved": "true"}).AssertStatus(http.StatusUnauthorized)
+
+	story := s.As(reader).Get(page)
+	story.AssertContains(`href="` + path + `"`)
+	story.AssertNotContains(`name="_csrf"`)
+	save := s.Get(path)
+	save.AssertHeader("Cache-Control", "no-store")
+	save.AssertContains(`action="` + path + `"`)
+	save.AssertContains(`name="saved" value="true"`)
+	save.AssertContains("Save for later")
+	s.Get("/bookmarks").AssertNotContains(post.Title)
+	form := apptest.Form{"saved": "true", "reader_id": author.ID, "_csrf": save.FormToken()}
+	s.Post(path, form).AssertRedirect("/bookmarks")
+	s.Post(path, form).AssertRedirect("/bookmarks")
+	s.As(author).Get("/bookmarks?reader_id=" + reader.ID).AssertNotContains(post.Title)
+	s.Get(path).AssertContains("Save for later")
+	s.Post(path, form).AssertStatus(http.StatusForbidden)
+	s.Post(path, apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
+	s.Post(routes.PostCorrectionsPath(post.ID), apptest.Form{"title": "Longer <walk>", "revision": "0"}).AssertRedirect(page)
+
+	list := s.As(reader).Get("/bookmarks")
+	list.AssertHeader("Cache-Control", "no-store")
+	list.AssertContains(`href="` + page + `">Longer &lt;walk&gt;</a>`)
+	list.AssertContains(`href="` + path + `"`)
+	list.AssertNotContains("New post")
+	list.AssertContains(`action="` + routes.SignOutsPath() + `"`)
+	list.AssertNotContains(post.Title)
+	remove := s.Get(path)
+	remove.AssertContains("Remove from saved posts")
+	remove.AssertContains(`name="saved" value="false"`)
+	form = apptest.Form{"saved": "false", "_csrf": remove.FormToken()}
+	s.Post(path, form).AssertRedirect("/bookmarks")
+	s.Post(path, form).AssertRedirect("/bookmarks")
+	s.Get("/bookmarks").AssertContains("No saved posts yet.")
+	s.Get(path).AssertContains("Save for later")
+	s.As(author).Get("/bookmarks").AssertContains("Longer &lt;walk&gt;")
+}
+
+func TestSaveRequiresExplicitChoice(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	post := s.Fixtures().Post("first")
+	path := routes.PostSavesPath(post.ID)
+	s.As(s.LoginAccount("first")).Post(path, apptest.Form{"saved": "true", "_csrf": "bad"}).AssertStatus(http.StatusForbidden)
+	for _, invalid := range []any{"", "1", "on", "TRUE", []string{"true", "false"}, apptest.File("testdata/notes.txt")} {
+		s.Post(path, apptest.Form{"saved": invalid}).AssertStatus(http.StatusBadRequest)
+	}
+	s.Post(path+"?saved=true", nil).AssertStatus(http.StatusBadRequest)
+	s.Post(routes.PostSavesPath(post.ID+100), apptest.Form{"saved": "true"}).AssertStatus(http.StatusNotFound)
+	s.Get("/bookmarks").AssertContains("No saved posts yet.")
+	for _, query := range []string{"q=x&q=y", "q=%00", "before=0", "before=1&before=2"} {
+		s.Get("/bookmarks?" + query).AssertStatus(http.StatusBadRequest)
+	}
+}
+
+func TestSearchSavedPosts(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	s.As(s.LoginAccount("first"))
+	save := func(title string) models.Post {
+		t.Helper()
+		post, err := models.Posts().Create(s, models.PostParams{Title: title, Body: "Story"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Post(routes.PostSavesPath(post.ID), apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
+		return post
+	}
+	old := save("First published A+B")
+	first := save("First saved A+B")
+	if err := first.SetSaved(s, s.LoginAccount("other").ID, true); err != nil {
+		t.Fatal(err)
+	}
+	boundary := save("Boundary A+B")
+	bookmark, err := boundary.Bookmarks().Last(s)
+	if err != nil || bookmark.ID == boundary.ID {
+		t.Fatalf("need distinct bookmark and post IDs: %v, %v", bookmark, err)
+	}
+	for i := range 18 {
+		save(fmt.Sprintf("Entry %d A+B", i))
+	}
+	save("Unrelated a+b")
+	s.Post(routes.PostSavesPath(old.ID), apptest.Form{"saved": "false"}).AssertRedirect("/bookmarks")
+	s.Post(routes.PostSavesPath(old.ID), apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
+	s.Post(routes.PostSavesPath(first.ID), apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
+
+	for _, path := range []string{"/posts", "/my_posts"} {
+		s.Get(path + "?q=A%2BB").AssertContains(`href="/bookmarks?q=A%2BB">Saved posts</a>`)
+	}
+	list := s.Get("/bookmarks?q=A%2BB")
+	list.AssertContains(`href="` + routes.PostPath(old.ID) + `"`)
+	list.AssertContains(`href="` + routes.PostPath(boundary.ID) + `"`)
+	list.AssertNotContains(`href="` + routes.PostPath(first.ID) + `"`)
+	list.AssertNotContains("Unrelated")
+	list.AssertContains(fmt.Sprintf(`href="/bookmarks?before=%d&amp;q=A%%2BB"`, bookmark.ID))
+	older := fmt.Sprintf("/bookmarks?before=%d&q=A%%2BB", bookmark.ID)
+	checkOlder := func() {
+		t.Helper()
+		last := s.Get(older)
+		last.AssertContains(`href="` + routes.PostPath(first.ID) + `"`)
+		last.AssertNotContains(`href="` + routes.PostPath(boundary.ID) + `"`)
+		last.AssertNotContains("Entry ")
+		last.AssertNotContains(old.Title)
+		last.AssertContains(`href="/bookmarks?q=A%2BB">Latest`)
+	}
+	checkOlder()
+	for _, state := range []string{"false", "true"} {
+		s.Post(routes.PostSavesPath(boundary.ID), apptest.Form{"saved": state}).AssertRedirect("/bookmarks")
+		checkOlder()
+	}
+}
+
+func TestOlderLinkAfterClearingSavedPosts(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	s.As(s.LoginAccount("first"))
+	var posts [21]models.Post
+	for i := range posts {
+		post, err := models.Posts().Create(s, models.PostParams{Title: fmt.Sprintf("Story %d", i), Body: "Story"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		posts[i] = post
+		s.Post(routes.PostSavesPath(post.ID), apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
+	}
+	boundary, err := posts[1].Bookmarks().Last(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fmt.Sprintf("/bookmarks?before=%d", boundary.ID)
+	s.Get("/bookmarks").AssertContains(`href="` + older + `">Older posts</a>`)
+	s.Get(older).AssertContains(posts[0].Title)
+
+	for _, post := range posts {
+		s.Post(routes.PostSavesPath(post.ID), apptest.Form{"saved": "false"}).AssertRedirect("/bookmarks")
+	}
+	s.Get("/bookmarks").AssertContains("No saved posts yet.")
+	newest := posts[20]
+	s.Post(routes.PostSavesPath(newest.ID), apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
+	s.Get("/bookmarks").AssertContains(newest.Title)
+	last := s.Get(older)
+	last.AssertNotContains(newest.Title)
+	last.AssertContains("No older posts.")
+}

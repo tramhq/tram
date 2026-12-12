@@ -11,7 +11,7 @@ import (
 )
 
 //line show.html:1
-func Show(post models.Post, replies models.Discussion, filename string, owner bool, uploadToken string) view.HTML {
+func Show(post models.Post, replies models.Discussion, filename string, signedIn bool, owner bool, uploadToken string) view.HTML {
 	var data0 view.Data
 //line show.html:4
 	data0.Text(view.Text(routes.PostsPath()))
@@ -31,51 +31,59 @@ func Show(post models.Post, replies models.Discussion, filename string, owner bo
 	data0.Text(view.Text(post.Title))
 	add2 := data0.Group()
 //line show.html:13
-	if owner {
+	if signedIn {
 		var data1 view.Data
 //line show.html:14
-		data1.Text(view.Text(routes.PostCorrectionsPath(post.ID)))
-//line show.html:15
-		data1.Text(view.Text(routes.PostReplySettingsPath(post.ID)))
+		data1.Text(view.Text(routes.PostSavesPath(post.ID)))
 		add2(data1)
 	}
 	add3 := data0.Group()
-//line show.html:17
-	if post.Byline != "" {
+//line show.html:16
+	if owner {
 		var data1 view.Data
+//line show.html:17
+		data1.Text(view.Text(routes.PostCorrectionsPath(post.ID)))
 //line show.html:18
-		data1.Text(view.Text(post.Byline))
+		data1.Text(view.Text(routes.PostReplySettingsPath(post.ID)))
 		add3(data1)
 	}
-//line show.html:20
-	data0.Text(view.Text(post.Body))
-//line show.html:21
-	data0.Text(view.Text(routes.PostExportPath(post.ExportSegments())))
-//line show.html:21
-	data0.Text(view.Text(post.ID))
-//line show.html:22
-	data0.Text(view.Text(post.AttachmentID()))
 	add4 := data0.Group()
-//line show.html:23
-	if filename != "" {
+//line show.html:20
+	if post.Byline != "" {
 		var data1 view.Data
-//line show.html:24
-		data1.Include(partials.Attachment(post.ID, filename))
+//line show.html:21
+		data1.Text(view.Text(post.Byline))
 		add4(data1)
 	}
+//line show.html:23
+	data0.Text(view.Text(post.Body))
+//line show.html:24
+	data0.Text(view.Text(routes.PostExportPath(post.ExportSegments())))
+//line show.html:24
+	data0.Text(view.Text(post.ID))
+//line show.html:25
+	data0.Text(view.Text(post.AttachmentID()))
 	add5 := data0.Group()
 //line show.html:26
-	if uploadToken != "" {
+	if filename != "" {
 		var data1 view.Data
 //line show.html:27
-		data1.Text(view.Text(routes.PostAttachmentsPath(post.ID)))
-//line show.html:28
-		data1.Text(view.Text(uploadToken))
+		data1.Include(partials.Attachment(post.ID, filename))
 		add5(data1)
 	}
-//line show.html:38
+	add6 := data0.Group()
+//line show.html:29
+	if uploadToken != "" {
+		var data1 view.Data
+//line show.html:30
+		data1.Text(view.Text(routes.PostAttachmentsPath(post.ID)))
+//line show.html:31
+		data1.Text(view.Text(uploadToken))
+		add6(data1)
+	}
+//line show.html:41
 	data0.Text(view.Text(routes.PostCommentsPath(post.ID)))
-//line show.html:39
+//line show.html:42
 	data0.Include(partials.Discussion(post, replies, "", ""))
 //line show.html:2
 	return layouts.Page(post.Title, templateShow.Render(data0))
@@ -92,19 +100,22 @@ var templateShow = view.MustParse("show.html", `<div class="story">
     </div>
     <h1>{{index . 4}}</h1>
     {{range index . 5}}
+      <a href="{{index . 0}}">Reading list</a>
+    {{end}}
+    {{range index . 6}}
       <a href="{{index . 0}}">Correct title</a>
       <a href="{{index . 1}}">Manage replies</a>
     {{end}}
-    {{range index . 6}}
+    {{range index . 7}}
       <p>By {{index . 0}}</p>
     {{end}}
-    <p>{{index . 7}}</p>
-    <a href="{{index . 8}}" download="post-{{index . 9}}.md">Download Markdown</a>
-    <div id="{{index . 10}}">
-      {{range index . 11}}
+    <p>{{index . 8}}</p>
+    <a href="{{index . 9}}" download="post-{{index . 10}}.md">Download Markdown</a>
+    <div id="{{index . 11}}">
+      {{range index . 12}}
         {{index . 0}}
       {{end}}
-      {{range index . 12}}
+      {{range index . 13}}
         <form method="post" action="{{index . 0}}" enctype="multipart/form-data">
           <input type="hidden" name="_csrf" value="{{index . 1}}">
           <strong>Anyone can download this file. You can’t replace it later.</strong>
@@ -116,7 +127,7 @@ var templateShow = view.MustParse("show.html", `<div class="story">
       {{end}}
     </div>
   </article>
-  <h2><a href="{{index . 13}}">Comments</a></h2>
-  {{index . 14}}
+  <h2><a href="{{index . 14}}">Comments</a></h2>
+  {{index . 15}}
 </div>
 `)

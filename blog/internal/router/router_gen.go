@@ -21,6 +21,7 @@ func New(database *db.Database) http.Handler {
 func draw(handle func(string, func(*app.Context) error)) {
 	posts := new(controllers.PostsController)
 	my_posts := new(controllers.MyPostsController)
+	bookmarks := new(controllers.BookmarksController)
 	drafts := new(controllers.DraftsController)
 	publications := new(controllers.PublicationsController)
 	archives := new(controllers.ArchivesController)
@@ -29,6 +30,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 	attachments := new(controllers.AttachmentsController)
 	corrections := new(controllers.CorrectionsController)
 	reply_settings := new(controllers.ReplySettingsController)
+	saves := new(controllers.SavesController)
 	sessions := new(controllers.SessionsController)
 	passwords := new(controllers.PasswordsController)
 	password_resets := new(controllers.PasswordResetsController)
@@ -61,6 +63,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 		})
 	})
 	handle("GET "+routes.MyPostsPattern, my_posts.Index)
+	handle("GET "+routes.BookmarksPattern, bookmarks.Index)
 	handle("GET "+routes.DraftsPattern, drafts.Index)
 	handle("POST "+routes.DraftsPattern, func(ctx *app.Context) error {
 		form, err := ctx.Form()
@@ -192,6 +195,24 @@ func draw(handle func(string, func(*app.Context) error)) {
 			return err
 		}
 		return reply_settings.Create(ctx, postID)
+	})
+	handle("GET "+routes.PostSavesPattern, func(ctx *app.Context) error {
+		postID, err := ctx.ID("post_id")
+		if err != nil {
+			return err
+		}
+		return saves.Index(ctx, postID)
+	})
+	handle("POST "+routes.PostSavesPattern, func(ctx *app.Context) error {
+		postID, err := ctx.ID("post_id")
+		if err != nil {
+			return err
+		}
+		_, err = ctx.Form()
+		if err != nil {
+			return err
+		}
+		return saves.Create(ctx, postID)
 	})
 	handle("GET "+routes.SessionsPattern, sessions.Index)
 	handle("POST "+routes.SessionsPattern, func(ctx *app.Context) error {

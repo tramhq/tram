@@ -25,7 +25,7 @@ After any download messages, Tram’s [generation check](#check-a-change-before-
 
 The framework and blog are separate Go modules. Running `go test ./...` at the repository root skips the blog. See [checks](#checks) for both modules, PostgreSQL and browser tests.
 
-The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to [save a private draft](#resume-a-private-draft), [publish the reviewed copy](#publish-the-saved-draft) or [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
+The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to [save a post for later](#save-a-post-for-later), [save a private draft](#resume-a-private-draft), [publish the reviewed copy](#publish-the-saved-draft) or [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
 
 Starting from Rails? [Build a reader without migrating](#start-a-reader), [try a reversible chapter read](#moving-one-rails-feature) on SQLite and PostgreSQL, or [follow a Writebook link](#follow-one-writebook-link) through a switch and back. Rails keeps writing to the original database.
 
@@ -355,6 +355,20 @@ page, err := models.Posts().AuthorPage(ctx, session.ID, filter)
 ```
 
 Use `models.PostFilter{}` for the first page without a search. A nonzero `page.NextBefore` gives the next boundary. The query returns IDs, titles and creation times. A [migration](blog/db/migrate/2026121104_index_posts_by_author.go) adds the index with `m.AddIndex("posts", "author_id", "id")`. Plan a migration window on a busy site. [D74](DECISIONS.md#d74-find-one-authors-posts-by-account-and-position) records the read and write costs. A [title fragment](DECISIONS.md#d96-find-a-post-by-part-of-its-title) can still require scanning many titles.
+
+### Save a post for later
+
+Sign in as a reader and open any published post. Choose **Reading list**, then **Save for later**. Find it again under [Saved posts](http://127.0.0.1:3000/bookmarks). Save it in two tabs. It should still appear once. Someone else can save the same post independently. Choose **Remove…** and confirm **Remove from saved posts**. The other reader keeps their copy of the link.
+
+The list shows up to 20 titles, most recently saved first. Dates are publication dates. [Search](#find-an-older-post) works on the current titles. A correction shows up on the next read. **Older posts** uses a save position. Removing the last item on the first page will not move the boundary of a link you already opened. The search and position stay in browser history.
+
+The [form](blog/app/views/saves/index.html) submits the desired state. The [action](blog/app/controllers/saves.go) gets the account from the session. The same [query](blog/app/models/post_page.go) handles search and paging for the public, author and saved lists.
+
+```go
+page, err := models.Posts().SavedPage(ctx, session.ID, filter)
+```
+
+For an existing blog, use the matching framework and [apply the migration](blog/db/migrate/2026121204_create_bookmarks.go) before starting the new binary. Test rollback on a copy. The previous binary could still serve posts without a reading list. Switch binaries without running the older migration commands. The earlier CLI can overwrite its schema dump with a newer table it cannot use. See [D104](DECISIONS.md#d104-keep-a-private-reading-list) and [D105](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared).
 
 ### Correct a published title
 
