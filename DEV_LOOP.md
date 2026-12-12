@@ -1050,3 +1050,26 @@ We compared the normal temporary directory, a memory-backed one twice, then the 
 On the first normal run, the third view edit took 1,468 ms including 1,188 ms linking. In memory, controller edit 5 took 2,651 ms including 2,204 ms linking. Live controller edit 2 took 1,153 ms including a 1,099 ms build. On the memory repeat, live controller edit 5 took 3,329 ms including a 3,283 ms build. The last normal run passed all 20 blog edits, but the second live controller edit in the new app took 3,209 ms including a 3,189 ms build. In order, the four new apps reached a saved reply in 6.517, 3.402, 3.259 and 4.948 seconds. Temporary storage alone did not resolve the misses.
 
 Repeating just the new-app check unchanged reached the reply in 9.164 seconds. Controller edits measured 598 / 617 ms and views 628 / 1,380 ms. View edits 4 and 5 took 1,278 and 1,380 ms, including builds of 1,250 and 1,313 ms. The benchmark failed.
+
+## Publishing a reviewed draft
+
+[The draft editor PR](https://github.com/tramhq/tram/pull/1) passed on the exact tree that reached [main](https://github.com/tramhq/tram/commit/b3332e9d088b723f5cd400fa26aba22714677082). All four jobs checked the same proposed merge. The [empty-directory benchmark](https://github.com/tramhq/tram/actions/runs/48994351068/job/150695921434) reached a saved reply in 16.717 seconds. Each cell gives the median / worst of five edits in milliseconds.
+
+| Editor on GitHub | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [Linux blog](https://github.com/tramhq/tram/actions/runs/48994350897/job/150695921619) | 734 / 746 | 695 / 718 | 805 / 830 | 788 / 825 |
+| Linux new app | — | — | 498 / 506 | 498 / 509 |
+| [Windows blog](https://github.com/tramhq/tram/actions/runs/48994350898/job/150695921279) | 1,492 / 1,779 | 1,194 / 1,523 | 1,259 / 1,634 | 1,320 / 1,482 |
+
+With [review and publication](DECISIONS.md#d91-publish-the-reviewed-revision-once) added, WSL2 ran Go 1.27.5 and Chrome 159 on the same blog and new-app checks.
+
+| Publication on WSL2 | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 649 / 700 | 931 / 1,233 | 869 / 906 | 706 / 745 |
+| New app | — | — | 558 / 598 | 561 / 608 |
+| Blog unchanged | 630 / 744 | 598 / 640 | 735 / 766 | 660 / 713 |
+| New app unchanged | — | — | 561 / 603 | 531 / 697 |
+
+The second direct view edit missed the Linux limit. It took 1,233 ms including 513 ms building and 697 ms linking. All 30 edits on the unchanged repeat passed. The new app reached a saved browser reply in 6.422 and 7.388 seconds respectively.
+
+The first attempt to demonstrate the missing review link on the older editor timed out in Chrome while switching authors during concurrent builds. The unchanged repeat reached the expected failure on SQLite, as did the separate PostgreSQL run. The publication check then passed on both engines.

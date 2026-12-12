@@ -21,5 +21,8 @@
 {{ draft.Body }}</textarea></label>
       <button>Save draft</button>
     </form>
+    {{ if draft.Revision > 0 && (draft.Title != "" || draft.Body != "") && message == "" }}
+      <p><a href="{{ routes.PublicationsPath() }}" target="_blank" rel="noopener">Review saved draft</a> in a new tab before publishing. Save first to include your edits.</p>
+    {{ end }}
   </section>
 </div>

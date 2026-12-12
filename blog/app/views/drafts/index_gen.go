@@ -42,6 +42,14 @@ func Index(token string, draft models.DraftParams, saved models.Draft, message s
 	data0.Text(view.Text(draft.Title))
 //line index.html:21
 	data0.Text(view.Text(draft.Body))
+	add3 := data0.Group()
+//line index.html:24
+	if draft.Revision > 0 && (draft.Title != "" || draft.Body != "") && message == "" {
+		var data1 view.Data
+//line index.html:25
+		data1.Text(view.Text(routes.PublicationsPath()))
+		add3(data1)
+	}
 //line index.html:2
 	return layouts.Page("My draft", templateIndex.Render(data0))
 }
@@ -67,6 +75,9 @@ var templateIndex = view.MustParse("index.html", `<div class="story">
 {{index . 7}}</textarea></label>
       <button>Save draft</button>
     </form>
+    {{range index . 8}}
+      <p><a href="{{index . 0}}" target="_blank" rel="noopener">Review saved draft</a> in a new tab before publishing. Save first to include your edits.</p>
+    {{end}}
   </section>
 </div>
 `)

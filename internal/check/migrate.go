@@ -27,6 +27,7 @@ var generatedFiles = []string{
 	"app/views/drafts/index_gen.go",
 	"app/views/posts/index_gen.go",
 	"app/views/posts/show_gen.go",
+	"app/views/publications/index_gen.go",
 	"app/views/sessions/index_gen.go",
 	"app/views/passwords/index_gen.go",
 	"app/views/password_resets/index_gen.go",

@@ -59,3 +59,23 @@ func (DraftQuery) Save(ctx db.Context, p DraftParams) (bool, error) {
 	n, err := result.RowsAffected()
 	return n == 1, err
 }
+
+// A published draft leaves an empty workspace with a nonzero revision.
+func (d Draft) Empty() bool { return d.Title == "" && d.Body == "" }
+
+func (d Draft) PostParams() PostParams {
+	return PostParams{AuthorID: d.AuthorID, Title: d.Title, Body: d.Body}
+}
+
+// ClearForPublication must run in the transaction that creates the post.
+// Keep the row and advance its revision so old tabs cannot match a new draft.
+func (d Draft) ClearForPublication(ctx db.Context) (bool, error) {
+	result, err := ctx.DB().ExecContext(ctx, `
+		UPDATE drafts SET title = '', body = '', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND author_id = $2 AND revision = $3`, d.ID, d.AuthorID, d.Revision)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}
