@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:d59dbdc77252df9cb905ac29399d49d69dd2baa16eaaf8a6b2c15d17a01d3037",
+  "claims": [
+    {
+      "id": "claim_683b69ade10847508249360f9a1b24f7",
+      "statement": "The posts route is declared with Root: true, only the Index, Show and Create actions, and permits the title, body, byline and reading_minutes fields.",
+      "evidence": [
+        {
+          "resource": "repo://blog/config/routes.go",
+          "version": "repo-file-v1:sha256:4043acb1c273d365df1c9c72e7a276a10da2b99529d15edd72af948101de49d8"
+        }
+      ]
+    },
+    {
+      "id": "claim_ed4b7ac8eed843ee9fb0be103166255b",
+      "statement": "PostsController.Create redirects to routes.PostPath(post.ID) on success, and Context.Redirect uses HTTP 303 See Other.",
+      "evidence": [
+        {
+          "resource": "repo://app/http.go",
+          "version": "repo-file-v1:sha256:2c6bbc7455d8e710302e39bb6add78fd1cc1c7a68b8369272e4177cb22d77302"
+        },
+        {
+          "resource": "repo://blog/app/controllers/posts.go",
+          "version": "repo-file-v1:sha256:135a2f794fbc8a91da6f784646db12a281ff143ec0794bf34a0daf3de93eeebe"
+        }
+      ]
+    },
+    {
+      "id": "claim_e0a0003664084ba7b6248832586f3f2e",
+      "statement": "PostParams.Validate returns db.Invalid for a blank title or body or negative reading minutes, and Create re-renders the posts index with HTTP 422 for an app.Invalid error if the title, byline and body pass db.ValidateText.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/controllers/posts.go",
+          "version": "repo-file-v1:sha256:135a2f794fbc8a91da6f784646db12a281ff143ec0794bf34a0daf3de93eeebe"
+        },
+        {
+          "resource": "repo://blog/app/models/post.go",
+          "version": "repo-file-v1:sha256:ced1103fb06ccc9d62245fad37c81a09a3180bf95a4114882c20a5af2a351733"
+        }
+      ]
+    },
+    {
+      "id": "claim_2c9b674be23a4165b050e3f89e3aa784",
+      "statement": "Router.Handle maps sql.ErrNoRows and invalid ids to 404, Unauthorized to 401, Forbidden to 403, Invalid to 422, and logs other errors as HTTP 500.",
+      "evidence": [
+        {
+          "resource": "repo://app/http.go",
+          "version": "repo-file-v1:sha256:2c6bbc7455d8e710302e39bb6add78fd1cc1c7a68b8369272e4177cb22d77302"
+        }
+      ]
+    },
+    {
+      "id": "claim_87a6e50dbd4a472a9b83871e55ebc9c1",
+      "statement": "The view package documentation says to run go tool tram generate after editing HTML and go tool tram test to regenerate and test the app.",
+      "evidence": [
+        {
+          "resource": "repo://view/view.go",
+          "version": "repo-file-v1:sha256:0a8506a6b32c58bf32ee9159224636f14d4f09d6a0213ae86bd08ab5cf74aa0d"
+        }
+      ]
+    },
+    {
+      "id": "claim_ab385ddb17b647d4a53b28e2991f2cbb",
+      "statement": "show.html prints the reading time only when post.ReadingMinutes is greater than zero.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/views/posts/show.html",
+          "version": "repo-file-v1:sha256:0909437f75efac97d24f529f767330c924ab8e9d4ae8974fe5ec3e5ebb7ab59e"
+        }
+      ]
+    },
+    {
+      "id": "claim_492a59a9a6a2470eaef008bccbea4183",
+      "statement": "In apptest, AssertStatus returns a copy for inspecting a non-200 page, and AssertRedirect checks for HTTP 303 and an exact Location header.",
+      "evidence": [
+        {
+          "resource": "repo://apptest/session.go",
+          "version": "repo-file-v1:sha256:8e0769b20e22e60aba6027860986a3114d4a606c0229f5c9ccc3e66c660c27ad"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T23:12:04.493Z"
+  }
+}

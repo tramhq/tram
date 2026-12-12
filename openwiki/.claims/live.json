@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:c97fdb9749b6bcbd96e0ad3bbc3d848dfcad92a6254d1aeb03a5de151b62d372",
+  "claims": [
+    {
+      "id": "claim_8ca67ab66b324c1bbbe75a254f643e7c",
+      "statement": "CommentsController.Create creates the comment and enqueues the notification inside a transaction, and only after it succeeds calls ctx.Broadcast on PostCommentsPath and redirects to PostPath.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/controllers/comments.go",
+          "version": "repo-file-v1:sha256:5432c4dc12852b59193c8551c2b9e00bbd469bdec9c648d7205047fe689affde"
+        }
+      ]
+    },
+    {
+      "id": "claim_54dec55bc8b74597bd997d3b66997623",
+      "statement": "Broadcast carries no data and does a non-blocking send into a one-slot channel per subscriber, so signals coalesce; the test sends 100 broadcasts and expects exactly two rendered snapshots.",
+      "evidence": [
+        {
+          "resource": "repo://app/stream.go",
+          "version": "repo-file-v1:sha256:140cd64a6f61228bff394e80a62b5bd9d0e812192269742b3682dc042cabaad3"
+        },
+        {
+          "resource": "repo://app/stream_test.go",
+          "version": "repo-file-v1:sha256:6a69057fe03a68acba038fa103da841bbbf035bdc7fb47febb2f2a366e611e86"
+        }
+      ]
+    },
+    {
+      "id": "claim_00d26438225a413abc99a7de76a846a8",
+      "statement": "StreamUpdates returns Forbidden unless there is exactly one Origin header equal to the scheme plus request host, with http:// used only for loopback HTTP.",
+      "evidence": [
+        {
+          "resource": "repo://app/stream.go",
+          "version": "repo-file-v1:sha256:140cd64a6f61228bff394e80a62b5bd9d0e812192269742b3682dc042cabaad3"
+        },
+        {
+          "resource": "repo://app/stream_test.go",
+          "version": "repo-file-v1:sha256:6a69057fe03a68acba038fa103da841bbbf035bdc7fb47febb2f2a366e611e86"
+        }
+      ]
+    },
+    {
+      "id": "claim_f13a6dfdec4e463badf22f5ddc484568",
+      "statement": "PublicReplies uses cache.FetchVersioned with the namespace public-replies-v1 and a 10-minute TTL, and only *sql.DB and *db.Database use the cache while transactions and custom executors bypass it with an empty revision.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/models/reply.go",
+          "version": "repo-file-v1:sha256:3d54cddab2a7641280a880785c56fca60a7b9e43568baa15268456966814b0fc"
+        },
+        {
+          "resource": "repo://cache/fetch.go",
+          "version": "repo-file-v1:sha256:b4153b0e983847d0662134c7e90669e34f2433e97ee3aa966990af438caa387e"
+        }
+      ]
+    },
+    {
+      "id": "claim_5386fcd9608f430391adb2bc3ad64a47",
+      "statement": "The browser keeps the current replies list when its data-tram-revision is numeric and the incoming revision is missing or not newer.",
+      "evidence": [
+        {
+          "resource": "repo://app/assets/streams.js",
+          "version": "repo-file-v1:sha256:b4fe8808122e55393cf25ed047729990ec82df84f277ec3bd20414a6913515c1"
+        },
+        {
+          "resource": "repo://blog/app/views/partials/discussion.html",
+          "version": "repo-file-v1:sha256:78bc371c6170c1afb7aa3f6fefac28a94ed883a6b11fda8ee8d3242bbadf8bba"
+        },
+        {
+          "resource": "repo://blog/app/views/partials/replies.html",
+          "version": "repo-file-v1:sha256:89eefddb466c2f267a608c2923180774bd837ac44a61ffc4d21c2fcdd42f4504"
+        }
+      ]
+    },
+    {
+      "id": "claim_dead71ed894441aa9bdc183fd89fea66",
+      "statement": "When replies are closed, the controller re-renders the discussion with status 409 and the draft only if the body passes text validation, and discussion renders call ctx.NoStore().",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/controllers/comments.go",
+          "version": "repo-file-v1:sha256:5432c4dc12852b59193c8551c2b9e00bbd469bdec9c648d7205047fe689affde"
+        },
+        {
+          "resource": "repo://blog/app/views/partials/discussion.html",
+          "version": "repo-file-v1:sha256:78bc371c6170c1afb7aa3f6fefac28a94ed883a6b11fda8ee8d3242bbadf8bba"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T23:12:04.493Z"
+  }
+}

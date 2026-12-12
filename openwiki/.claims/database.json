@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:90e6fad36e0a8f4a0aaec4f203c6dcfc6227c205528d71c9c4bcf4d01b230fa3",
+  "claims": [
+    {
+      "id": "claim_a8c78f4df22f44d287cf8a45405c1d47",
+      "statement": "db.Open uses tram.sqlite3 when the database name is blank, and Migrate reads the database name from the DATABASE_URL environment variable.",
+      "evidence": [
+        {
+          "resource": "repo://db/db.go",
+          "version": "repo-file-v1:sha256:dff6a458aa596de8a378aa6b01f6758b06c9c9a30feb5ee0cbd82d6111de3e4b"
+        },
+        {
+          "resource": "repo://db/migrate.go",
+          "version": "repo-file-v1:sha256:a67f07abb28c359cadf0fbd1f34e10f39bde7ae25739f63164bb55f3d69d3a00"
+        }
+      ]
+    },
+    {
+      "id": "claim_8472baa59c2d43a9844a9657978cdd8a",
+      "statement": "For SQLite, Open accepts a missing file as long as its parent directory exists, but rejects dangling symlinks.",
+      "evidence": [
+        {
+          "resource": "repo://db/db.go",
+          "version": "repo-file-v1:sha256:dff6a458aa596de8a378aa6b01f6758b06c9c9a30feb5ee0cbd82d6111de3e4b"
+        }
+      ]
+    },
+    {
+      "id": "claim_4bfd43b73f854b3c961935bbd1d4e61e",
+      "statement": "Each pending migration runs in its own transaction that records the version in tram_migrations before committing, and versions starting with tram: are rejected for app migrations.",
+      "evidence": [
+        {
+          "resource": "repo://db/migrate.go",
+          "version": "repo-file-v1:sha256:a67f07abb28c359cadf0fbd1f34e10f39bde7ae25739f63164bb55f3d69d3a00"
+        }
+      ]
+    },
+    {
+      "id": "claim_7546f7400a8f4e2bb11ff7d69bb8a3c9",
+      "statement": "checkTarget refuses existing tables without Tram migration history and reports a missing-migration error that tells the user to check DATABASE_URL.",
+      "evidence": [
+        {
+          "resource": "repo://db/target.go",
+          "version": "repo-file-v1:sha256:c1a81af546423127dfe27c3e39178025caff8dfa873c574d494b04c17100f92b"
+        }
+      ]
+    },
+    {
+      "id": "claim_88acb9915931470fb22dbf3e50303fa9",
+      "statement": "The blog's migrate command blank-imports its migrate package, passes db/schema.json as the dump path and installs jobs, auth, storage and cache system schemas.",
+      "evidence": [
+        {
+          "resource": "repo://blog/cmd/migrate/main.go",
+          "version": "repo-file-v1:sha256:51b50beba29c00e3a76583003d0d48d5245233d5df6198f7a0b5cfcd83d591a1"
+        },
+        {
+          "resource": "repo://blog/db/setup/setup.go",
+          "version": "repo-file-v1:sha256:a5bbf305a828f1cf9acebcc1867ae029e5ed574c6b1d3c6d72eb399da16b4fb2"
+        }
+      ]
+    },
+    {
+      "id": "claim_b29f7023237a4fd9b9ea3ca281551de3",
+      "statement": "Context.Transaction commits only if work succeeds and the request is still active, and NewTx leaves commit and rollback to the caller.",
+      "evidence": [
+        {
+          "resource": "repo://app/transaction.go",
+          "version": "repo-file-v1:sha256:d3811f773a55b0ac7d27c39ccda5d741e9f067c9a730f35de4925c10011734a2"
+        }
+      ]
+    },
+    {
+      "id": "claim_dd7517af70654ac585f4d31f9d8dc3af",
+      "statement": "OpenReader requires an existing SQLite file opened with mode=ro and query_only, and forces default_transaction_read_only on for PostgreSQL.",
+      "evidence": [
+        {
+          "resource": "repo://db/reader.go",
+          "version": "repo-file-v1:sha256:f7f13c6d0c42a67d3f6f54f25054ffd3f36aac22ed6fc8b7aa1490129f86d014"
+        },
+        {
+          "resource": "repo://db/reader_test.go",
+          "version": "repo-file-v1:sha256:7bd08bbc7a1c7489c49fd3ee534490e69a03b8e359961672c6b82cc762b98b49"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T23:12:04.493Z"
+  }
+}

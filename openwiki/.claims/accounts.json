@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:3331a67c50ba27578ccd2d897067fe9ad7257c83cc19399df4bfec3a3d743b04",
+  "claims": [
+    {
+      "id": "claim_03fb3556221b4847a8f872c6b3981434",
+      "statement": "Anonymous login sessions last 10 minutes and signed-in sessions last 8 hours, and only a SHA-256 digest of the session token is stored.",
+      "evidence": [
+        {
+          "resource": "repo://auth/session.go",
+          "version": "repo-file-v1:sha256:101c7fcac351eddf8be2a8a06192c4c0f7a4e62de4fd21aa9a5a313be741c2ed"
+        }
+      ]
+    },
+    {
+      "id": "claim_acc12490f056432981b363d48ab52c9a",
+      "statement": "Require returns app.Unauthorized for an empty session ID and, for methods other than GET, HEAD and OPTIONS, returns app.Forbidden unless exactly one matching _csrf value is submitted.",
+      "evidence": [
+        {
+          "resource": "repo://auth/session.go",
+          "version": "repo-file-v1:sha256:101c7fcac351eddf8be2a8a06192c4c0f7a4e62de4fd21aa9a5a313be741c2ed"
+        }
+      ]
+    },
+    {
+      "id": "claim_ccf24d8b78c44754b4265d24f2872218",
+      "statement": "RequestReset returns nil for unknown accounts, throttled requests and mail queue failures, logging only a generic message.",
+      "evidence": [
+        {
+          "resource": "repo://auth/reset.go",
+          "version": "repo-file-v1:sha256:ca079fbf53fddb85eef098c1e1def643e4326cb08a3c74560b4d7b882aacceeb"
+        }
+      ]
+    },
+    {
+      "id": "claim_4142c68cf63d4f51a32b256b230a5753",
+      "statement": "A successful ResetPassword deletes all sessions for the account in the same transaction as the password update and confirmation mail.",
+      "evidence": [
+        {
+          "resource": "repo://auth/reset.go",
+          "version": "repo-file-v1:sha256:ca079fbf53fddb85eef098c1e1def643e4326cb08a3c74560b4d7b882aacceeb"
+        },
+        {
+          "resource": "repo://auth/reset_test.go",
+          "version": "repo-file-v1:sha256:1e3d6d276a12432edf1342b6f0f109ceec7a3ec68934c7858508509f4044616f"
+        }
+      ]
+    },
+    {
+      "id": "claim_7458b8519bad4081b2dd79de67caa1d0",
+      "statement": "In TestConcurrentReset, two simultaneous reset submissions yield one 200 and one 422, and another account's session still passes Require.",
+      "evidence": [
+        {
+          "resource": "repo://auth/reset_test.go",
+          "version": "repo-file-v1:sha256:1e3d6d276a12432edf1342b6f0f109ceec7a3ec68934c7858508509f4044616f"
+        }
+      ]
+    },
+    {
+      "id": "claim_a18bbcf532634033a2a665a336f4b152",
+      "statement": "DraftsController.Create sets params.AuthorID from session.ID returned by auth.Require rather than from the form.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/controllers/drafts.go",
+          "version": "repo-file-v1:sha256:86f8be4ac38df8e5082f140e22042bffdea42c9bf70b0d6ce98afadd27fe3113"
+        }
+      ]
+    },
+    {
+      "id": "claim_3bc0fe1753b44165aac7d824a516bcb9",
+      "statement": "After a successful reset, PasswordResetsController sets a 60-second tram_password_changed cookie and redirects to the sessions path, where the notice is shown on GET and the cookie is cleared.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/controllers/password_resets.go",
+          "version": "repo-file-v1:sha256:d183690048675481687f0ff84ef93f82829a00212ea253ed3c89218a5727f5c9"
+        },
+        {
+          "resource": "repo://blog/app/controllers/sessions.go",
+          "version": "repo-file-v1:sha256:a0cf2d7dbaf7a3dc1f92d7d2204df76948be6dfaf038da348aa9315213f0c072"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T23:12:04.493Z"
+  }
+}

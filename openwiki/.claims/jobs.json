@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:0c4ccfd29751dbae9dd2b200db6a4dbdd037af93790ec107c8dafa79f80fe7d2",
+  "claims": [
+    {
+      "id": "claim_7d70f83c296d4c649a356b9eb2dcff39",
+      "statement": "A mail claim pushes available_at 60 seconds ahead and increments attempts, and failed sends are rescheduled with a delay of 1 << min(attempt, 10) seconds, retrying indefinitely.",
+      "evidence": [
+        {
+          "resource": "repo://jobs/queue.go",
+          "version": "repo-file-v1:sha256:89f79462097f8c079f9ee3887ec2689c1a59a8fa6a5c1b31333b0d5dcca03c76"
+        }
+      ]
+    },
+    {
+      "id": "claim_f6bc34223b484e3685559f8bbc1e82ad",
+      "statement": "Job handlers run after a savepoint in the same transaction as the claim; on error or panic the work is rolled back to the savepoint and available_at is pushed back by 1 << min(attempts, 10) seconds.",
+      "evidence": [
+        {
+          "resource": "repo://jobs/worker.go",
+          "version": "repo-file-v1:sha256:e38ef57e1db9d5e2ecb1786b8ce65aa7ba2885b2d5fbdc738b1deb9ae9d4da5e"
+        }
+      ]
+    },
+    {
+      "id": "claim_64276dac6c8a4fd98cd8071fa8864192",
+      "statement": "The scheduler's advance step uses a conditional update on next_at so only one process enqueues an occurrence, and downtime is coalesced into a single run.",
+      "evidence": [
+        {
+          "resource": "repo://jobs/cron.go",
+          "version": "repo-file-v1:sha256:6192bb861c6523d9a4fb4f687578a42908121d557a197ce73d0633a466459830"
+        }
+      ]
+    },
+    {
+      "id": "claim_3b9ae8916b374608854973e217cfa1de",
+      "statement": "Without SMTP configuration outside development, Serve starts no mail sender and committed mail stays pending.",
+      "evidence": [
+        {
+          "resource": "repo://jobs/serve.go",
+          "version": "repo-file-v1:sha256:9bfdd3247d0ff81da945144f0e121ea8e2bdca84e7845ab50f9b077e1052d19d"
+        }
+      ]
+    },
+    {
+      "id": "claim_78c079888e4940b2a615928d6f462a3f",
+      "statement": "The blog schedules EditorDigest with BLOG_DIGEST_CRON, defaulting to \"0 8 * * *\".",
+      "evidence": [
+        {
+          "resource": "repo://blog/main.go",
+          "version": "repo-file-v1:sha256:fe9e75e49328a90c35e75197a0f1852ab1134c1c706964382cea8e0fe897b823"
+        }
+      ]
+    },
+    {
+      "id": "claim_8d14a1974cb54c31ad6141ebf0215f4f",
+      "statement": "EditorDigest sends nothing when there are no posts; otherwise it queues a message from journal@example.test to editor@example.test via DeliverLater on the job's transaction.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/jobs/digest.go",
+          "version": "repo-file-v1:sha256:44afe585e9c76c074f9fde116c0c27082d049a642e4a38f69ea8245662fa80da"
+        },
+        {
+          "resource": "repo://blog/app/mailers/digest.go",
+          "version": "repo-file-v1:sha256:43f58c6e95ac379162d8ace730ceff68412fc392bbd757417aa004269ac2ae3b"
+        }
+      ]
+    },
+    {
+      "id": "claim_72d460d963b34db184aa44c8d03cf3eb",
+      "statement": "The mail preview inbox keeps the latest 50 messages in memory and serves only loopback hosts.",
+      "evidence": [
+        {
+          "resource": "repo://mail/preview.go",
+          "version": "repo-file-v1:sha256:0ad3bb4d5b3a88416f58c4779f3e4890b88e56083eee028fe2f533e694c0ab88"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T23:12:04.493Z"
+  }
+}

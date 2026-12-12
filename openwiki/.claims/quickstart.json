@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:cf1156e38aaa396c543ce7d99bccc7f40c00558d7e7fd2347eb6a69946fdb3a4",
+  "claims": [
+    {
+      "id": "claim_7c6b0b2973414c66b6228d724703cdaa",
+      "statement": "The blog's go.mod declares the tram CLI as a Go tool and replaces github.com/tramhq/tram with the parent directory, so go tool tram inside blog/ uses the checkout.",
+      "evidence": [
+        {
+          "resource": "repo://blog/go.mod",
+          "version": "repo-file-v1:sha256:0c8645a17aa8a82f2081272cae73890e6c050894b63b93a3f14bbe691187895d"
+        }
+      ]
+    },
+    {
+      "id": "claim_716144f43f6243ec8b7dbf5152e0126b",
+      "statement": "The reference blog's default database is blog/tram.sqlite3 and ADDR defaults to 127.0.0.1:3000.",
+      "evidence": [
+        {
+          "resource": "repo://README.md",
+          "version": "repo-file-v1:sha256:c0a3da1f9cc0d1d70a53b1ed31e1f1b2decb90bf6b54d60b1fb642bff96bc0ce"
+        },
+        {
+          "resource": "repo://cmd/tram/help.go",
+          "version": "repo-file-v1:sha256:ddd021862b43a1a6f402a8eb59db296d0d700d7ff530ba2d7bee3e2af1f20c86"
+        }
+      ]
+    },
+    {
+      "id": "claim_bde6638707764e5db8adaf7856e9fd62",
+      "statement": "The blog binary accepts migrate, author:add with optional --dev, archive and attachments:check, and otherwise serves with jobs.Serve using a default digest schedule of 0 8 * * * unless BLOG_DIGEST_CRON is set.",
+      "evidence": [
+        {
+          "resource": "repo://blog/main.go",
+          "version": "repo-file-v1:sha256:fe9e75e49328a90c35e75197a0f1852ab1134c1c706964382cea8e0fe897b823"
+        }
+      ]
+    },
+    {
+      "id": "claim_e19780bb77f5421ab5711232f077a942",
+      "statement": "Help is recognized only when --help or -h is the last argument, and is looked up from fixed help topics.",
+      "evidence": [
+        {
+          "resource": "repo://cmd/tram/help.go",
+          "version": "repo-file-v1:sha256:ddd021862b43a1a6f402a8eb59db296d0d700d7ff530ba2d7bee3e2af1f20c86"
+        }
+      ]
+    },
+    {
+      "id": "claim_f69fcd5d12714552aa275d8473dc0c3e",
+      "statement": "go tool tram test regenerates before running, so it can pass even when the submitted generated files are stale; go tool tram generate --check should be run first.",
+      "evidence": [
+        {
+          "resource": "repo://README.md",
+          "version": "repo-file-v1:sha256:c0a3da1f9cc0d1d70a53b1ed31e1f1b2decb90bf6b54d60b1fb642bff96bc0ce"
+        },
+        {
+          "resource": "repo://blog/README.md",
+          "version": "repo-file-v1:sha256:f95ce9d53173eb45897fe4f90d80e9ac4fa8640fa32aee3cc26cf51aa7b7c04c"
+        }
+      ]
+    },
+    {
+      "id": "claim_b9bd875a5c954a99b01aaf59365e6c2d",
+      "statement": "Running go test ./... at the repository root skips the blog because the framework and blog are separate Go modules.",
+      "evidence": [
+        {
+          "resource": "repo://README.md",
+          "version": "repo-file-v1:sha256:c0a3da1f9cc0d1d70a53b1ed31e1f1b2decb90bf6b54d60b1fb642bff96bc0ce"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T23:12:04.493Z"
+  }
+}

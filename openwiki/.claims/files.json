@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:0c3b213f0e48f59b8bd92bd368cd1f85689135c9392bb28b0af499b3adccd19b",
+  "claims": [
+    {
+      "id": "claim_95a9dc08b7234b38be0d9dbe8e0e47da",
+      "statement": "If both BLOG_STORAGE_ROOT and any BLOG_S3_* variable are set, attachmentStore returns an error asking to choose one.",
+      "evidence": [
+        {
+          "resource": "repo://blog/storage.go",
+          "version": "repo-file-v1:sha256:74105dc6cb398b09f127548741b0b231ced542034ebe9305fa894b1fcaed161c"
+        }
+      ]
+    },
+    {
+      "id": "claim_463be3e7a5ac45b1939e1088c2b26b3e",
+      "statement": "Attach writes the object to the store before inserting its metadata row, and on a conflicting insert it attempts to delete the new object and returns ErrConflict.",
+      "evidence": [
+        {
+          "resource": "repo://storage/attachment.go",
+          "version": "repo-file-v1:sha256:e2686f40875b9721adcf3c56de91984849adaef86b7c5355eba81fd81006cda1"
+        }
+      ]
+    },
+    {
+      "id": "claim_dbbda9eea9954b5aa9b078b13d829e23",
+      "statement": "Upload validation requires the extension to map to a type in Types and requires http.DetectContentType to agree, with text files also needing valid UTF-8 and no NUL bytes.",
+      "evidence": [
+        {
+          "resource": "repo://storage/upload.go",
+          "version": "repo-file-v1:sha256:3815890089d9118f11d38e2caa36277baa2061bb6f17e3478ed9ec9cb4057bf7"
+        }
+      ]
+    },
+    {
+      "id": "claim_4815bf38d510489285c398abe615ee4e",
+      "statement": "The S3 store only accepts HTTPS endpoints, allowing HTTP on loopback IPs only, and requires region, access key and secret key.",
+      "evidence": [
+        {
+          "resource": "repo://storage/s3/s3.go",
+          "version": "repo-file-v1:sha256:ffd81d42742e769285b39cffbbfca2a353969b948cc2c5ed5e272c30208d8412"
+        }
+      ]
+    },
+    {
+      "id": "claim_f1bb08b4d9614dada55a9cb9d8c5502f",
+      "statement": "The blog's AttachmentsController.Index loads the post with models.Posts().Find and calls ctx.Download without an ownership check, while Create calls ownedPost first.",
+      "evidence": [
+        {
+          "resource": "repo://blog/app/controllers/attachments.go",
+          "version": "repo-file-v1:sha256:5f6be0310eb7101bd2703d3ad3f7d4d80e7de8b6ff04c57c86395a23e8a10ead"
+        }
+      ]
+    },
+    {
+      "id": "claim_24f8fc6bbadf4e6ba284f556d91a9d05",
+      "statement": "CheckAttachments does not look for unlinked objects, and detecting lost associations requires comparing the Digest with an earlier result.",
+      "evidence": [
+        {
+          "resource": "repo://storage/check.go",
+          "version": "repo-file-v1:sha256:9a8cea38cea3ce1884c832e802259aa01d6ca0a1959ea34b07f993a006c5f3fb"
+        }
+      ]
+    },
+    {
+      "id": "claim_1132d56f3c844babb21ac9dcab25b485",
+      "statement": "The attachments:check command accepts --digest or --expect DIGEST and needs DATABASE_URL plus BLOG_STORAGE_ROOT or BLOG_S3_* settings.",
+      "evidence": [
+        {
+          "resource": "repo://blog/attachments_check.go",
+          "version": "repo-file-v1:sha256:344b7f172e3c272721c1d766c868d4ffc08b1fc80e2d135a6949fd924c1a23b3"
+        },
+        {
+          "resource": "repo://blog/storage.go",
+          "version": "repo-file-v1:sha256:74105dc6cb398b09f127548741b0b231ced542034ebe9305fa894b1fcaed161c"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T23:12:04.493Z"
+  }
+}
