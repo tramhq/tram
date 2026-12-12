@@ -16,7 +16,7 @@ import (
 	"github.com/tramhq/tram/internal/project"
 )
 
-var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | routes | dev | test")
+var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | routes | dev | test\nRun tram --help for details.")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -34,6 +34,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if text := helpText(args); text != "" {
+		_, err := fmt.Println(text)
+		return err
+	}
 	if len(args) > 0 && args[0] == "new" {
 		args = args[1:]
 		create := project.New

@@ -38,9 +38,14 @@ func TestListRoutes(t *testing.T) {
 	if err := ListRoutes(t.Context(), dir, &out); err != nil {
 		t.Fatal(err)
 	}
-	_, table, ok := strings.Cut(out.String(), "METHOD")
-	if !ok || !strings.Contains(out.String(), "config/routes.go") {
+	header, table, ok := strings.Cut(out.String(), "METHOD")
+	if !ok || !strings.Contains(header, "config/routes.go") {
 		t.Fatalf("missing declaration header in %s", out.String())
+	}
+	for _, part := range []string{"PERMIT", "dash", "no generated binding", "controller", "uploads"} {
+		if !strings.Contains(header, part) {
+			t.Errorf("missing %q in route header %q", part, header)
+		}
 	}
 	const want = `URL ACTION HELPER PERMIT
 GET / Redirect to /posts PostsPath() -
