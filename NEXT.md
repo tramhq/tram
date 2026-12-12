@@ -8,15 +8,15 @@
 | Check it yourself | [Test the blog](README.md#test-the-blog-from-source) on SQLite without installing a CLI. From the root, run `go test ./db -run TestSQLiteOutputCollision` to check that [a conflicting schema dump](README.md#choose-a-migration-target) leaves existing data untouched. |
 | In the blog | [Resume one private draft](README.md#resume-a-private-draft) per author. [Publish the reviewed revision](README.md#publish-the-saved-draft) once, even with two tabs open. [Switch to the earlier binary](README.md#check-a-rollback-with-a-private-draft) and back. |
 | Try an upgrade | [Correct a rejected field](README.md#recover-after-a-failed-migration) and retry the version. Exercise the same migrations on a fresh database. [Earlier versions stay committed](DECISIONS.md#d92-retry-a-rejected-migration). |
-| Next | Run the race detector alongside the browser checks. Then interrupt a worker as it reads outgoing mail and verify when another can send. Check for model names that can leave a generated app unable to build. |
-| Earlier trials | [An installed app](#which-app-goes-where) kept its records and files through upgrades and restores across two public commits. The next Rails trial hands a month of an archive back to the original publisher. |
+| Next | Verify how soon another worker can send after an interrupted mail read. Then catch a package name collision before it leaves a generated app unable to compile. |
+| Earlier trials | [An installed app](#which-app-goes-where) kept its records and files through upgrades and restores across two public commits. The next Rails trial follows a public chapter when the publisher makes it members-only. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
-**Checks.** [The editor](https://github.com/tramhq/tram/pull/1) and [publication](https://github.com/tramhq/tram/pull/2) each passed all four jobs. Keep the [one-second Linux limit](DEV_LOOP.md#retrying-a-rejected-field) and report every miss, including on WSL2.
+**Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. The [race detector runs alongside the blog](DECISIONS.md#run-race-tests-alongside-the-blog). Verify all five jobs on the current proposed merge. The [one-second Linux limit](DEV_LOOP.md#reviewing-migration-recovery) still applies to every edit. Report every miss, including on WSL2.
 
-**Try next.** Run `go -C blog tool tram generate --check` from a clean checkout before regenerating anything. Try `go test ./db -run 'Test(Migrate|ForeignKey|RecordedForeignKey)'` and `go test ./cmd/tram`. With a [dedicated PostgreSQL test database](README.md#checks), run `go run ./internal/check test d3 cgo` to cover both engines, including a broken app build. With Chrome and local Linux Docker, add `go run ./internal/check authors phase2 phase3 consumer`.
+**Try next.** Check a clean checkout with `go -C blog tool tram generate --check` before regenerating anything. Exercise the existing worker with `go test ./jobs -run 'TransactionAndDeliveryModes|ExclusiveClaimAndRecovery'`. With Chrome and a [dedicated PostgreSQL test database](README.md#checks), try `go run ./internal/check notifications phase2 consumer` on both engines.
 
 ## Which app goes where
 

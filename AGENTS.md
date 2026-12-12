@@ -34,11 +34,19 @@ Before a generator makes an everyday convention expensive to change, give a fres
 
 When a trial depends on another local change, keep its base explicit. Before opening a PR, bring in the verified main commit and inspect the difference from main. In a clean copy, run `go -C blog tool tram generate --check` before any command that regenerates code. Recheck the app's own tests. Run timing checks separately from cold installs. Report every miss and the timing of any unchanged repeat.
 
+## How I review a change
+
+Start the review while the change is being built. Give a fresh reviewer the user’s goal, the starting revision and one failure worth looking for. Keep the builder’s explanation out of that first pass. For a migration, try an upgrade with synthetic records and a fresh install. For a form used in two tabs, try both orders. For a workflow, make a check fail on a disposable copy and verify that the failure reaches a job the Lead requires before merging.
+
+Ask the reviewer to examine the final diff too. Report a concrete failure with a reproduction, or say what was tested and what remains unknown. Turn confirmed regressions into tests when practical. Recheck any affected finding after a fix. A second opinion can change the code. Only the Lead decides to merge.
+
+Use the [PR description](.github/PULL_REQUEST_TEMPLATE.md) as the review record. Include the strongest counterexample, result and remaining risk. Link to the app file or check. Let GitHub display its own job results. Keep credentials, account details and private history out of examples and logs.
+
 ## Which checks to expect
 
-Open a PR to `main` once the change is safe to share, in draft if useful. A push to a feature branch alone gets no hosted checks. For an earlier check on a trusted ref, dispatch `reference.yml`. Before merging, verify all four [jobs](DECISIONS.md#run-windows-on-the-proposed-merge) on the current proposed merge. Resolve conflicts. If you retarget a PR or its base advances, push an updated branch or reopen the PR to test the new merge. Review code and workflow changes before approving a fork run. Keep the token read-only and secrets out of PR jobs.
+Open a PR to `main` once the change is safe to share, in draft if useful. A push to a feature branch alone gets no hosted checks. For an earlier check on a trusted ref, dispatch `reference.yml`. Before merging, verify the five [jobs](DECISIONS.md#run-race-tests-alongside-the-blog) on the current proposed merge. Check the reference blog, race detector, formatting and analysis, empty-directory benchmark and Windows. Match the checkout in each job to the proposed merge. Resolve conflicts and recheck any changes requested in review. If you retarget a PR or its base advances, push an updated branch or reopen the PR to test the new merge. Review code and workflow changes before approving a fork run. Keep the token read-only and secrets out of PR jobs.
 
-Check all three Linux jobs on `main`. Compare its file tree with the merge tested on the PR. If the trees differ, the comparison is unavailable or someone pushed directly, run `gh workflow run windows.yml --ref main` and verify the result against the commit. A manual run uses the selected ref at dispatch time.
+Check all four Linux jobs on `main`. Compare its file tree with the merge tested on the PR. If the trees differ, the comparison is unavailable or someone pushed directly, run `gh workflow run windows.yml --ref main` and verify the result against the commit. A manual run uses the selected ref at dispatch time.
 
 If hosted checks cannot start, keep the work local and the merge pending. Record which commit was tested locally and which jobs still need a runner. Check the latest revision when service returns.
 

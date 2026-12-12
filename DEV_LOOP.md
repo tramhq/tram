@@ -1114,3 +1114,19 @@ The last revision of [publication](https://github.com/tramhq/tram/pull/2) passed
 For [D92](DECISIONS.md#d92-retry-a-rejected-migration), the four new-app runs on WSL2 with Go 1.27.5 took 4.654, 4.543, 6.341 and 7.206 seconds to a saved reply. The first run’s second controller edit took 2,761 ms. The source write and generation both rounded to zero. Build took 2,438 ms, linking 315 ms and restart 9 ms. The unchanged repeat passed. The first check and its repeat predate the final placement of the draft review link.
 
 **Other failures during verification.** The separate installed-app check timed out waiting for a SQLite password confirmation. An unchanged run passed that step and timed out opening the PostgreSQL sign-in page in Chrome. With its temporary directory in memory, the same check passed on both. After improving the CLI’s message for a recorded field, a SQLite test exceeded its five-second deadline acknowledging a mail delivery. The second of five unchanged repeats of that test hit the same timeout at `queue_test.go` after the worker had read the message. The other four passed. The unchanged module tests passed with a temporary directory in memory. I/O stalls were frequent during these runs. The evidence does not establish the cause of the two installed-app timeouts.
+
+## Reviewing migration recovery
+
+The [migration change](https://github.com/tramhq/tram/pull/3) passed all four proposed-merge jobs. A further unchanged run of both modules on disk passed SQLite and PostgreSQL, including the SQLite mail acknowledgement that previously timed out. Four focused checks across the base and the candidate passed on disk and four passed with temporary storage in memory. These were separate from the measurements below.
+
+A disposable SQLite experiment distinguished two possible results of an acknowledgement timeout. A competing writer kept the message queued. Delaying the return from a completed delete produced the same error even though the row was gone. The latter probe used a driver wrapper. The original logs cannot tell which outcome occurred.
+
+The [review workflow](DECISIONS.md#run-race-tests-alongside-the-blog) changes how these jobs overlap. The code and timings below come from the preceding workflow. Each cell gives the median / worst of five edits in milliseconds. The new app reached a saved reply in 3.933 seconds on the proposed merge.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/48998577458/job/150709564540) | 635 / 638 | 610 / 613 | 698 / 712 | 653 / 665 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/48998577517/job/150709564260) | — | — | 479 / 485 | 463 / 493 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/48998577500/job/150709564481) | 1,331 / 1,426 | 1,300 / 1,332 | 1,434 / 1,477 | 1,456 / 2,021 |
+
+With the original workflow, the [reference job](https://github.com/tramhq/tram/actions/runs/48998577458/job/150709564540) took 535 seconds. Its last 162 seconds were the four race commands. Only documentation and workflow files change in the parallel run. The same app, tests and limits apply.

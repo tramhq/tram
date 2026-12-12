@@ -1,21 +1,13 @@
-## What a developer can try
+## What changed
 
-<!-- Give the path or command, the starting data and the result to expect. Link the changed app file. -->
+<!-- Show one before-and-after example, the command or URL to try and the expected result. Link the app file or check. Explain a design choice if one changed. -->
 
-## Why this approach
+## What could go wrong
 
-<!-- Which decision changed? Include the alternatives, ownership, stale-build recovery and any approval needed from Drew. -->
+<!-- Name the most important failure someone tried to provoke. Describe what happened on the old and new versions, what the reviewer found and how to reproduce it. -->
 
-## What was verified
+## Evidence and limits
 
-<!-- Give the commit, commands and results for both databases. Note the first failing check, the independent verification and any limits. For a new convention describe the trial from a separate app. -->
+<!-- Record the tested revision, local checks, any failures and unchanged repeats. For a code change, check the submitted blog with go -C blog tool tram generate --check before regeneration. Cover both databases where relevant. Link timings and any decision. -->
 
-- [ ] Checked the submitted blog before regeneration with `go -C blog tool tram generate --check` on a clean copy
-- [ ] Reviewed the app code and generated changes together
-- [ ] Checked Linux save times, the empty-directory benchmark and Windows correctness
-- [ ] Recorded any timing miss or failed check, including results of an unchanged repeat
-- [ ] Covered any vision change with Drew’s approval
-
-## What remains
-
-<!-- Say which results are local, which came from GitHub and which promises are still unverified. Include any data changes and how to switch back. -->
+<!-- Include remaining risks and a way back for data or behavior changes. GitHub displays hosted check results. Leave out credentials, personal data and private links. -->
