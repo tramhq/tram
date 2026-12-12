@@ -62,8 +62,9 @@ func run() error {
 			err = inBlog(ctx, devloop)
 		case "viewloop":
 			err = inBlog(ctx, viewloop)
-		case "watchloop":
-			err = inBlog(ctx, watchloop)
+		case "watchloop", "watchtrace":
+			check := liveCheck{checkRename: true, trace: name == "watchtrace"}
+			err = inBlog(ctx, check.watchloop)
 		case "browser":
 			err = inBlog(ctx, browser)
 		case "consumer":

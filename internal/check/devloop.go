@@ -199,6 +199,7 @@ func (target edit) report(totals []time.Duration) error {
 type buildTimes struct {
 	first, linkStart, linkDone time.Time
 	installStart, installDone  time.Time
+	multipleLinks              bool
 }
 
 func readBuildTimes(path string) (buildTimes, error) {
@@ -241,6 +242,7 @@ func readBuildTimes(path string) (buildTimes, error) {
 			times.first = start
 		}
 	}
+	times.multipleLinks = links > 1
 	if links != 1 || installs != 1 {
 		times.installStart, times.installDone = time.Time{}, time.Time{}
 	}
@@ -263,6 +265,10 @@ func (b buildTimes) slowBuild(total time.Duration, start, end time.Time) string 
 	if !b.within(start, end) {
 		return "    go build timings unavailable (actions outside build interval)"
 	}
+	return b.buildDetail(start, end)
+}
+
+func (b buildTimes) buildDetail(start, end time.Time) string {
 	detail := fmt.Sprintf("    go build (before first action %v, first action to link %v, link %v, after link %v)",
 		b.first.Sub(start).Round(time.Millisecond), b.linkStart.Sub(b.first).Round(time.Millisecond),
 		b.linkDone.Sub(b.linkStart).Round(time.Millisecond), end.Sub(b.linkDone).Round(time.Millisecond))

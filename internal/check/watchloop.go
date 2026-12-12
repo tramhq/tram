@@ -11,7 +11,11 @@ import (
 	"time"
 )
 
-func watchloop(ctx context.Context, dir string) error {
+type liveCheck struct {
+	checkRename, trace bool
+}
+
+func (c liveCheck) watchloop(ctx context.Context, dir string) error {
 	tram, err := buildTram(ctx, dir)
 	if err != nil {
 		return err
@@ -19,18 +23,25 @@ func watchloop(ctx context.Context, dir string) error {
 	if err := command(ctx, dir, tram, "db:migrate").Run(); err != nil {
 		return err
 	}
-	return checkLiveEdits(ctx, dir, tram, true)
+	return c.checkLiveEdits(ctx, dir, tram)
 }
 
 func liveEdits(ctx context.Context, dir, tram string) error {
-	return checkLiveEdits(ctx, dir, tram, false)
+	return liveCheck{}.checkLiveEdits(ctx, dir, tram)
 }
 
 // Both callers supply a disposable, migrated app. Only the running CLI
 // regenerates, builds and restarts it. Keep the same URL for every request.
-func checkLiveEdits(ctx context.Context, dir, tram string, checkRename bool) error {
-	return withDev(ctx, dir, tram, []string{"_TRAM_DEV_TIMINGS=1"}, func(ctx context.Context, s *server, log string) error {
-		return checkSaves(ctx, dir, s, log, checkRename)
+func (c liveCheck) checkLiveEdits(ctx context.Context, dir, tram string) error {
+	mode := "1"
+	if c.trace {
+		if err := os.Mkdir(filepath.Join(dir, ".tram-watchtrace"), 0700); err != nil {
+			return errors.New("cannot create private watchtrace directory")
+		}
+		mode = "trace"
+	}
+	return withDev(ctx, dir, tram, []string{"_TRAM_DEV_TIMINGS=" + mode}, func(ctx context.Context, s *server, log string) error {
+		return c.checkSaves(ctx, dir, s, log)
 	})
 }
 
@@ -70,7 +81,7 @@ func withDev(ctx context.Context, dir, tram string, env []string, check func(con
 	return check(ctx, s, log.Name())
 }
 
-func checkSaves(ctx context.Context, dir string, s *server, log string, checkRename bool) error {
+func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log string) error {
 	var timing error
 	for _, target := range []edit{controllerEdit, viewEdit} {
 		file := filepath.Join(dir, target.file)
@@ -111,6 +122,16 @@ func checkSaves(ctx context.Context, dir string, s *server, log string, checkRen
 				fmt.Println(detail)
 			}
 
+			if c.trace {
+				detail, err := traceBuild(dir, save, end)
+				if err != nil {
+					timing = errors.Join(timing, fmt.Errorf("%s save %d: %w", target.file, i+1, err))
+					fmt.Println("    go build timings unavailable:", err)
+				} else {
+					fmt.Println(detail)
+				}
+			}
+
 			// The fifth controller save must repair a broken build and
 			// serve a new heading within the same budget.
 			if target == controllerEdit && i == 3 {
@@ -120,7 +141,7 @@ func checkSaves(ctx context.Context, dir string, s *server, log string, checkRen
 			}
 		}
 		timing = errors.Join(timing, target.report(totals))
-		if checkRename && target == viewEdit {
+		if c.checkRename && target == viewEdit {
 			return errors.Join(timing, s.renameView(ctx, file, original, log))
 		}
 	}
