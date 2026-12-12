@@ -170,7 +170,7 @@ func TestBlogStarter(t *testing.T) {
 	if !strings.Contains(out, "Scaffold actions stay public. Anyone can submit forms and see saved values. Use go tool tram generate auth for credentials.") {
 		t.Errorf("missing scaffold privacy notice in output:\n%s", out)
 	}
-	if out, err := tram("generate"); err == nil || !strings.Contains(out, "no tables for articles, run go tool tram db:migrate") {
+	if out, err := tram("generate"); err == nil || !strings.Contains(out, "articles.Create needs a table. If this Tram app owns the schema, run go tool tram db:migrate") {
 		t.Errorf("expected a missing table and a migration command, got %v\n%s", err, out)
 	}
 	for _, step := range []string{"db:migrate", "generate", "test"} {

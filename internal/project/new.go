@@ -24,9 +24,18 @@ const tram = "github.com/tramhq/tram"
 
 var appName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z][a-z0-9]*)*$`)
 
-// New publishes a fully generated module in a new directory. Work in a
-// sibling so the relative replacement is correct both before and after rename.
+// New publishes a fully generated module in a new directory.
 func New(ctx context.Context, parent, name string) error {
+	return newApp(ctx, parent, name, false)
+}
+
+// NewReader creates an app that reads a schema owned by another app.
+func NewReader(ctx context.Context, parent, name string) error {
+	return newApp(ctx, parent, name, true)
+}
+
+// Work in a sibling so the relative replacement is correct before and after rename.
+func newApp(ctx context.Context, parent, name string, reader bool) error {
 	if !appName.MatchString(name) || !filepath.IsLocal(name) {
 		return fmt.Errorf("expected a lower_case app name, got %q", name)
 	}
@@ -52,11 +61,21 @@ func New(ctx context.Context, parent, name string) error {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), mod, 0644); err != nil {
 		return err
 	}
+	render := starter.Render
+	if reader {
+		render = starter.RenderReader
+	}
 	err = fs.WalkDir(starter.FS, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return err
 		}
-		data, err := starter.Render(path, app)
+		if d.IsDir() {
+			if reader && path == "cmd/migrate" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		data, err := render(path, app)
 		if err != nil {
 			return err
 		}

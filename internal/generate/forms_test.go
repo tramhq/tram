@@ -13,6 +13,8 @@ func TestFormRoutes(t *testing.T) {
 import "github.com/tramhq/tram/route"
 var Routes = route.Map{
  {Name:"pages", Root:true, Only:route.Index},
+ {Name:"books", Only:route.Show},
+ {Name:"chapters", Under:"books", Only:route.Index|route.Show},
  {Name:"sessions", Form:true, Only:route.Index|route.Create, Permit:[]string{"email","password"}},
  {Name:"sign_outs", Form:true, Only:route.Create},
  {Name:"attachments", Under:"pages", Form:true, Only:route.Index|route.Create},
@@ -43,8 +45,19 @@ var Routes = route.Map{
 		return seedSnapshot(t, dir)
 	}
 	files := run()
+	paths := files["routes/paths_gen.go"]
+	for _, want := range []string{
+		"func BookPath(id int64)",
+		"func BookChaptersPath(bookID int64)",
+		"func BookChapterPath(bookID, id int64)",
+	} {
+		if !strings.Contains(paths, want) {
+			t.Errorf("missing %q in %s", want, paths)
+		}
+	}
 	router := files["internal/router/router_gen.go"]
 	for _, want := range []string{
+		`books.Show(ctx, id)`, `chapters.Index(ctx, bookID)`, `chapters.Show(ctx, bookID, id)`,
 		`routes.SessionsPattern, sessions.Index`,
 		`sessions.Create(ctx, controllers.SessionParams{`,
 		`form.Get("email")`, `form.Get("password")`,
@@ -96,6 +109,9 @@ var Routes = route.Map{
 	}
 	if !strings.HasPrefix(seedSnapshot(t, dir)["config/routes.go"], strings.TrimSuffix(config, "}\n")) {
 		t.Error("scaffold changed form routes")
+	}
+	if err := Check(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "notes.Create needs a table. If this Tram app owns the schema, run go tool tram db:migrate") {
+		t.Fatalf("expected migration advice for the scaffold, got %v", err)
 	}
 }
 

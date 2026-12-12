@@ -21,10 +21,10 @@ func validateTables(tables map[string][]schema.Column, routes route.Map) error {
 		return fmt.Errorf("expected a table map")
 	}
 	if len(tables) == 0 {
-		// Pages, named reads and controller forms can precede the first model.
+		// Only a model-backed Create needs a table to bind parameters.
 		for _, r := range routes {
-			if !r.Form && r.Path == "" && (r.Only != route.Index || r.Under != "") {
-				return fmt.Errorf("no tables for %s, run go tool tram db:migrate", r.Name)
+			if !r.Form && r.Only&route.Create != 0 {
+				return fmt.Errorf("%s.Create needs a table. If this Tram app owns the schema, run go tool tram db:migrate", r.Name)
 			}
 		}
 	}

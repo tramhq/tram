@@ -27,7 +27,7 @@ The framework and blog are separate Go modules. Running `go test ./...` at the r
 
 The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to [save a private draft](#resume-a-private-draft), [publish the reviewed copy](#publish-the-saved-draft) or [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
 
-Starting from Rails? [Try a reversible chapter read](#moving-one-rails-feature) on SQLite and PostgreSQL, or [follow a Writebook link](#follow-one-writebook-link) through a switch and back. Rails keeps writing to the original database.
+Starting from Rails? [Build a reader without migrating](#start-a-reader), [try a reversible chapter read](#moving-one-rails-feature) on SQLite and PostgreSQL, or [follow a Writebook link](#follow-one-writebook-link) through a switch and back. Rails keeps writing to the original database.
 
 ## Start from an empty directory
 
@@ -206,6 +206,24 @@ python3 internal/check/testdata/writebook/replay.py
 ```
 
 Use Linux x86-64 with Go, Python 3.12 and a local Linux Docker engine running under your own account. See the [download list and limits](internal/check/testdata/writebook/). The [reader](internal/check/testdata/writebook/reader/config/routes.go) handles only the agreed public reads. Rails keeps the error page, all account handling and all writes. Rename a page to **Café** and Rails takes back its Markdown links too. A rename back to an ASCII title returns the same links to Tram. The check compares the exact Markdown and selected HTTP headers. It sends the last page tag back on a repeat visit. An unchanged page needs an empty 304, an edit needs new text, and a withdrawal needs a 404 even with a previously valid tag.
+
+### Start a reader
+
+Use this when the original application owns the database. From an empty directory outside a Go workspace, create a separate app and run its tests before connecting to any source.
+
+```sh
+go run github.com/tramhq/tram/cmd/tram@latest new --reader library
+cd library
+go tool tram routes
+go tool tram generate --check
+go tool tram test
+```
+
+The [generated guide](internal/project/starter/reader/README.md.tmpl) walks through a public title at `/posts/7`. Declare `{Name: "posts", Only: route.Show}`, write a test with `apptest.NewReader(t)` and query the old table in `PostsController.Show(ctx, id)`. The test changes a public post to a draft. The same request must now get 404. Inspect the old app’s actual publication rules first. The guide assumes a boolean column. This blog keeps [private drafts](blog/app/models/draft.go) in a separate table. For a copy of the blog, query public `posts` only.
+
+Leave `db/schema.json` as `{}`. Neither the CLI nor the app needs a migration to read the source. The reader has no `cmd/migrate` and its binary rejects `migrate`. Scaffold and auth generation also check for the `cmd/migrate` directory. If a customized app owns its tables and dropped that directory, restore it before using those commands.
+
+After checking a disposable copy, try `SOURCE_DATABASE_URL=/path/to/existing-copy.sqlite3 go tool tram dev`. The welcome page at `/pages` only proves startup. Check a known public row, a private one and a withdrawal. The binary also requires `SOURCE_DATABASE_URL` and ignores `DATABASE_URL`. [Inspect the starter](internal/project/starter/reader/main.go.tmpl) and [the choices behind it](DECISIONS.md#d101-start-a-reader-without-a-migration-program).
 
 ### Read an existing database
 
