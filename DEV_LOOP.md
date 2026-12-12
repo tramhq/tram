@@ -1183,3 +1183,30 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 | [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49001309015/job/150718469031) | 1,131 / 1,155 | 1,144 / 1,230 | 1,245 / 1,879 | 1,194 / 1,538 |
 
 The [chapter replay](internal/check/testdata/rails/README.md#when-rails-changes-who-can-read-a-chapter) changes a sample app and its checks. The blog and its build are unchanged from PR 6. On SQLite and PostgreSQL, the local replay checked 24 addresses at each of 17 points in the handover. Those are correctness checks. The timings above measure edits to the blog and the new app.
+
+## Where a build waits after linking
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/edb4a1b7c673f51d2c43f00a7b4e310c74ac01b5). The next three cover [PR 7](https://github.com/tramhq/tram/pull/7) on its proposed merge. The new app reached a saved browser reply in 14.538 seconds and 10.195 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49002076414/job/150720942528) | 556 / 572 | 529 / 539 | 606 / 631 | 571 / 598 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49002076489/job/150720942618) | — | — | 522 / 534 | 535 / 576 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49002186599/job/150721295388) | 532 / 539 | 468 / 485 | 560 / 568 | 520 / 524 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49002186774/job/150721295574) | — | — | 408 / 411 | 400 / 413 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49002186579/job/150721295021) | 1,194 / 1,254 | 1,192 / 1,249 | 1,300 / 1,325 | 1,279 / 1,290 |
+| WSL2 first run | 630 / 776 | 703 / 1,105 | 760 / 843 | 674 / 693 |
+| WSL2 new app | — | — | 497 / 520 | 479 / 640 |
+| WSL2 unchanged repeat | 592 / 656 | 627 / 1,851 | 695 / 976 | 642 / 693 |
+| WSL2 temporary files in memory | 595 / 632 | 547 / 562 | 695 / 756 | 641 / 736 |
+| WSL2 back on disk | 593 / 618 | 544 / 563 | 625 / 637 | 613 / 652 |
+
+On WSL2 with Go 1.27.5, a new app reached a saved browser reply in 6.670 seconds. The blog’s direct view check missed the one-second limit on both initial runs. These measurements include the [new diagnostic](DECISIONS.md#account-for-time-after-linking). All three slow source writes and all three install actions rounded to zero milliseconds.
+
+| Direct view edit | Generation | Build excluding link | Link | Restart and HTTP | Total |
+| --- | --- | --- | --- | --- | --- |
+| First run, edit 2 | 12 | 600 | 482 | 11 | 1,105 |
+| Repeat, edit 4 | 10 | 1,487 | 345 | 9 | 1,851 |
+| Repeat, edit 5 | 775 | 260 | 381 | 9 | 1,425 |
+
+Of the time in the build column, Go spent 6, 5 and 5 ms respectively after the link. Edit 4 of the repeat spent 1,305 ms before the first Go action. The next edit spent most of its time generating code. With the same code all 20 edits passed using an in-memory temporary directory and then all 20 passed again with the usual directory on disk. These results leave the earlier [3,511 ms wait](#checking-generated-model-names) unexplained.

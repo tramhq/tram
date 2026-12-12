@@ -198,6 +198,7 @@ func (target edit) report(totals []time.Duration) error {
 // compiling changed packages, and writing the executable. Fail if it changes.
 type buildTimes struct {
 	first, linkStart, linkDone time.Time
+	installStart, installDone  time.Time
 }
 
 func readBuildTimes(path string) (buildTimes, error) {
@@ -208,21 +209,40 @@ func readBuildTimes(path string) (buildTimes, error) {
 	}
 	var actions []struct {
 		Mode                string
-		TimeStart, TimeDone time.Time
+		TimeStart, TimeDone json.RawMessage
 	}
 	if err := json.Unmarshal(data, &actions); err != nil {
 		return times, errors.New("invalid go build -debug-actiongraph")
 	}
+	var links, installs int
 	for _, action := range actions {
-		if action.TimeStart.IsZero() {
+		var start, done time.Time
+		valid := (action.TimeStart == nil || start.UnmarshalJSON(action.TimeStart) == nil) &&
+			(action.TimeDone == nil || done.UnmarshalJSON(action.TimeDone) == nil)
+		if action.Mode == "link-install" {
+			// This optional action follows link. Never let bad install data
+			// change the first action or invalidate the existing breakdown.
+			installs++
+			if valid {
+				times.installStart, times.installDone = start, done
+			}
 			continue
 		}
-		if times.first.IsZero() || action.TimeStart.Before(times.first) {
-			times.first = action.TimeStart
+		if !valid {
+			return times, errors.New("invalid go build -debug-actiongraph")
 		}
-		if action.Mode == "link" && action.TimeDone.After(action.TimeStart) && times.linkStart.IsZero() {
-			times.linkStart, times.linkDone = action.TimeStart, action.TimeDone
+		if action.Mode == "link" {
+			links++
+			if !start.IsZero() && done.After(start) && times.linkStart.IsZero() {
+				times.linkStart, times.linkDone = start, done
+			}
 		}
+		if !start.IsZero() && (times.first.IsZero() || start.Before(times.first)) {
+			times.first = start
+		}
+	}
+	if links != 1 || installs != 1 {
+		times.installStart, times.installDone = time.Time{}, time.Time{}
 	}
 	if times.linkStart.IsZero() {
 		return times, errors.New("missing link action in go build -debug-actiongraph")
@@ -243,7 +263,19 @@ func (b buildTimes) slowBuild(total time.Duration, start, end time.Time) string 
 	if !b.within(start, end) {
 		return "    go build timings unavailable (actions outside build interval)"
 	}
-	return fmt.Sprintf("    go build (before first action %v, first action to link %v, link %v, after link %v)",
+	detail := fmt.Sprintf("    go build (before first action %v, first action to link %v, link %v, after link %v)",
 		b.first.Sub(start).Round(time.Millisecond), b.linkStart.Sub(b.first).Round(time.Millisecond),
 		b.linkDone.Sub(b.linkStart).Round(time.Millisecond), end.Sub(b.linkDone).Round(time.Millisecond))
+
+	// Round(0) strips the monotonic reading. Skip the optional split if
+	// wall time and elapsed time differ by more than one displayed millisecond.
+	wallTime := end.Round(0).Sub(start.Round(0))
+	clockDrift := (wallTime - end.Sub(start)).Abs()
+	if !b.installStart.Before(b.linkDone) && b.installDone.After(b.installStart) && !b.installDone.After(end) &&
+		clockDrift <= time.Millisecond {
+		detail += fmt.Sprintf(" (link to install %v, install %v, after install %v)",
+			b.installStart.Sub(b.linkDone).Round(time.Millisecond), b.installDone.Sub(b.installStart).Round(time.Millisecond),
+			end.Sub(b.installDone).Round(time.Millisecond))
+	}
+	return detail
 }
