@@ -32,6 +32,12 @@ For an example of `if`, `else` and `for` in a view, run `go doc github.com/tramh
 
 Edit source files. Tram owns `db/schema.json` and files ending in `_gen.go`. For a route or view change, run `go tool tram generate`. For a schema change, add a migration in [db/migrate](db/migrate/) and run `go tool tram db:migrate`. Both commands work while the controller is broken. Review the generated diff with your changes.
 
+## Recover from a migration error
+
+Check which version failed. If the command rejected a field before recording its version, correct that migration and rerun `go tool tram db:migrate`. For example, a required title uses `t.String("title").Null(false)`. For deployment, rebuild before retrying `./server migrate`. Earlier successful versions stay applied.
+
+An upgrade skips recorded versions. Editing one will not change an existing database. For a missing writable field, add a new migration. If an old command recorded an invalid field, plan a repair on a copy and preserve later writes. If the app owns its tables, also [try a fresh install](#run-the-compiled-app). Create each parent before the child that references it, even within a single version.
+
 ## Run the compiled app
 
 For an app that owns its tables, first run its migrations and tests in development. Then try the built server in a fresh directory on Linux. These commands start with an empty SQLite database. The two `env -i` calls keep the parent shell’s database, storage and mail settings out of the trial.

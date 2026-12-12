@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -94,6 +95,18 @@ func TestDifferentResources(t *testing.T) {
 	}
 	if strings.Contains(out["routes/paths_gen.go"], "func ArticlePath(") {
 		t.Fatal("undeclared Show helper")
+	}
+}
+
+func TestIncompleteModelAdvice(t *testing.T) {
+	id := schema.Column{Name: "id", Type: "integer", PrimaryKey: true}
+	_, err := describeModel("posts", []schema.Column{id})
+	if !errors.Is(err, ErrNoWritableField) || !strings.Contains(err.Error(), "new migration") {
+		t.Fatalf("expected a new migration for an ID-only table, got %v", err)
+	}
+	_, err = describeModel("posts", nil)
+	if err == nil || !strings.Contains(err.Error(), "primary key id") || errors.Is(err, ErrNoWritableField) {
+		t.Fatalf("expected a missing key error, got %v", err)
 	}
 }
 

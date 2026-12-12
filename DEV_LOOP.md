@@ -1090,3 +1090,27 @@ Times are median / worst of five edits in milliseconds. The first three rows are
 | WSL2 new app unchanged | — | — | 494 / 557 | 471 / 499 |
 
 The new app reached a saved reply in 3.264 seconds on GitHub and 4.492 seconds locally. The fourth live view edit in the local new app took 3,197 ms including a 3,159 ms build. Repeating the failed benchmark alone passed all ten edits and reached the reply in 5.980 seconds.
+
+## Retrying a rejected field
+
+The last revision of [publication](https://github.com/tramhq/tram/pull/2) passed on the proposed merge and again on [main](https://github.com/tramhq/tram/commit/733db4d6b40585d2474d45d0dd108c93e64952ea). The new app reached a saved reply in 14.489 seconds on the proposed merge and 17.892 seconds on main. Each entry below gives median / worst milliseconds from five edits. Windows reports timings. The one-second limit applies to every Linux edit.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/48996604201/job/150703193783) | 485 / 500 | 457 / 472 | 521 / 530 | 493 / 500 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/48996604130/job/150703193385) | — | — | 559 / 565 | 555 / 675 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/48996604114/job/150703193217) | 1,487 / 1,534 | 1,479 / 1,498 | 1,578 / 1,606 | 1,485 / 1,516 |
+| GitHub Linux on main | 533 / 547 | 518 / 527 | 592 / 631 | 546 / 570 |
+| GitHub new app on main | — | — | 423 / 432 | 419 / 431 |
+| WSL2 first field check | 637 / 2,761 | 600 / 634 | 634 / 697 | 576 / 590 |
+| WSL2 new app | — | — | 465 / 482 | 491 / 813 |
+| WSL2 unchanged | 619 / 653 | 571 / 602 | 638 / 658 | 595 / 600 |
+| WSL2 new app unchanged | — | — | 469 / 485 | 469 / 713 |
+| WSL2 with parent key checks | 692 / 759 | 590 / 593 | 638 / 692 | 577 / 602 |
+| WSL2 new app | — | — | 518 / 538 | 486 / 510 |
+| WSL2 with recorded schema guidance | 728 / 983 | 654 / 700 | 803 / 881 | 671 / 710 |
+| WSL2 new app | — | — | 603 / 639 | 569 / 615 |
+
+For [D92](DECISIONS.md#d92-retry-a-rejected-migration), the four new-app runs on WSL2 with Go 1.27.5 took 4.654, 4.543, 6.341 and 7.206 seconds to a saved reply. The first run’s second controller edit took 2,761 ms. The source write and generation both rounded to zero. Build took 2,438 ms, linking 315 ms and restart 9 ms. The unchanged repeat passed. The first check and its repeat predate the final placement of the draft review link.
+
+**Other failures during verification.** The separate installed-app check timed out waiting for a SQLite password confirmation. An unchanged run passed that step and timed out opening the PostgreSQL sign-in page in Chrome. With its temporary directory in memory, the same check passed on both. After improving the CLI’s message for a recorded field, a SQLite test exceeded its five-second deadline acknowledging a mail delivery. The second of five unchanged repeats of that test hit the same timeout at `queue_test.go` after the worker had read the message. The other four passed. The unchanged module tests passed with a temporary directory in memory. I/O stalls were frequent during these runs. The evidence does not establish the cause of the two installed-app timeouts.
