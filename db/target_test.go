@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,6 +45,9 @@ func wantRefusal(t *testing.T, reason string) {
 		t.Fatal("ran app migration")
 		return nil
 	})
+	if got, err := MigrationStatus(t.Context()); got != nil || err == nil || !strings.Contains(err.Error(), reason) {
+		t.Fatalf("expected status refusal for %s, got %v, %v", reason, got, err)
+	}
 	err := Migrate(t.Context(), "", func(context.Context, *Database) ([]string, error) {
 		t.Fatal("installed system tables")
 		return nil, nil
@@ -150,12 +154,15 @@ func TestPostgresTarget(t *testing.T) {
 	}
 	for _, path := range []string{local + "," + q.Get("search_path"), "pg_catalog", "information_schema", "pg_temp", "pg_temp," + local, `"pg_temp",` + local} {
 		setPath(path)
+		if got, err := MigrationStatus(t.Context()); got != nil || err == nil || !strings.Contains(err.Error(), "ambiguous PostgreSQL") {
+			t.Errorf("expected ambiguous status for %q, got %v, %v", path, got, err)
+		}
 		// Never attempt a write to a system schema, even on a regression.
 		target, err := Open(t.Context(), u.String())
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = checkTarget(t.Context(), target)
+		_, err = checkTarget(t.Context(), target, target.postgres)
 		target.Close()
 		if err == nil || !strings.Contains(err.Error(), "ambiguous PostgreSQL") {
 			t.Errorf("expected ambiguous target for %q, got %v", path, err)
@@ -229,4 +236,81 @@ func TestMigrateMissingAppVersion(t *testing.T) {
 
 func alreadyApplied(*Migrator) error {
 	return errors.New("replayed an applied migration")
+}
+
+func TestInvalidVersionKey(t *testing.T) {
+	d := migrationTarget(t)
+	original := migrations
+	defer func() { migrations = original }()
+	Migration("v", alreadyApplied)
+	Migration("V", alreadyApplied)
+	invalid := func(definition string, extra ...string) {
+		t.Helper()
+		runSQL(t, d, "CREATE TABLE tram_migrations ("+definition+")")
+		runSQL(t, d, extra...)
+		wantRefusal(t, "invalid Tram migration history")
+		runSQL(t, d, "INSERT INTO tram_migrations VALUES ('v')")
+		wantRefusal(t, "invalid Tram migration history")
+		runSQL(t, d, "DROP TABLE tram_migrations")
+	}
+	if d.IsPostgres() {
+		var icu bool
+		if err := d.QueryRowContext(t.Context(), `
+			SELECT current_setting('server_version_num')::int >= 120000
+			   AND EXISTS (SELECT FROM pg_catalog.pg_collation WHERE collprovider = 'i')`).Scan(&icu); err != nil {
+			t.Fatal(err)
+		}
+		if !icu {
+			t.Skip("needs PostgreSQL 12+ with ICU")
+		}
+		runSQL(t, d, "CREATE COLLATION folded (provider = icu, locale = 'und-u-ks-level2', deterministic = false)")
+		invalid("version TEXT COLLATE folded PRIMARY KEY")
+		invalid("version TEXT PRIMARY KEY", "CREATE UNIQUE INDEX folded_key ON tram_migrations (version COLLATE folded)")
+		return
+	}
+	invalid("version TEXT COLLATE NOCASE PRIMARY KEY")
+	invalid("version TEXT COLLATE RTRIM PRIMARY KEY")
+	invalid("version TEXT, PRIMARY KEY (version COLLATE NOCASE)")
+	invalid("version TEXT COLLATE NOCASE, PRIMARY KEY (version COLLATE BINARY)")
+	invalid("version TEXT COLLATE RTRIM, PRIMARY KEY (version COLLATE BINARY)")
+	invalid("version TEXT PRIMARY KEY", "CREATE UNIQUE INDEX folded_key ON tram_migrations (version COLLATE NOCASE)")
+}
+
+func TestExactVersions(t *testing.T) {
+	t.Run("standard", func(t *testing.T) {
+		migrationTarget(t)
+		checkExactVersions(t)
+	})
+	t.Run("explicit collation and check", func(t *testing.T) {
+		d := migrationTarget(t)
+		collation := "BINARY"
+		if d.IsPostgres() {
+			collation = `"C"`
+		}
+		runSQL(t, d, "CREATE TABLE tram_migrations (version TEXT COLLATE "+collation+" PRIMARY KEY CHECK (version <> ''))")
+		checkExactVersions(t)
+	})
+}
+
+func checkExactVersions(t *testing.T) {
+	ctx := t.Context()
+	original := migrations
+	defer func() { migrations = original }()
+	Migration("v", func(*Migrator) error { return nil })
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	Migration("V", func(*Migrator) error { return nil })
+	Migration("v ", func(*Migrator) error { return nil })
+	want := []MigrationVersion{{"V", false}, {"v", true}, {"v ", false}}
+	if got, err := MigrationStatus(ctx); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("before migration = %v, %v", got, err)
+	}
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	want[0].Applied, want[2].Applied = true, true
+	if got, err := MigrationStatus(ctx); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("after migration = %v, %v", got, err)
+	}
 }

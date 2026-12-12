@@ -96,7 +96,7 @@ go mod tidy
 
 Choose the regeneration step by who owns the schema.
 
-* **Tram owns the schema.** Check `DATABASE_URL` points at your development copy, then run `go tool tram db:migrate`.
+* **Tram owns the schema.** Check `DATABASE_URL` points at your development copy. On an existing database, [check the migration history](#inspect-migrations-before-applying-them) if the pinned version offers `db:status`. Review pending work before running `go tool tram db:migrate`.
 * **This app only reads another app’s tables.** Leave `DATABASE_URL` and any source connection settings unset. Run `go tool tram generate`. It uses the checked-in schema and does not contact the source.
 
 Finish the upgrade and run the app tests.
@@ -279,6 +279,29 @@ return db.Migrate(ctx, "db/schema.json", setup.Systems...) // refresh the dump
 The deployed command passes `""` for the dump. For SQLite, use a plain filename and keep the database, its `-wal`, `-shm` and `-journal` files and the dump separate from other data. Stop writers and run migrations in their own process. Keep paths stable. [The check](DECISIONS.md#keep-the-schema-dump-separate-from-the-database) recognizes standard SQLite files. Other files at the dump path can still be replaced.
 
 On a conflict, verify the database and restore any misplaced files from backup before continuing. Never delete a live journal. If only the dump is missing or stale, correct the paths and run `go tool tram db:migrate` again. The command can rebuild the dump after a version has committed.
+
+### Inspect migrations before applying them
+
+From an app that owns its schema, point the app’s pinned tool at an **existing** database copy. In a migrated blog with the default SQLite file, run this from the blog directory.
+
+```sh
+DATABASE_URL=tram.sqlite3 go tool tram db:status
+```
+
+For a database from just before the reading list was added, the updated tool ends its report with these two lines.
+
+```text
+applied "2026121203_add_replies_closed"
+pending "2026121204_create_bookmarks"
+```
+
+Pending versions are normal. The command lists the app’s registered migrations in order. If the app [lacks an applied version](#when-a-build-lacks-an-applied-migration), the history is invalid, or the database is missing, it stops with an error. Check the target and build before doing anything else. A successful check alone cannot tell you whether it is the right database.
+
+Keep the original comparison rules on the migration history when restoring a database. The tool and the migration command both refuse a history that treats `v` and `V` as the same version under a built-in SQLite collation or a nondeterministic PostgreSQL collation. A restored history must preserve every distinct version. Check the backup before continuing.
+
+Use trusted code. The command compiles and initializes [db/migrate](blog/db/migrate/) and its imports. It needs those packages to build, even when the controller is broken. It skips the app’s migration program, all migration steps, framework installers, schema dumps and code generation. Registrations made only by a custom `cmd/migrate` program will be absent. Readers with another app’s tables skip this command.
+
+Use `go tool tram db:status --help` for connection and build details. [D111](DECISIONS.md#d111-inspect-migration-status-in-a-broken-app) covers the tradeoffs and the independent check.
 
 ### When a build lacks an applied migration
 

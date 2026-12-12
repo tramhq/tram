@@ -16,7 +16,7 @@ import (
 	"github.com/tramhq/tram/internal/project"
 )
 
-var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | routes | dev | test\nRun tram --help for details.")
+var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:status | db:migrate | routes | dev | test\nRun tram --help for details.")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -137,6 +137,11 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		return dev.Run(ctx, ".", os.Getenv("ADDR"))
 	case "generate":
 		return generate.Run(ctx, ".")
+	case "db:status":
+		if err := requireMigrationCommand(); err != nil {
+			return err
+		}
+		return migrationStatus(ctx)
 	case "db:migrate":
 		if err := requireMigrationCommand(); err != nil {
 			return err

@@ -4,7 +4,11 @@ Run these commands in the folder with `go.mod`. `go tool tram` uses this app’s
 
 Reviewing a change? On a clean copy, run `go tool tram generate --check` first. If it lists files, stop. Run `go tool tram generate` in the working copy, review and commit the generated changes and check the new commit. `go tool tram test` regenerates first and can hide an incomplete submission. A plain `go build` can still compile the previous page.
 
-Check that `DATABASE_URL` points to this app’s development database. If unset, migrations update `tram.sqlite3` here. Tram’s migration commands stop before writing if the target schema has application tables but no Tram migration history. Leave `db/schema.json` for the generated schema. Use a separate SQLite filename or PostgreSQL URL. A deployed migration passes `""` as the dump path to `db.Migrate`.
+Check that `DATABASE_URL` points to this app’s development database. If unset, migrations update `tram.sqlite3` here.
+
+For an **existing** database, inspect the recorded app versions before migrating. With trusted app code, run `DATABASE_URL=path/to/copy.sqlite3 go tool tram db:status` or use your PostgreSQL URL. A pending version is normal. If this build lacks an applied migration, stop and check the target and app revision. Restore the missing registration from version control. Never remove a history row to get past the check. This command builds and initializes `db/migrate` and its imports. It skips the rest of the app. See `go tool tram db:status --help` for limits.
+
+Tram’s migration commands stop before writing if the target schema has application tables but no Tram migration history. Leave `db/schema.json` for the generated schema. Use a separate SQLite filename or PostgreSQL URL. A deployed migration passes `""` as the dump path to `db.Migrate`.
 
 ```sh
 go tool tram test

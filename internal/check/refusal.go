@@ -60,10 +60,7 @@ func checkTarget(ctx context.Context, dir, binary, action, newer string) error {
 	return errors.Join(err, failed)
 }
 
-// Migrate a newer checkout. Leave the older app's dump and generated files
-// untouched so an accidental refresh will import the new model.
-func buildNewerBlog(ctx context.Context, dir, binary string) error {
-	const src = `package migrate
+const labelsMigration = `package migrate
 
 import "github.com/tramhq/tram/db"
 
@@ -75,7 +72,11 @@ func init() {
 	})
 }
 `
-	if err := os.WriteFile(filepath.Join(dir, "db/migrate/labels.go"), []byte(src), 0644); err != nil {
+
+// Migrate a newer checkout. Leave the older app's dump and generated files
+// untouched so an accidental refresh will import the new model.
+func buildNewerBlog(ctx context.Context, dir, binary string) error {
+	if err := os.WriteFile(filepath.Join(dir, "db/migrate/labels.go"), []byte(labelsMigration), 0644); err != nil {
 		return err
 	}
 	return command(ctx, dir, "go", "build", "-o", binary, ".").Run()
@@ -113,6 +114,13 @@ func refuseMigration(ctx context.Context, dir, binary, action, url, newer string
 	files, err := migrationOutputs(dir)
 	if err != nil {
 		return err
+	}
+	if action == "db:migrate" && newer != "" {
+		out, message, err := blogStatus(ctx, dir, binary, url)
+		if err == nil || out != "" || !strings.Contains(message, "lacks an applied migration") ||
+			strings.Contains(message, "create_labels") || strings.Contains(message, url) {
+			return errors.New("db:status did not safely refuse a newer blog")
+		}
 	}
 	cmd := command(ctx, dir, binary, action)
 	cmd.Env = append(cmd.Env, "DATABASE_URL="+url)

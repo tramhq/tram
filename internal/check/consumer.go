@@ -151,6 +151,10 @@ func consumerApp(ctx context.Context, root, cli, database string, step func(stri
 			if err := step(app, "go", "tool", "tram", "generate", "scaffold", "Note", "body:text"); err != nil {
 				return err
 			}
+			// Build the status helper with the upgraded module and pending Note.
+			if err := step(app, "go", "tool", "tram", "db:status"); err != nil {
+				return err
+			}
 		}
 		if err := step(app, "go", "tool", "tram", "db:migrate"); err != nil {
 			return err

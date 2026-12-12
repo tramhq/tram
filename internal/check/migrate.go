@@ -89,6 +89,11 @@ var _ = models.Post{}.RemovedTramColumn
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
+			if pass < 2 {
+				if err := checkStatus(ctx, dir, tram, url, pass == 0); err != nil {
+					return fmt.Errorf("db:status: %w", err)
+				}
+			}
 			switch pass {
 			case 0:
 				// First migration, with no model files or working controllers.

@@ -1688,3 +1688,27 @@ A WSL2 new app reached a saved reply in 5.024 seconds. All 30 edits with the SQL
 | --- | --- | --- | --- | --- |
 | WSL2 blog | 621 / 646 | 657 / 678 | 694 / 746 | 656 / 664 |
 | WSL2 new app | — | — | 494 / 501 | 478 / 498 |
+
+## Inspecting migration history in a broken app
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/a0e3345cf0acab7eec2cfe1181f4061532d5d39e). The next three cover [PR 29](https://github.com/tramhq/tram/pull/29) on its proposed merge. The new app reached a saved browser reply in 12.846 seconds and 4.605 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49032072176/job/150818172524) | 490 / 503 | 482 / 510 | 553 / 562 | 554 / 555 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49032072105/job/150818171891) | — | — | 586 / 618 | 579 / 609 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49032173728/job/150818501316) | 460 / 465 | 463 / 472 | 503 / 513 | 496 / 502 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49032173731/job/150818500936) | — | — | 512 / 523 | 476 / 506 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49032173627/job/150818500507) | 1,450 / 1,509 | 1,489 / 1,520 | 1,599 / 1,610 | 1,531 / 1,584 |
+| WSL2 blog before comparison check | 704 / 6,061 | 640 / 768 | 937 / 1,775 | 1,007 / 1,227 |
+| WSL2 new app before comparison check | — | — | 532 / 624 | 510 / 550 |
+| WSL2 blog unchanged repeat | 771 / 1,164 | 682 / 882 | 724 / 747 | 858 / 1,222 |
+| WSL2 blog with comparison check | 673 / 1,112 | 639 / 839 | 739 / 1,087 | 671 / 722 |
+| WSL2 new app with comparison check | — | — | 511 / 650 | 503 / 647 |
+| WSL2 blog with comparison check, unchanged repeat | 660 / 813 | 670 / 832 | 702 / 744 | 731 / 787 |
+
+The first WSL2 test of migration status preceded the restored history comparison check. The new app reached a saved reply in 16.615 seconds. On the blog the fifth direct controller edit took 6,061 ms. The interval from the first build action to link accounted for 5,641 ms. Live controller edits 3 and 5 took 1,380 and 1,775 ms, including 1,319 and 1,711 ms building. Live view edits 2, 3 and 4 took 1,007, 1,227 and 1,126 ms with builds of 976, 1,175 and 1,072 ms. On the unchanged repeat controller edit 3 took 1,164 ms including 617 ms linking. Live view edits 2 and 3 took 1,222 and 1,170 ms with builds of 1,194 and 1,139 ms. All nine slow saves failed the checks. The writes rounded to zero. System-wide I/O pressure was high during both runs. Other work shared this machine. Neither run isolates a cause.
+
+A separate local suite ran from a plain archive with an empty `.git` directory above it. Go failed to obtain a revision at the first live Phase 3 build. Moving the unchanged archive to a directory outside that tree made the complete suite pass with normal build settings.
+
+With the comparison check, the new app saved its first reply in 4.951 seconds. The fourth direct controller edit took 1,112 ms, including 739 ms linking. The third live controller edit took 1,087 ms, with 1,050 ms building. Both writes rounded to zero. Initial startup for this live run took 6,878 ms after the build, separate from the saves. The unchanged repeat passed all 20 blog edits.
