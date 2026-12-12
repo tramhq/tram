@@ -16,7 +16,7 @@ import (
 	"github.com/tramhq/tram/internal/project"
 )
 
-var usage = errors.New("usage: tram new NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | routes | dev | test")
+var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | routes | dev | test")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -34,17 +34,30 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) == 2 && args[0] == "new" {
-		if err := project.New(ctx, ".", args[1]); err != nil {
+	if len(args) > 0 && args[0] == "new" {
+		args = args[1:]
+		create := project.New
+		if len(args) > 0 && args[0] == "--reader" {
+			create = project.NewReader
+			args = args[1:]
+		}
+		if len(args) != 1 {
+			return usage
+		}
+		name := args[0]
+		if err := create(ctx, ".", name); err != nil {
 			return err
 		}
-		fmt.Printf("Created %s. Run cd %s and go tool tram test.\n", args[1], args[1])
+		fmt.Printf("Created %s. Run cd %s and go tool tram test.\n", name, name)
 		return nil
 	}
 	if len(args) >= 2 && args[0] == "generate" && args[1] == "auth" {
 		keep := len(args) == 3 && args[2] == "--keep-custom-startup"
 		if len(args) != 2 && !keep {
 			return usage
+		}
+		if err := requireMigrationCommand(); err != nil {
+			return err
 		}
 		result, err := generate.Auth(ctx, ".", keep)
 		if err != nil {
@@ -85,6 +98,9 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		return nil
 	}
 	if len(args) >= 3 && args[0] == "generate" && args[1] == "scaffold" {
+		if err := requireMigrationCommand(); err != nil {
+			return err
+		}
 		files, err := generate.Scaffold(ctx, ".", args[2], args[3:])
 		if err != nil {
 			return err
@@ -118,6 +134,9 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 	case "generate":
 		return generate.Run(ctx, ".")
 	case "db:migrate":
+		if err := requireMigrationCommand(); err != nil {
+			return err
+		}
 		// Only the migration entry point must build. Even a no-op refreshes
 		// the dump, so the entire command can be retried after a failure.
 		if err := goCommand(ctx, "run", "./cmd/migrate"); err != nil {
@@ -141,6 +160,21 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 	default:
 		return usage
 	}
+}
+
+// Check the package directory only. Its Go files may be renamed or broken.
+func requireMigrationCommand() error {
+	info, err := os.Stat("cmd/migrate")
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w. Readers skip this command. If this app owns its schema, restore cmd/migrate", err)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("expected cmd/migrate to be a directory")
+	}
+	return nil
 }
 
 func goCommand(ctx context.Context, args ...string) error {

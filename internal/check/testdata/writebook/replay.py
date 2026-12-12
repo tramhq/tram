@@ -63,8 +63,9 @@ def build(work):
 
     cli, app, binary = work / "tram", work / "reader", work / "server"
     run(CHECKOUT, "go", "build", "-o", cli, "./cmd/tram")
-    run(work, cli, "new", "reader")
-    shutil.rmtree(app / "cmd/migrate")
+    run(work, cli, "new", "--reader", "reader")
+    if (app / "cmd/migrate").exists():
+        raise SystemExit("tram new --reader generated cmd/migrate")
     shutil.rmtree(app / "app/views/pages")
     for name in ("pages.go", "pages_test.go"):
         (app / "app/controllers" / name).unlink()

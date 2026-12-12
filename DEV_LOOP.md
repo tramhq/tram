@@ -1450,3 +1450,44 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 The local title replay change reached a saved browser reply in 5.286 seconds. All 30 WSL2 edits passed on the first run. The editor is a separate command under blog test data. The optional Rails experiments run independently of the timed development loop.
 
 All five jobs for PR 18 finished in 244 seconds with 739 combined runner seconds. Windows completed its correctness checks. Its slowest running controller edit took 4,183 ms.
+
+## Starting with a reader
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/4e94b94590c30a6c5379da9263c995ea0132125f). The next three cover [PR 19](https://github.com/tramhq/tram/pull/19) on its proposed merge. The new app reached a saved browser reply in 12.951 seconds and 4.331 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49020936026/job/150782149389) | 509 / 531 | 504 / 536 | 593 / 618 | 519 / 526 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49020936063/job/150782148979) | — | — | 439 / 487 | 425 / 485 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49021466241/job/150783861054) | 429 / 437 | 416 / 421 | 471 / 480 | 450 / 455 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49021466349/job/150783861272) | — | — | 572 / 575 | 561 / 597 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49021466305/job/150783861002) | 1,573 / 1,607 | 1,531 / 1,570 | 1,634 / 1,668 | 1,572 / 1,694 |
+| WSL2 blog before the final diagnostic | 601 / 659 | 611 / 660 | 662 / 700 | 643 / 711 |
+| WSL2 new app before the final diagnostic | — | — | 502 / 532 | 515 / 562 |
+| WSL2 blog | 656 / 824 | 632 / 653 | 666 / 1,065 | 690 / 762 |
+| WSL2 new app | — | — | 480 / 535 | 483 / 914 |
+| WSL2 blog, unchanged live repeat | — | — | 681 / 2,404 | 680 / 991 |
+
+The new app saved a browser reply in 4.492 seconds before the last wording change. It took 5.407 seconds after the generator clarified who should migrate a missing table. The fourth live controller edit missed. The file write rounded to zero, generation took 7 ms, Go took 1,017 ms and startup took 8 ms. On the unchanged repeat, live controller edit 3 took 2,404 ms, including 2,356 ms in Go. Each run recovered after broken edits. The change between the two versions was an error message and its tests. A difference between two runs is insufficient to attribute the pauses to that change.
+
+On PR 19 the last of five jobs finished after 268 seconds. Combined runner time was 778 seconds.
+
+### Does moving both the Go cache and the working files help?
+
+On the same reader sources, run the stock live blog check with three placements. A uses the normal populated Go cache and temporary directory. B uses a fresh private cache and temporary directory on disk. C puts both private directories in memory. Set only `GOCACHE` and `TMPDIR` for each invocation. Each check migrates its own blog, times five controller and five view saves through HTTP and exercises recovery. Run one complete check in each placement to warm it, then measure in order ABC, BCA, CAB, CBA, BAC and ACB. All 30 warmup edits passed. The warmup times include the entire check and start with unequal caches.
+
+| Placement | Warmup seconds | Controller median / worst ms | View median / worst ms | Missed edits |
+| --- | ---: | ---: | ---: | ---: |
+| A, usual | 11.74 | 691 / 929 | 646.5 / 962 | 0 of 60 |
+| B, private disk | 42.15 | 722 / 1,187 | 664.5 / 782 | 3 of 60 |
+| C, private memory | 29.55 | 730 / 1,190 | 669.5 / 1,043 | 2 of 60 |
+
+| Block and edit | Total ms | Save to generation | Generate | Build | Start | Swap | HTTP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 C view 4 | 1,043 | 19 | 7 | 1,003 | 8 | 0 | 6 |
+| 2 C controller 2 | 1,190 | 12 | 9 | 1,154 | 12 | 0 | 3 |
+| 3 B controller 2 | 1,187 | 32 | 8 | 1,129 | 12 | 0 | 6 |
+| 5 B controller 3 | 1,149 | 28 | 7 | 1,102 | 8 | 0 | 4 |
+| 6 B controller 4 | 1,001 | 7 | 8 | 797 | 52 | 0 | 137 |
+
+All recovery checks passed. The two runs with the largest increases in system-wide I/O pressure passed every edit. Both private setups still missed the deadline. The ordinary setup missed earlier on these same sources. Keep the default directories. This comparison does not identify a single cause.

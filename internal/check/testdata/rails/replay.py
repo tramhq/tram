@@ -38,8 +38,9 @@ def build():
     os.environ.pop("DATABASE_URL", None)
     os.environ.update(GOWORK="off", GOBIN=str(work))
     subprocess.run(["go", "install", "./cmd/tram"], check=True)
-    subprocess.run([work/"tram", "new", "reader"], cwd=work, check=True)
-    shutil.rmtree(src/"cmd/migrate")
+    subprocess.run([work/"tram", "new", "--reader", "reader"], cwd=work, check=True)
+    if (src/"cmd/migrate").exists():
+        raise SystemExit("tram new --reader generated cmd/migrate")
     for name in ("pages.go", "pages_test.go"):
         (src/"app/controllers"/name).unlink()
     shutil.rmtree(src/"app/views/pages")

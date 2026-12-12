@@ -1,0 +1,95 @@
+# APP_TITLE
+
+This app reads an existing database. The original app owns the schema and all writes. You can build and test here before you have access to the source.
+
+```sh
+go tool tram routes
+go tool tram generate --check
+go tool tram test
+```
+
+Start with [the welcome test](app/controllers/pages_test.go). `apptest.NewReader(t)` gives each test a private database, a writer for sample data and a router that reads through a separate connection. Tests use temporary SQLite files by default. For PostgreSQL set `TRAM_TEST_POSTGRES_URL` to a dedicated test database where you may create and drop schemas. Keep that separate from the source.
+
+## Try a published post
+
+This example assumes that a true `published` flag (SQLite 1, with 0 for false) is enough to make a post public. Check the original app for other conditions, including membership and withdrawal. Reproduce them in tests before connecting. Add this entry inside `Routes` in [config/routes.go](config/routes.go).
+
+```go
+{Name: "posts", Only: route.Show},
+```
+
+Create `app/controllers/posts_test.go`.
+
+```go
+package controllers_test
+
+import (
+    "testing"
+
+    "APP/apptest"
+    "APP/routes"
+)
+
+func TestPosts(t *testing.T) {
+    reader, source := apptest.NewReader(t)
+    source.Exec("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, published BOOLEAN)")
+    source.Exec("INSERT INTO posts VALUES (7, 'News', TRUE), (8, 'Draft', FALSE)")
+    reader.Get(routes.PostPath(7)).AssertStatus(200).AssertBody("News")
+    reader.Get("/posts/8").AssertStatus(404)
+    reader.Get("/posts/invalid").AssertStatus(404)
+    reader.Request("POST", "/posts/7").AssertStatus(405)
+    source.Exec("UPDATE posts SET published = FALSE WHERE id = 7")
+    reader.Get(routes.PostPath(7)).AssertStatus(404)
+}
+```
+
+Run `go tool tram test`. The new controller is missing. Add it in `app/controllers/posts.go`.
+
+```go
+package controllers
+
+import (
+    "database/sql"
+    "errors"
+
+    "github.com/tramhq/tram/app"
+)
+
+type PostsController struct{}
+
+func (*PostsController) Show(ctx *app.Context, id int64) error {
+    var title string
+    err := ctx.DB().QueryRowContext(ctx,
+        "SELECT title FROM posts WHERE id = $1 AND published = TRUE", id).Scan(&title)
+    if errors.Is(err, sql.ErrNoRows) {
+        return sql.ErrNoRows
+    }
+    if err != nil {
+        return errors.New("cannot read post")
+    }
+    return ctx.TextStatus(200, title)
+}
+```
+
+Missing and private rows both return 404. The server logs unexpected errors. A driver error can contain private values, so return a fixed message. Format, regenerate, test and build from the app root.
+
+```sh
+gofmt -w config/routes.go app/controllers/posts*.go
+go tool tram test
+go tool tram generate --check
+CGO_ENABLED=0 go build -o APP_NAME .
+```
+
+## Connect a copy
+
+Check the database and publication rules yourself. Startup checks connectivity. A working welcome page at `/pages` says nothing about which posts are safe to show.
+
+```sh
+SOURCE_DATABASE_URL=/path/to/existing-copy.sqlite3 go tool tram dev
+```
+
+Use a literal SQLite filename. The reader opens it read-only, though SQLite may create shared memory and write-ahead log files beside it. For PostgreSQL set `SOURCE_DATABASE_URL` to a URL naming the database and use an account with just the required reads. Connections default to read-only transactions. SQL can change that default. Keep credentials out of source control.
+
+The [compiled server](main.go) uses the same variable. Set `ADDR=127.0.0.1:3000` to try it on loopback. The server ignores `DATABASE_URL`. It has no migration command. Keep `db/schema.json` as `{}` and skip scaffold and auth generation. Check a public row, a private row and a withdrawal against the original app. Keep the original route available so you can switch requests back.
+
+For a Linux container, run `go tool tram generate dockerfile` and follow the reader commands at the top of `Dockerfile`. If PostgreSQL runs in Docker, attach both containers to the same named network with `--network NAME`. Use the database container’s name as the host in `SOURCE_DATABASE_URL`. Inside the reader, `localhost` refers to the reader itself.

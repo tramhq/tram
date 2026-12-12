@@ -1,0 +1,15 @@
+package controllers_test
+
+import (
+	"net/http"
+	"testing"
+
+	"APP/apptest"
+	"APP/routes"
+)
+
+func TestWelcome(t *testing.T) {
+	t.Parallel()
+	reader, _ := apptest.NewReader(t)
+	reader.Get(routes.PagesPath()).AssertStatus(http.StatusOK).AssertContains("Welcome to Tram")
+}
