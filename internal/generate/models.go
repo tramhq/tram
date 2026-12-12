@@ -2,6 +2,7 @@ package generate
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,12 +12,18 @@ import (
 	"github.com/tramhq/tram/internal/schema"
 )
 
+// ErrModelFields identifies schema problems that require a database repair after migration.
+var ErrModelFields = errors.New("invalid model schema")
+
+// ErrNoWritableField means regeneration alone cannot finish the model.
+var ErrNoWritableField = errors.New("expected at least one writable text or integer field")
+
 //go:embed model.go.tmpl
 var modelSource string
 
 var modelTemplate = template.Must(template.New("model").Funcs(template.FuncMap{
 	"join": func(parts []string) string { return strings.Join(parts, ", ") },
-	// Identifiers have already passed validateTables. Quote even simple
+	// Identifiers have already passed schema.CheckFields. Quote even simple
 	// ones to match the DDL when a column name is also an SQL keyword.
 	"columns": func(parts []string) string { return `"` + strings.Join(parts, `", "`) + `"` },
 }).Parse(modelSource))
@@ -33,7 +40,7 @@ func models(in input, out files) error {
 	for _, table := range slices.Sorted(maps.Keys(in.Tables)) {
 		m, err := describeModel(table, in.Tables[table])
 		if err != nil {
-			return fmt.Errorf("db/schema.json: %s: %w", table, err)
+			return fmt.Errorf("db/schema.json: %w", err)
 		}
 		var b strings.Builder
 		if err := modelTemplate.Execute(&b, m); err != nil {
@@ -47,6 +54,9 @@ func models(in input, out files) error {
 // Keep the projection and scan destinations in dump order. A reference
 // contributes to INSERT through the association, never through Params.
 func describeModel(table string, columns []schema.Column) (model, error) {
+	if err := schema.CheckFields(table, columns); err != nil {
+		return model{}, fmt.Errorf("%w: %w", ErrModelFields, err)
+	}
 	m := model{
 		Table: table, Name: exported(singular(table)), Collection: exported(table),
 		Var: table[:1], Columns: singular(table) + "Columns",
@@ -57,25 +67,17 @@ func describeModel(table string, columns []schema.Column) (model, error) {
 		m.Names = append(m.Names, c.Name)
 		m.Scan = append(m.Scan, "&"+m.Var+"."+field)
 		switch {
-		case c.Nullable:
-			return m, fmt.Errorf("%s: nullable columns are unsupported", c.Name)
-		case c.PrimaryKey || c.Name == "id":
-			if !c.PrimaryKey || c.Name != "id" || c.Type != "integer" || c.References != "" {
-				return m, fmt.Errorf("%s: expected integer primary key id", c.Name)
-			}
+		case c.PrimaryKey:
 			hasID = true
 			m.Fields = append(m.Fields, field+" int64")
 			continue
 		case c.References != "":
-			if m.Parent != "" || c.Type != "integer" {
-				return m, fmt.Errorf("%s: expected at most one integer reference", c.Name)
-			}
 			m.Parent = exported(singular(c.References))
 			m.ParentID = singular(c.References) + "ID"
 			m.ForeignKey = c.Name
 			m.Fields = append(m.Fields, field+" int64")
 			m.Args = append(m.Args, "q."+m.ParentID)
-		case writable(c):
+		case c.Writable():
 			arg := "params." + field
 			if c.Type == "integer" {
 				field += " int64"
@@ -86,18 +88,19 @@ func describeModel(table string, columns []schema.Column) (model, error) {
 			m.Fields = append(m.Fields, field)
 			m.Params = append(m.Params, field)
 			m.Args = append(m.Args, arg)
-		case c.Type == "timestamp" && c.Default == "CURRENT_TIMESTAMP":
+		default: // timestamp with a database default
 			m.HasTime = true
 			m.Fields = append(m.Fields, field+" time.Time")
 			continue
-		default:
-			return m, fmt.Errorf("%s: unsupported column type or default for %q", c.Name, c.Type)
 		}
 		m.Insert = append(m.Insert, c.Name)
 		m.Placeholders = append(m.Placeholders, fmt.Sprintf("$%d", len(m.Insert)))
 	}
-	if !hasID || len(m.Params) == 0 {
-		return m, fmt.Errorf("expected integer primary key id and at least one writable text or integer field")
+	if !hasID {
+		return m, fmt.Errorf("%w: %s: expected integer primary key id", ErrModelFields, table)
+	}
+	if len(m.Params) == 0 {
+		return m, fmt.Errorf("%s: %w. If Tram manages this table, add a new migration in db/migrate with an unused field name (for example m.AddString(%q, \"body\")) and run go tool tram db:migrate", table, ErrNoWritableField, table)
 	}
 	return m, nil
 }

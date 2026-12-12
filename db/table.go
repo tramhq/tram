@@ -58,6 +58,8 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 		id = "id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
 	}
 	defs := []string{id}
+	var foreignKeys []string
+	fields := []string{"id"}
 	for _, c := range t.columns {
 		if !identifier.MatchString(c.name) {
 			return fmt.Errorf("invalid column name %q", c.name)
@@ -85,14 +87,31 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 			if !identifier.MatchString(c.target) {
 				return fmt.Errorf("%s requires References before ForeignKey", c.name)
 			}
+			foreignKeys = append(foreignKeys, name+"."+c.name)
 			def += fmt.Sprintf(` REFERENCES "%s"(id)`, c.target)
-			m.changed[c.target] = true
+			if _, ok := m.changed[c.target]; !ok {
+				m.changed[c.target] = nil // parent gains a collection method
+			}
 		}
+		fields = append(fields, c.name)
 		defs = append(defs, def)
 	}
-	m.changed[name] = true
 	_, err := m.tx.ExecContext(m.ctx, fmt.Sprintf(`CREATE TABLE "%s" (%s)`, name, strings.Join(defs, ", ")))
-	return err
+	if err != nil {
+		return err
+	}
+	m.changed[name] = fields
+	if m.postgres || len(foreignKeys) == 0 {
+		return nil
+	}
+	// SQLite resolves parent keys when preparing a write. Our driver
+	// prepares this statement immediately, so we never need to run it.
+	stmt, err := m.tx.PrepareContext(m.ctx, fmt.Sprintf(`INSERT INTO main."%s" DEFAULT VALUES`, name))
+	if err != nil {
+		m.keyErr = fmt.Errorf("%s: create the referenced table with a unique id first: %w", strings.Join(foreignKeys, ", "), err)
+		return m.keyErr
+	}
+	return stmt.Close()
 }
 
 // AddString adds a non-null text column. Existing rows and writers that do
@@ -114,7 +133,7 @@ func (m *Migrator) addColumn(table, column, definition string) error {
 	if !identifier.MatchString(table) || !identifier.MatchString(column) {
 		return fmt.Errorf("invalid table or column name %q.%q", table, column)
 	}
-	m.changed[table] = true
+	m.changed[table] = append(m.changed[table], column)
 	_, err := m.tx.ExecContext(m.ctx, fmt.Sprintf(`ALTER TABLE "%s" ADD COLUMN "%s" %s`, table, column, definition))
 	return err
 }

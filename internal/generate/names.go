@@ -16,19 +16,6 @@ func singular(name string) string { return strings.TrimSuffix(name, "s") }
 
 func exported(name string) string { return schema.Exported(name) }
 
-func writable(c schema.Column) bool {
-	if c.PrimaryKey || c.Name == "id" || c.References != "" || c.Nullable {
-		return false
-	}
-	switch c.Type {
-	case "text":
-		return true
-	case "integer":
-		return schema.CheckIntegerName(c.Name) == nil && (c.Default == "" || c.Default == "0")
-	}
-	return false
-}
-
 func validateTables(tables map[string][]schema.Column, routes route.Map) error {
 	if tables == nil {
 		return fmt.Errorf("expected a table map")
@@ -42,19 +29,14 @@ func validateTables(tables map[string][]schema.Column, routes route.Map) error {
 		}
 	}
 	for name, cols := range tables {
-		if !plural(name) {
-			return fmt.Errorf("invalid plural table name %q", name)
-		}
-		seen := map[string]bool{}
 		for _, c := range cols {
-			if !schema.ValidColumnName(c.Name) || seen[c.Name] {
-				return fmt.Errorf("%s: invalid or duplicate column %q", name, c.Name)
-			}
-			seen[c.Name] = true
-			if c.References != "" && (tables[c.References] == nil || c.Name != singular(c.References)+"_id") {
-				return fmt.Errorf("%s.%s: invalid reference to %q", name, c.Name, c.References)
+			if c.References != "" && tables[c.References] == nil {
+				return fmt.Errorf("%w: %s.%s: invalid reference to %q", ErrModelFields, name, c.Name, c.References)
 			}
 		}
 	}
-	return schema.CheckSelectors(tables, nil)
+	if err := schema.CheckSelectors(tables, nil); err != nil {
+		return fmt.Errorf("%w: %w", ErrModelFields, err)
+	}
+	return nil
 }

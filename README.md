@@ -201,6 +201,18 @@ The deployed command passes `""` for the dump. For SQLite, use a plain filename 
 
 On a conflict, verify the database and restore any misplaced files from backup before continuing. Never delete a live journal. If only the dump is missing or stale, correct the paths and run `go tool tram db:migrate` again. The command can rebuild the dump after a version has committed.
 
+### Recover after a failed migration
+
+Tram applies one version at a time. A failed command can leave earlier versions in place. Check the version in the error and the target database before retrying.
+
+- **A new field was rejected.** For example, `t.String("title")` allows nulls. Use `t.String("title").Null(false)` for a required string. If the [field check](db/model_test.go) rejects a pending version, both migration commands roll back every statement in that version. Correct that migration and run `go tool tram db:migrate` again. For deployment, rebuild the binary before retrying `./server migrate`.
+- **A new reference failed.** Create the parent before the child, even inside one version. See [the blog migration](blog/db/migrate/2026121101_create_blog.go). Check that the parent has a single non-null integer primary key named `id`. A fresh SQLite install can now reject an order that an older version accepted. Rehearse the full sequence on an empty database as well as the upgrade on a copy.
+- **The version is already recorded.** Editing it will have no effect on that database. If a table still needs its first writable field, add another migration with a new version and a field such as `m.AddString("comments", "body")`. If an older binary recorded an unsupported field, Tram cannot repair it automatically. Test a correction on a copy and account for every later write before restoring from a [backup](#verify-a-backup).
+- **Saving the schema file failed.** Fix the destination and retry `go tool tram db:migrate`. It refreshes the dump even with no pending migrations.
+- **The schema is correct but a route or view is broken.** Fix the source and run `go tool tram generate`. Review the diff and run `go tool tram test`.
+
+[The decision](DECISIONS.md#d92-retry-a-rejected-migration) explains which checks run before commit. The deployed binary skips the schema file and generation.
+
 ## Run the reference blog
 
 Start at the repository root after [testing the blog](#test-the-blog-from-source). The example above unsets variables only in a subshell. For local SQLite, check that `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` are unset here too. The blog uses a [local replacement](blog/go.mod) for `github.com/tramhq/tram`.
@@ -451,7 +463,7 @@ Outside `tram dev`, run these commands from the app module root.
 | [Routes](blog/config/routes.go) or [HTML views](blog/app/views/) | `go tool tram generate` |
 | Controller or model methods | Just rebuild |
 
-`go tool tram db:migrate` runs the independent [migration command](blog/cmd/migrate/main.go) then regenerates the app. Migration refreshes [db/schema.json](blog/db/schema.json) even with no pending versions. Generation reads files only. Neither command needs working controllers. If migration or dumping fails, fix it and retry `go tool tram db:migrate`. If generation fails after migration, fix the input and rerun `go tool tram generate`. Use `go tool tram test` to regenerate and run the app tests without touching its development database. Commit the dump and generated files with the change. Never edit a generated file.
+`go tool tram db:migrate` runs the independent [migration command](blog/cmd/migrate/main.go) then regenerates the app. Migration refreshes [db/schema.json](blog/db/schema.json) even with no pending versions. Generation reads files only. Neither command needs working controllers. If a command fails, [check whether the version was recorded](#recover-after-a-failed-migration) before choosing a repair. Use `go tool tram test` to regenerate and run the app tests without touching its development database. Commit the dump and generated files with the change. Never edit a generated file.
 
 **If a clean checkout appears stale.** Git can convert line endings in HTML and generated Go. A changed header can even make a generated file appear hand-written. New apps [keep these files on LF](internal/project/starter/.gitattributes). For an older app, review the patterns alongside your own Git attributes. Compare a fresh LF checkout before deciding how to recover. Never remove a file just to bypass an ownership error.
 

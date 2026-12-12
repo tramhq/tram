@@ -37,7 +37,7 @@ WHERE n.nspname = current_schema() AND t.relkind = 'r' AND t.relname <> 'tram_mi
 ORDER BY t.relname COLLATE "C", c.attnum`
 
 // Read raw catalog data on either a connection or the pending migration's
-// transaction. Only dumping needs to interpret the database's column types.
+// transaction. Normalize types only for the fields under review.
 func readColumns(ctx context.Context, database Executor, postgres bool) (map[string][]dumpformat.Column, error) {
 	query := sqliteColumns
 	if postgres {
@@ -69,30 +69,96 @@ func schema(ctx context.Context, database *Database, internal ...string) ([]byte
 		delete(tables, table)
 	}
 	for _, table := range slices.Sorted(maps.Keys(tables)) {
-		for i := range tables[table] {
-			c := &tables[table][i]
-			switch strings.ToLower(c.Type) {
-			case "integer", "bigint":
-				// PostgreSQL INTEGER is only 32 bits. Keep existing keys readable
-				// without promising int64 writes to narrower value columns.
-				if database.postgres && c.Type == "integer" && !c.PrimaryKey && c.References == "" {
-					return nil, fmt.Errorf("%s.%s: use BIGINT for a signed 64-bit integer", table, c.Name)
-				}
-				c.Type = "integer"
-			case "timestamp", "timestamp with time zone":
-				c.Type = "timestamp"
-			case "text":
-				c.Type = "text"
-				// PostgreSQL prints a cast on the empty string default from AddString.
-				if c.Default == "''::text" {
-					c.Default = "''"
-				}
-			default:
-				return nil, fmt.Errorf("%s.%s: unsupported column type %q", table, c.Name, c.Type)
-			}
+		if err := normalize(table, tables[table], database.postgres); err != nil {
+			return nil, err
 		}
 	}
 	return json.MarshalIndent(tables, "", "  ")
+}
+
+// Inspect only the new fields. A parent gaining a collection method may
+// have old columns, and the same catalog includes framework tables.
+func (m *Migrator) checkFields(tables map[string][]dumpformat.Column) error {
+	for _, table := range slices.Sorted(maps.Keys(m.changed)) {
+		var fields []dumpformat.Column
+		for _, name := range m.changed[table] {
+			// The migration tracker is deliberately absent from the model
+			// catalog. Adding a column to it would break the next retry.
+			i := slices.IndexFunc(tables[table], func(c dumpformat.Column) bool { return c.Name == name })
+			if i < 0 {
+				return fmt.Errorf("%s.%s: add fields only to application tables", table, name)
+			}
+			c := tables[table][i]
+			if parent := c.References; parent != "" {
+				if err := m.checkParentKey(parent, tables[parent]); err != nil {
+					return fmt.Errorf("%s.%s: %w", table, c.Name, err)
+				}
+			}
+			fields = append(fields, c)
+		}
+		if err := normalize(table, fields, m.postgres); err != nil {
+			return err
+		}
+		if err := dumpformat.CheckFields(table, fields); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A foreign key can target a UNIQUE column that is not the model's id.
+// Check just the primary key, leaving unrelated legacy columns alone.
+func (m *Migrator) checkParentKey(table string, columns []dumpformat.Column) error {
+	var key []dumpformat.Column
+	for _, c := range columns {
+		if c.PrimaryKey {
+			key = append(key, c)
+		}
+	}
+	if len(key) != 1 || normalize(table, key, m.postgres) != nil || dumpformat.CheckFields(table, key) != nil {
+		return fmt.Errorf("expected %s.id to be the single integer primary key without a reference", table)
+	}
+	if !m.postgres {
+		// SQLite allows NULL in an indexed primary key unless NOT NULL
+		// is set. A rowid alias has no separate primary key index.
+		const query = `SELECT "notnull" = 0 AND EXISTS (
+			SELECT 1 FROM pragma_index_list(?1, 'main') WHERE origin = 'pk'
+		) FROM pragma_table_info(?1, 'main') WHERE name = 'id'`
+		var nullable bool
+		if err := m.tx.QueryRowContext(m.ctx, query, table).Scan(&nullable); err != nil {
+			return err
+		}
+		if nullable {
+			return fmt.Errorf("expected %s.id to be a non-null integer primary key", table)
+		}
+	}
+	return nil
+}
+
+func normalize(table string, columns []dumpformat.Column, postgres bool) error {
+	for i := range columns {
+		c := &columns[i]
+		switch strings.ToLower(c.Type) {
+		case "integer", "bigint":
+			// PostgreSQL INTEGER is only 32 bits. Keep existing keys readable
+			// without promising int64 writes to narrower value columns.
+			if postgres && c.Type == "integer" && !c.PrimaryKey && c.References == "" {
+				return fmt.Errorf("%s.%s: use BIGINT for a signed 64-bit integer", table, c.Name)
+			}
+			c.Type = "integer"
+		case "timestamp", "timestamp with time zone":
+			c.Type = "timestamp"
+		case "text":
+			c.Type = "text"
+			// PostgreSQL prints a cast on the empty string default from AddString.
+			if c.Default == "''::text" {
+				c.Default = "''"
+			}
+		default:
+			return fmt.Errorf("%s.%s: unsupported column type %q", table, c.Name, c.Type)
+		}
+	}
+	return nil
 }
 
 func dump(ctx context.Context, database *Database, path string, internal []string) error {

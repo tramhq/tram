@@ -53,11 +53,11 @@ func CheckIntegerName(name string) error {
 
 // CheckSelectors checks fields and child collection methods together.
 // A migration checks only affected models, generation checks all (nil).
-func CheckSelectors(tables map[string][]Column, changed map[string]bool) error {
+func CheckSelectors(tables map[string][]Column, changed map[string][]string) error {
 	type selector struct{ table, name string }
 	seen := make(map[selector]string)
 	claim := func(table, name, source string) error {
-		if changed != nil && !changed[table] {
+		if _, ok := changed[table]; changed != nil && !ok {
 			return nil
 		}
 		key := selector{table, Exported(name)}

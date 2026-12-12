@@ -269,3 +269,115 @@ func TestGenerateCheck(t *testing.T) {
 		}
 	}
 }
+
+func newMigrationApp(t *testing.T) {
+	t.Helper()
+	t.Setenv("GOWORK", "off")
+	t.Setenv("CGO_ENABLED", "0")
+	t.Chdir(t.TempDir())
+	database := testdb.URL(t)
+	if database == ":memory:" {
+		database = "test.sqlite3"
+	}
+	t.Setenv("DATABASE_URL", database)
+	if err := run(t.Context(), []string{"new", "journal"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("journal")
+}
+
+func TestMigrationRecordedNullableField(t *testing.T) {
+	newMigrationApp(t)
+	// A previous deployment recorded 01. Even a corrected 01 is skipped.
+	database, err := db.Open(t.Context(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(testdb.Diagnostic("open database", err))
+	}
+	_, err = database.ExecContext(t.Context(), `CREATE TABLE tram_migrations (version TEXT PRIMARY KEY);
+		INSERT INTO tram_migrations VALUES ('01');
+		CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT);
+		INSERT INTO posts VALUES (1, NULL)`)
+	if closeErr := database.Close(); closeErr != nil || err != nil {
+		t.Fatal(testdb.Diagnostic("seed recorded migration", errors.Join(err, closeErr)))
+	}
+	const corrected = `package migrate
+
+import "github.com/tramhq/tram/db"
+
+func init() {
+	db.Migration("01", func(m *db.Migrator) error {
+		return m.CreateTable("posts", func(t *db.Table) { t.String("title").Null(false) })
+	})
+}
+`
+	if err := os.WriteFile("db/migrate/01.go", []byte(corrected), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err = run(t.Context(), []string{"db:migrate"})
+	for _, part := range []string{"database migrated and schema saved", "posts.title", "nullable", "recorded schema", "recorded version", "no effect", "repair on a copy"} {
+		if err == nil || !strings.Contains(err.Error(), part) || strings.Contains(err.Error(), "go tool tram generate") {
+			t.Fatalf("expected %q and no generate advice, got %v", part, err)
+		}
+	}
+}
+
+func TestMigrationRecoveryAdvice(t *testing.T) {
+	newMigrationApp(t)
+	write := func(path, source string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("db/migrate/01.go", `package migrate
+
+import "github.com/tramhq/tram/db"
+
+func init() {
+	db.Migration("01", func(m *db.Migrator) error {
+		if err := m.CreateTable("posts", func(t *db.Table) { t.String("title").Null(false) }); err != nil {
+			return err
+		}
+		return m.CreateTable("comments", func(t *db.Table) {
+			t.References("post").Null(false).ForeignKey(true)
+		})
+	})
+}
+`)
+	for _, command := range []string{"db:migrate", "generate"} {
+		err := run(t.Context(), []string{command})
+		if err == nil {
+			t.Fatalf("%s generated a model with no writable field", command)
+		}
+		want := []string{"comments", "writable", "new migration", `m.AddString("comments", "body")`, "go tool tram db:migrate"}
+		if command == "db:migrate" {
+			want = append(want, "database migrated and schema saved")
+		}
+		for _, part := range want {
+			if !strings.Contains(err.Error(), part) || strings.Contains(err.Error(), "go tool tram generate") {
+				t.Fatalf("%s: expected %q and no generate advice, got %v", command, part, err)
+			}
+		}
+	}
+	write("db/migrate/02.go", `package migrate
+
+import "github.com/tramhq/tram/db"
+
+func init() {
+	db.Migration("02", func(m *db.Migrator) error { return m.AddString("comments", "body") })
+}
+`)
+	routes, err := os.ReadFile("config/routes.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("config/routes.go", "package config\nvar Routes =")
+	err = run(t.Context(), []string{"db:migrate"})
+	if err == nil || !strings.Contains(err.Error(), "config/routes.go") || !strings.Contains(err.Error(), "run go tool tram generate") {
+		t.Fatalf("expected a route error and generation advice, got %v", err)
+	}
+	write("config/routes.go", string(routes))
+	if err := run(t.Context(), []string{"generate"}); err != nil {
+		t.Fatal(err)
+	}
+}

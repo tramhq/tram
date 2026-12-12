@@ -122,6 +122,12 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 			return fmt.Errorf("migration or schema dump failed, fix it and retry go tool tram db:migrate: %w", err)
 		}
 		if err := generate.Run(ctx, "."); err != nil {
+			switch {
+			case errors.Is(err, generate.ErrModelFields):
+				return fmt.Errorf("database migrated and schema saved: %w. Check the recorded schema. Editing a recorded version has no effect on this database. Plan and test a safe repair on a copy.", err)
+			case errors.Is(err, generate.ErrNoWritableField):
+				return fmt.Errorf("database migrated and schema saved: %w", err)
+			}
 			return fmt.Errorf("database migrated and schema saved, fix the input and run go tool tram generate: %w", err)
 		}
 		return nil

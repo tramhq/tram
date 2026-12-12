@@ -29,7 +29,8 @@ type Migrator struct {
 	ctx      context.Context
 	tx       *sql.Tx
 	postgres bool
-	changed  map[string]bool // models gaining fields or collection methods
+	changed  map[string][]string // new fields per model, empty for a new collection method
+	keyErr   error               // SQLite may already have created a table with an invalid foreign key
 }
 
 // IsPostgres reports whether this database uses PostgreSQL.
@@ -40,7 +41,8 @@ func (database *Database) IsPostgres() bool { return database.postgres }
 type SystemSchema func(context.Context, *Database) ([]string, error)
 
 // Migrate checks the target before applying migrations. It refuses existing
-// application tables without recorded Tram history. On success it refreshes
+// application tables without recorded Tram history. Each pending version
+// checks new model fields before committing. On success Migrate refreshes
 // the dump, including after an interrupted write.
 // DATABASE_URL selects a SQLite filename or PostgreSQL URL. Keep SQLite
 // databases separate from side files. Use a separate regular file such as
@@ -71,7 +73,7 @@ func Migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) erro
 	if err := checkTarget(ctx, database); err != nil {
 		return err
 	}
-	if err := Apply(ctx, database); err != nil {
+	if err := applySteps(ctx, database, slices.Clone(migrations), true); err != nil {
 		return err
 	}
 	var internal []string
@@ -94,12 +96,16 @@ func Migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) erro
 
 // Apply executes each pending migration and records its version in the same
 // transaction. A failed version can be corrected and retried. Callers own
-// the target database. Use Migrate for the command's target checks.
+// the target database. Use Migrate to check the target and new model fields.
 func Apply(ctx context.Context, database *Database) error {
 	return apply(ctx, database, slices.Clone(migrations))
 }
 
 func apply(ctx context.Context, database *Database, steps []migration) error {
+	return applySteps(ctx, database, steps, false)
+}
+
+func applySteps(ctx context.Context, database *Database, steps []migration, checkModels bool) error {
 	slices.SortFunc(steps, func(a, b migration) int { return cmp.Compare(a.version, b.version) })
 	for i, step := range steps {
 		if strings.HasPrefix(step.version, "tram:") {
@@ -113,14 +119,14 @@ func apply(ctx context.Context, database *Database, steps []migration) error {
 		return err
 	}
 	for _, step := range steps {
-		if err := step.run(ctx, database); err != nil {
+		if err := step.run(ctx, database, checkModels); err != nil {
 			return fmt.Errorf("migration %s: %w", step.version, err)
 		}
 	}
 	return nil
 }
 
-func (step migration) run(ctx context.Context, database *Database) error {
+func (step migration) run(ctx context.Context, database *Database, checkModels bool) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -130,14 +136,22 @@ func (step migration) run(ctx context.Context, database *Database) error {
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version = $1)", step.version).Scan(&done); err != nil || done {
 		return err
 	}
-	m := &Migrator{ctx: ctx, tx: tx, postgres: database.postgres, changed: make(map[string]bool)}
+	m := &Migrator{ctx: ctx, tx: tx, postgres: database.postgres, changed: make(map[string][]string)}
 	if err := step.up(m); err != nil {
 		return err
+	}
+	if m.keyErr != nil {
+		return m.keyErr
 	}
 	if len(m.changed) > 0 {
 		tables, err := readColumns(ctx, tx, database.postgres)
 		if err != nil {
 			return err
+		}
+		if checkModels {
+			if err := m.checkFields(tables); err != nil {
+				return fmt.Errorf("%w. Correct this migration and retry", err)
+			}
 		}
 		if err := dumpformat.CheckSelectors(tables, m.changed); err != nil {
 			return err

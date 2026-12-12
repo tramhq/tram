@@ -102,7 +102,7 @@ func permittedFields(in input, r route.Resource) ([]schema.Column, error) {
 	}
 	for _, name := range r.Permit {
 		i := slices.IndexFunc(columns, func(c schema.Column) bool { return c.Name == name })
-		if i < 0 || !writable(columns[i]) {
+		if i < 0 || !columns[i].Writable() {
 			return nil, fmt.Errorf("config/routes.go: %s.Permit: %q is not a writable column", r.Name, name)
 		}
 		fields = append(fields, columns[i])
