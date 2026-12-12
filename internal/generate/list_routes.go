@@ -27,7 +27,8 @@ func ListRoutes(ctx context.Context, dir string, out io.Writer) error {
 		return err
 	}
 	if _, err := fmt.Fprintln(out, `Declared in config/routes.go (app, schema and live routes unchecked)
-Permit lists body keys only, excluding path parameters and manual uploads.`); err != nil {
+PERMIT lists declared body fields Tram binds. A dash in this column means
+no generated binding. Check the controller for other inputs, including uploads.`); err != nil {
 		return err
 	}
 

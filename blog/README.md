@@ -24,7 +24,9 @@ To keep an existing read address, give a `route.Show` resource a `Path` such as 
 
 ## Follow one request
 
-1. Run `go tool tram routes` to find the method, URL, action, path helper and permitted body fields declared in [config/routes.go](config/routes.go). It works before migration and while the app is broken. The list shows declarations. Check the controller for access rules and test a real request.
+Run `go tool tram --help` for the commands in your pinned version. Add `--help` after a command, as in `go tool tram generate --check --help`, to read about it without changing this app.
+
+1. Run `go tool tram routes` to find the method, URL, action, path helper and permitted body fields declared in [config/routes.go](config/routes.go). It works before migration and while the app is broken. A dash in `PERMIT` means Tram binds no fields for the action. Check the controller for other inputs, including uploads, and for access rules. Test a real request.
 2. Find the action and its tests in [app/controllers](app/controllers/). Follow calls into the model and the [HTML view](app/views/). Startup and the HTTP handler live in [main.go](main.go).
 3. Add a test for the behavior you want. Run `go tool tram test` to regenerate and test in isolation.
 
@@ -85,7 +87,7 @@ For an existing table, `return m.AddBoolean("invoices", "recurring")` adds a Go 
 
 For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
 
-When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. For a resource named `pairs`, put `PairsController` and `PairParams` in the controllers package. A permitted `draft_id` field maps to `DraftID`. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
+When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. For a resource named `pairs`, put `PairsController` and `PairParams` in the controllers package. A permitted `draft_id` field maps to `DraftID`. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. For an action that reads a boolean by hand, use `Form: true`, check access and call `ctx.FormBool(form, "saved", false)` on the form. This requires a single `true` or `false`. Leave `Permit` out if the action needs no generated fields. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
 
 When handing off a change, give the path to try, what a visitor can see or do, the files you edited, the checks you ran and anything still unverified.
 

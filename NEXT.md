@@ -10,15 +10,15 @@
 | Upgrade | [Restore an app and check its uploads](README.md#match-each-attachment-to-its-post). A [separate app](DECISIONS.md#start-without-a-checkout) kept four posts and their files through new writes on two different binaries. [Switch the blog back with a private draft](README.md#check-a-rollback-with-a-private-draft). |
 | Rails | [Build a separate reader](README.md#start-a-reader) without migrations. [Give a chapter back to Rails](README.md#moving-one-rails-feature) and [return a title correction](README.md#hand-one-correction-back-to-rails) with one writer at a time. |
 | Linux | [Stop the service during a reply](README.md#stop-a-linux-service). For an existing app, edit `main.go` by hand. [Trace live edits](DECISIONS.md#trace-a-running-build) separately from the regular timing check. Some [WSL2 edits](DEV_LOOP.md#following-a-running-build) still take over a second. |
-| Read an app | [Find an action](README.md#find-the-action-behind-a-url) with `go tool tram routes` before migration or while a controller is broken. See the URL, helper and permitted fields without changing app files. |
-| Next | Help a fresh maintainer discover how to inspect a broken app and choose a starter from the terminal. Keep private row values out of automatic controller diagnostics. |
+| Read an app | [Ask the pinned CLI](README.md#get-help-from-the-apps-version-of-tram) what you can inspect. [Find an action](README.md#find-the-action-behind-a-url) with `go tool tram routes`, even before migration or with a broken controller. |
+| Next | Keep private values out of automatic controller diagnostics. Then let a signed-in blog reader save a post and find it later, privately. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
 **Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. Verify all five jobs on the current proposed merge. The race job also runs Phase 3. After several PRs compare the full wait and runner time against the [baseline](DEV_LOOP.md#moving-the-live-check). Prioritize Linux, including WSL2. Check every save against one second. Verify correctness and report timings on native Windows.
 
-**Try next.** Run `go -C blog tool tram generate --check` first. Try `tram new --help` before connecting to a source. The current tool mistakes `--help` for an invalid name. In a disposable copy with a broken controller, find [the action behind a URL](README.md#find-the-action-behind-a-url) and check for stale generated files. Neither check should change the app.
+**Try next.** Run `go -C blog tool tram generate --check` first. In a disposable app, return an error containing a synthetic row value. Check the body and the server log before and after a response starts. A maintainer should be able to locate the action without learning the row value.
 
 ## Which app goes where
 

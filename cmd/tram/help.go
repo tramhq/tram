@@ -1,0 +1,108 @@
+package main
+
+import "strings"
+
+// Match whole topics before opening an app. "tram new help" names an app.
+func helpText(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	last := args[len(args)-1]
+	if last != "--help" && last != "-h" {
+		return ""
+	}
+	topic := args[:len(args)-1]
+	for _, word := range topic {
+		if word == "" || strings.Contains(word, " ") {
+			return "" // A quoted "generate auth" is not two arguments.
+		}
+	}
+	return helpTopics[strings.Join(topic, " ")]
+}
+
+const newHelp = `tram new [--reader] NAME
+
+Create a new directory with a lower_case name, then run go tool tram test
+inside it. Choose the starter by who owns the schema.
+
+  tram new blog              This app owns its migrations.
+  tram new --reader library  The original app owns the schema and writes.
+
+Readers skip db:migrate, scaffold and auth. Test without the source first.
+The welcome page reads no posts. See README.md to add a route and test
+which rows visitors can see.
+
+For go tool tram dev, set SOURCE_DATABASE_URL to an existing SQLite copy
+or a PostgreSQL URL with read-only access.`
+
+var helpTopics = map[string]string{
+	"": `Start a Tram app
+  tram new NAME              Create an app that owns its schema.
+  tram new --reader NAME     Read an existing database without migrations.
+
+Inspect without an app build, database connection or file changes
+  go tool tram routes             List declared URLs and actions.
+  go tool tram generate --check   Check generated files for drift.
+
+Work from the app root
+  go tool tram generate     Refresh generated Go files.
+  go tool tram db:migrate   Apply migrations and regenerate. Skip for readers.
+  go tool tram test         Regenerate and run app tests.
+  go tool tram dev          Serve the app and reload changes.
+
+Add --help or -h to a command for details, e.g. go tool tram generate --help.`,
+	"new":          newHelp,
+	"new --reader": newHelp,
+	"routes": `go tool tram routes
+
+List URLs, actions and path helpers from config/routes.go without a build,
+schema or database. This does not check live routes or access permissions.
+
+PERMIT lists the body fields Tram binds from the route declaration.
+A dash in PERMIT means no generated binding. Check the controller for
+other inputs, including uploads.`,
+	"generate": `go tool tram generate
+
+Refresh generated Go files without building the app.
+
+  go tool tram generate --check      Report drift without writing files.
+  go tool tram generate dockerfile   Add a Dockerfile.
+
+For apps that own their schema
+  go tool tram generate scaffold Model field:type ...
+  go tool tram generate auth [--keep-custom-startup]
+
+Add --help after a generator name for details.`,
+	"generate --check": `go tool tram generate --check
+
+Compare generated files with the current inputs without writing files.
+This needs db/schema.json but no database connection or app build.
+Review any differences before running go tool tram generate.`,
+	"generate scaffold": `go tool tram generate scaffold Model field:type ...
+
+Create editable app files and a migration. Scaffold actions are public.
+Example
+  go tool tram generate scaffold Post title:string body:text
+  go tool tram db:migrate
+  go tool tram test`,
+	"generate auth": `go tool tram generate auth [--keep-custom-startup]
+
+Add sign-in and password reset. Existing actions stay public.
+Use --keep-custom-startup to merge startup changes by hand before migrating.`,
+	"generate dockerfile": `go tool tram generate dockerfile
+
+Add a Dockerfile without replacing an existing one. Review the build and
+run commands at the top of the file.`,
+	"db:migrate": `go tool tram db:migrate
+
+Apply migrations, save db/schema.json and regenerate Go files.
+Only run this against a database this app owns. Readers skip this command.`,
+	"dev": `go tool tram dev
+
+Serve the app and reload changes. ADDR defaults to 127.0.0.1:3000.
+Readers need SOURCE_DATABASE_URL. See go tool tram new --help.`,
+	"test": `go tool tram test
+
+Refresh generated files and run go test -count=1 ./...
+To check generated files without writing, use go tool tram generate --check.`,
+}

@@ -219,6 +219,8 @@ go tool tram generate --check
 go tool tram test
 ```
 
+If the usage line still says `tram new NAME`, the downloaded tool predates the reader. In the first command, replace `latest` with `a55f8844d89beb48c2dd82f460695e95a72912ea` to run [the version checked here](https://github.com/tramhq/tram/commit/a55f8844d89beb48c2dd82f460695e95a72912ea). A later commit with the same option also works.
+
 The [generated guide](internal/project/starter/reader/README.md.tmpl) walks through a public title at `/posts/7`. Declare `{Name: "posts", Only: route.Show}`, write a test with `apptest.NewReader(t)` and query the old table in `PostsController.Show(ctx, id)`. The test changes a public post to a draft. The same request must now get 404. Inspect the old app’s actual publication rules first. The guide assumes a boolean column. This blog keeps [private drafts](blog/app/models/draft.go) in a separate table. For a copy of the blog, query public `posts` only.
 
 Leave `db/schema.json` as `{}`. Neither the CLI nor the app needs a migration to read the source. The reader has no `cmd/migrate` and its binary rejects `migrate`. Scaffold and auth generation also check for the `cmd/migrate` directory. If a customized app owns its tables and dropped that directory, restore it before using those commands.
@@ -553,6 +555,18 @@ Outside `tram dev`, run these commands from the app module root.
 
 **If a clean checkout appears stale.** Git can convert line endings in HTML and generated Go. A changed header can even make a generated file appear hand-written. New apps [keep these files on LF](internal/project/starter/.gitattributes). For an older app, review the patterns alongside your own Git attributes. Compare a fresh LF checkout before deciding how to recover. Never remove a file just to bypass an ownership error.
 
+### Get help from the app’s version of Tram
+
+Try these from the repository root, even with a broken blog controller.
+
+```sh
+go -C blog tool tram --help
+go -C blog tool tram new --help
+go -C blog tool tram generate --check --help
+```
+
+The second command explains when to start a [reader](#start-a-reader). The third explains the drift check. Drop `-C blog` inside your own app. With an installed CLI, use `tram --help`. Add `--help` or `-h` immediately after a command or generator name, before any app name or fields. These requests run the tool without building, serving, migrating or regenerating the app. [D102](DECISIONS.md#d102-find-the-right-command-in-a-broken-app) covers the matching rules.
+
 ### Find the action behind a URL
 
 From the repository root, run `go -C blog tool tram routes`. In your own app, run `go tool tram routes` from the directory with `go.mod`. Try it right after a scaffold, before the first migration. Look for these entries in the blog.
@@ -566,7 +580,7 @@ POST    /posts/{post_id}/comments      CommentsController.Create        PostComm
 
 A reply to post 7 goes to `routes.PostCommentsPath(7)`. Read [the controller](blog/app/controllers/comments.go) to see the transaction and notification. The path supplies the ID. The declaration permits only `body` from the form. On a redirect the helper gives the destination. A chapter route with [HTML aliases](#keep-an-existing-link) lists each spelling and gives one helper for the canonical URL.
 
-Tram reads [config/routes.go](blog/config/routes.go) even with broken controllers or stale output. The list describes declarations. It cannot confirm the database schema, compiled code, access policy or what a deployed binary serves. `PERMIT` lists keys bound to Create parameters. Read the action for query strings and manually parsed fields and uploads. Framework endpoints and custom handlers outside the declaration are omitted.
+Tram reads [config/routes.go](blog/config/routes.go) even with broken controllers or stale output. The list describes declarations. It cannot confirm the database schema, compiled code, access policy or what a deployed binary serves. `PERMIT` lists keys bound to Create parameters. A dash means no generated fields. For example, [reply settings](blog/app/controllers/reply_settings.go) reads the required `closed` field after checking ownership. Check the action for other inputs, including uploads. Framework endpoints and custom handlers outside the declaration are omitted.
 
 To [check generated files](#check-a-change-before-testing-it), run `go tool tram generate --check`. Run `go tool tram generate` in your working copy after editing routes. Then run `go tool tram test` to verify your actions. See [D97](DECISIONS.md#d97-read-the-routes-of-a-broken-app).
 

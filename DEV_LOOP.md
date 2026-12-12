@@ -1491,3 +1491,24 @@ On the same reader sources, run the stock live blog check with three placements.
 | 6 B controller 4 | 1,001 | 7 | 8 | 797 | 52 | 0 | 137 |
 
 All recovery checks passed. The two runs with the largest increases in system-wide I/O pressure passed every edit. Both private setups still missed the deadline. The ordinary setup missed earlier on these same sources. Keep the default directories. This comparison does not identify a single cause.
+
+## Getting help in the app
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/f4129eac4dfc84f47406f495b7d357a692b9d5ae). The next three cover [PR 20](https://github.com/tramhq/tram/pull/20) on its proposed merge. The new app reached a saved browser reply in 6.047 seconds and 11.621 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49021988113/job/150785558947) | 665 / 677 | 645 / 694 | 725 / 762 | 691 / 696 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49021988056/job/150785558119) | — | — | 516 / 523 | 505 / 507 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49022695051/job/150787840938) | 625 / 634 | 599 / 612 | 682 / 694 | 648 / 656 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49022695146/job/150787841556) | — | — | 528 / 530 | 512 / 516 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49022695047/job/150787840873) | 1,382 / 1,395 | 1,329 / 1,385 | 1,478 / 1,483 | 1,399 / 1,406 |
+| WSL2 blog | 779 / 1,074 | 675 / 724 | 819 / 866 | 902 / 4,464 |
+| WSL2 new app | — | — | 521 / 585 | 484 / 524 |
+| WSL2 blog in isolation | 705 / 751 | 731 / 832 | 774 / 826 | 665 / 735 |
+
+The WSL2 new app saved its first reply in 8.921 seconds. The first blog trial overlapped an independent migration check. A direct controller edit took 1,074 ms with 614 ms in the linker. A live HTML save took 4,464 ms. Its write rounded to zero. The development log showed 54 ms generating code and 4,368 ms building. All 20 blog edits passed on the unchanged repeat in isolation. Neither run establishes the cause of the two misses.
+
+On [the first push run](https://github.com/tramhq/tram/actions/runs/49023290841/job/150789785751) the race checks passed. In the SQLite development server a blank reply reached 422, then Chrome reported a failed fetch. The proxy logged a closed connection during the response. The original form stayed in place for five seconds. [Only the failed job ran again](https://github.com/tramhq/tram/actions/runs/49023290841/job/150792331323), on the same commit. It passed both database engines, both cache modes and container replacement. A deliberately truncated 422 reproduced the browser result locally. We could not establish the cause of the original closure.
+
+Two local repeats of the unmodified SQLite live check passed. A third failed earlier in the standalone binary with a pending POST and a slow posts index. An independent trial using temporary storage in memory completed 108 blank submissions from 18 fresh sets of three browser sessions on the development server. Those observations describe different failures. A pending POST does not explain losing the body of a 422.
