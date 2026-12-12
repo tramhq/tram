@@ -11,7 +11,7 @@
 | Earlier private trials | Hand one archive page back to the publisher. Restore an installed app from backup and compare every recorded file. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
-**For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. Drew decides direction, changes to the vision and anything public or hard to undo. There is no second backlog to maintain.
+**For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
 **Checks.** [The editor](https://github.com/tramhq/tram/pull/1) passed all four jobs. The earlier project used a separate private history. Keep the [one-second Linux limit](DEV_LOOP.md#publishing-a-reviewed-draft) and report every miss, including on WSL2.
 
