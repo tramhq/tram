@@ -64,11 +64,6 @@ jobs:
         env:
           TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
         run: go run ./internal/check browser authors recovery attachments
-      - name: Verify Phase 3 live discussions in Chrome, cache privacy and container replacement on both databases
-        if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
-        env:
-          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
-        run: go run ./internal/check phase3
       - name: Deliver a queued reply after a restart and preview a new one in development on both databases
         if: ${{ !cancelled() && steps.basics.outcome == 'success' }}
         env:
@@ -91,6 +86,7 @@ jobs:
         run: go run ./internal/check consumer
 
   race:
+    name: Race detector and Phase 3
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -106,9 +102,11 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup
         with:
           go-version: "1.27.x"
           check-latest: true
@@ -124,6 +122,11 @@ jobs:
           TRAM_TEST_POSTGRES_URL= go -C blog test -race -count=1 ./...
           go test -race -count=1 ./...
           go -C blog test -race -count=1 ./...
+      - name: Verify Phase 3 live discussions in Chrome, cache privacy and container replacement on both databases
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
+        env:
+          TRAM_TEST_POSTGRES_URL: postgres://postgres:tram_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tram_test?sslmode=disable
+        run: go run ./internal/check phase3
 
   quality:
     name: Formatting, vet and vulnerabilities
