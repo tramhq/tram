@@ -1,5 +1,6 @@
 """Check an isolated chapter handoff. Run from the repository root on Linux."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from html import unescape
 from html.parser import HTMLParser
@@ -120,8 +121,8 @@ def chapter_test(slug=None):
     print(f"TestChapterLinks caught {slug} returning 200 instead of 404.", flush=True)
 
 
-def get(port, path, headers=None):
-    client = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+def get(port, path, headers=None, timeout=3):
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         client.request("GET", path, headers=headers or {})
         response = client.getresponse()
@@ -139,6 +140,13 @@ class Gateway(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         identity = {k: self.headers[k] for k in ("Cookie", "Authorization") if k in self.headers}
         if self.path in self.server.moved and not identity:
+            pause = self.server.pause
+            if pause:
+                selected, resume = pause
+                selected.set()
+                if not resume.wait(30):
+                    self.send_error(504)
+                    return
             try:
                 status, kind, body, app, cache = get(port, self.path)
             except ConnectionRefusedError:
@@ -159,8 +167,9 @@ class Gateway(http.server.BaseHTTPRequestHandler):
 
 @contextlib.contextmanager
 def gateway():
-    with http.server.HTTPServer(("127.0.0.1", 0), Gateway) as server:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as server:
         server.moved = set()
+        server.pause = None
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -279,7 +288,12 @@ class PageText(HTMLParser):
 
 
 def visit(path, expected, owner, headers=None, direct=False, obsolete=False):
-    status, kind, body, app, cache = get(port if direct else front.server_port, path, headers)
+    response = get(port if direct else front.server_port, path, headers)
+    return verify(response, path, expected, owner, headers, obsolete)
+
+
+def verify(response, path, expected, owner, headers=None, obsolete=False):
+    status, kind, body, app, cache = response
     if status == 502:
         raise SystemExit(f"{path} reader unavailable (502)")
     equal(app, owner, "backend "+path)
@@ -324,6 +338,38 @@ def check(action, owner, direct=False):
         print(f"Four bookmarks: {owner} guest 404, Rails member 200, invalid cookie and Authorization 404.", flush=True)
     check_db("read")
     print("Direct" if direct else "Gateway", owner, action, "24 links, Rails books and database OK", flush=True)
+
+
+def overlap(drain):
+    path = FERRY + ".html/"
+    public = pages("publish")[path]
+    # Pause the gateway after it picks Tram but before it connects.
+    selected, resume = threading.Event(), threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool, contextlib.ExitStack() as reader:
+        reader.enter_context(serve("previous"))
+        front.moved = {path}
+        front.pause = selected, resume
+        held = pool.submit(get, front.server_port, path, timeout=45)
+        try:
+            equal(selected.wait(5), True, "gateway selected earlier reader")
+            front.moved = set()
+            if not drain:
+                reader.close()
+            visit(path, public, "Rails")
+            visit(path, public, "Rails", MEMBER)
+            equal(held.done(), False, "guest still waiting")
+        finally:
+            front.pause = None
+            resume.set()
+        answer = held.result()
+        if drain:
+            verify(answer, path, public, "Tram")
+        else:
+            status, _, _, app, _ = answer
+            equal((status, app), (502, None), "stopped reader")
+    visit(path, public, "Rails")
+    visit(path, public, "Rails", MEMBER)
+    check_db("read")
 
 
 def stale_rule(live):
@@ -391,6 +437,9 @@ with tempfile.TemporaryDirectory(dir="/tmp") as temp, contextlib.ExitStack() as 
         stale_rule(live=False)
         for action in ("fallback", "withdraw", "publish"):
             check(action, "Rails")
+        overlap(drain=False)
+        overlap(drain=True)
+        print("Assigned guest got 502 on immediate stop and Tram 200 when drained. New visits reached Rails.", flush=True)
         upgrade()
         check("restrict", "Rails")
         with serve("previous"):
