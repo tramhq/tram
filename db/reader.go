@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/lib/pq"
@@ -42,18 +44,25 @@ func OpenReader(ctx context.Context, name string) (*Database, error) {
 		if postgres {
 			return nil, errors.New("cannot connect to PostgreSQL reader. Check the database name, reader credentials and connection options")
 		}
-		return nil, errors.New("cannot open SQLite reader. Check the file exists and is readable")
+		return nil, errSQLiteReader
 	}
 	return &Database{DB: pool, postgres: postgres}, nil
 }
+
+var errSQLiteReader = errors.New("cannot open SQLite reader. Check the file exists and is readable")
 
 func sqliteReader(name string) (*sql.DB, error) {
 	if name == ":memory:" || strings.HasPrefix(name, "file:") || strings.Contains(name, "://") {
 		return nil, errors.New("provide a SQLite filename, not a connection URI")
 	}
-	path, err := filepath.Abs(name)
+	// Let the OS check traversal permissions before resolving .. away.
+	info, err := os.Stat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errSQLiteReader
+	}
+	path, err := readerPath(name)
 	if err != nil {
-		return nil, err
+		return nil, errSQLiteReader
 	}
 	path = filepath.ToSlash(path)
 	if !strings.HasPrefix(path, "/") { // Windows drive letter
@@ -61,6 +70,22 @@ func sqliteReader(name string) (*sql.DB, error) {
 	}
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"}
 	return sql.Open("sqlite", uri.String())
+}
+
+func readerPath(name string) (string, error) {
+	// Windows resolves .. before following links. On Unix, Abs would
+	// erase the directory before .. even if it is a symlink or missing.
+	if runtime.GOOS == "windows" {
+		return filepath.Abs(name)
+	}
+	if !filepath.IsAbs(name) {
+		dir, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		name = dir + "/" + name
+	}
+	return filepath.EvalSymlinks(name)
 }
 
 func postgresReader(name string) (*sql.DB, error) {

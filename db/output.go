@@ -28,15 +28,16 @@ func checkMigrationPaths(path, name string) error {
 		// SQLite interprets URI escapes and fragments before opening.
 		return errSQLiteURI
 	}
-	resolved, err := filepath.EvalSymlinks(name)
+	info, err := sqliteFile(name)
 	if err != nil {
-		// A dangling link could create a database at an unchecked path.
-		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+		return errSQLitePath
+	}
+	resolved := name
+	if info != nil {
+		resolved, err = filepath.EvalSymlinks(name)
+		if err != nil {
 			return errSQLitePath
 		}
-		resolved = name
-	} else if info, err := os.Stat(resolved); err != nil || !info.Mode().IsRegular() {
-		return errSQLitePath
 	}
 	if path != "" {
 		if err := checkSQLitePaths(path, resolved); err != nil {
@@ -156,10 +157,6 @@ func checkSQLitePaths(path, resolved string) error {
 	}
 	dbDir, dbBase := splitPath(resolved)
 	dbParent, err := os.Stat(dbDir)
-	if os.IsNotExist(err) {
-		// Open reports the missing database directory.
-		return nil
-	}
 	if err != nil {
 		return errDumpPath
 	}
