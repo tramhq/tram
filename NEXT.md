@@ -1,6 +1,6 @@
 # Tram roadmap
 
-[Vision](VISION.md) · [Try the blog](README.md#run-the-reference-blog) · [Decisions](DECISIONS.md) · [Timings](DEV_LOOP.md) · [How we work](AGENTS.md)
+[Vision](VISION.md) · [Try the blog](README.md#run-the-reference-blog) · [As the app grows](#what-gets-harder-as-the-app-grows) · [Decisions](DECISIONS.md) · [Timings](DEV_LOOP.md) · [How we work](AGENTS.md)
 
 | Where we are | What a developer can show |
 | --- | --- |
@@ -11,7 +11,7 @@
 | Rails | [Keep existing addresses](README.md#choose-a-public-url-for-a-collection) when public URLs and Go names differ. [Build a separate reader](README.md#start-a-reader) without migrations. [Give a chapter back to Rails](README.md#moving-one-rails-feature) and [return a title correction with its change history](README.md#hand-one-correction-back-to-rails) with one writer at a time. |
 | Linux | [Stop the service during a reply](README.md#stop-a-linux-service), even with [a spare connection](DECISIONS.md#d106-stop-with-an-unused-connection-open). Check older apps for a SIGTERM handler. [Trace live edits](DECISIONS.md#trace-a-running-build) separately from the regular timing check. Some [WSL2 edits](DEV_LOOP.md#following-a-running-build) still take over a second. |
 | Read an app | [Ask the pinned CLI](README.md#get-help-from-the-apps-version-of-tram) what you can inspect. [Find an action](README.md#find-the-action-behind-a-url) from a URL or [a controller log](DECISIONS.md#d103-diagnose-an-action-without-logging-its-inputs), even when a controller no longer compiles. |
-| Next | Verify that a SQLite reader, a running app and the migration commands all open the file the operator selected. Then inspect an app’s applied and pending migrations with a broken controller. |
+| Next | Verify that a SQLite reader, a running app and the migration commands all open the file the operator selected. Then inspect an app’s applied and pending migrations with a broken controller. After both, run the [saved-post trial](#what-gets-harder-as-the-app-grows) with a fresh maintainer. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
@@ -29,6 +29,18 @@ Keep the framework and CLI in one Go module in `tramhq/tram`. Keep [the blog](bl
 * **A real Rails bookmark.** [Replay one guest read with Writebook](README.md#follow-one-writebook-link) on synthetic SQLite data. Check content, headers and who answered. On a [repeat visit](DECISIONS.md#d89-check-a-returning-visitors-request), check the status and bytes again after an edit or withdrawal. Titles can change after a reader saves a link. Let Rails keep requests [the reader cannot reproduce](DECISIONS.md#let-the-original-app-keep-a-link-when-the-title-changes).
 * **Two clean Linux VMs.** A separate Field Notes app used [one public commit](https://github.com/tramhq/tram/commit/edb4a1b7c673f51d2c43f00a7b4e310c74ac01b5) and [a later one](https://github.com/tramhq/tram/commit/b329696b782899ec2a3f202bb36031b8274ff1a2). Two signed-in authors published one post each with a private file. After a restart we transferred a stopped SQLite backup and both objects to a fresh disk. The test client kept its cookies separately. The destination ran the old binary, upgraded, rolled back and upgraded again. Both links, sessions, assets and downloads survived. Guests got 401 on the files and the wrong signed-in user got 403. Removing one file or changing one byte broke only that download. The app ran unprivileged on loopback with no checkout in either VM. This app chose private attachments. The reference blog has public downloads. PostgreSQL passed a separate local restore using a database dump. Neither exercise covered a public endpoint or a release candidate.
 * **A separate app.** Keep rehearsals local with synthetic data. A new repository, hosting, spending and public access each need Drew’s decision. Before release, try the deployment from [a versioned dependency](README.md#upgrade-an-installed-app) with durable storage and a tested way back.
+
+## What gets harder as the app grows?
+
+Start with **“Let me filter my saved posts to the ones I can still reply to.”** Give the maintainer exactly that request and an app that runs on its pinned dependency without a framework checkout. Keep the checks below with the reviewer. Record the first step that required outside knowledge.
+
+These [exercises](VISION.md#13-the-15-year-old-app) are plans. Keep the [15-Minute App](VISION.md#10-v1-acceptance-benchmark-the-15-minute-app) running alongside them. Record what failed, what passed and which decision follows.
+
+* **Build and inherit.** Test the [saved list](DECISIONS.md#d104-keep-a-private-reading-list) after someone closes replies on a saved post. Check title search, save order and privacy across two pages and two accounts. Try the [existing Go filter](blog/app/models/post_page.go) before extending [the query API](DECISIONS.md#d31-the-query-surface).
+* **Upgrade.** Repeat the [rollback trial](DECISIONS.md#d107-stop-an-older-build-before-it-migrates) on SQLite and PostgreSQL with mail queued. Save a post on the new version, switch back on a disposable copy and upgrade again. Check the save and count deliveries at each step.
+* **Grow the codebase.** Repeat a one-line controller edit and a schema change in progressively larger generated apps. Compare the edit loop, generation, focused tests and unrelated file changes. Preserve the [blog’s Linux budget](DEV_LOOP.md).
+* **Operate.** Mix reads and replies with a backlog of notifications on a fixed database connection budget. Check quiet accounts during a burst, interrupt a worker and measure the recovery. Use [the existing jobs](jobs/serve.go) before designing new infrastructure.
+* **Adopt.** Extend the [Rails exercises](internal/check/testdata/rails/) through the first product change after retiring temporary code. Compare the same change in a feature built directly in Tram. Test an additional source only against a concrete adopter task. Record which reads, writes and failures the exercise covers.
 
 ## Evidence and open choices
 
