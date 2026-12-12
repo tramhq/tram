@@ -271,6 +271,9 @@ func NewRouter(database *db.Database) *Router {
 	return &Router{Handler: http.NewCrossOriginProtection().Handler(mux), mux: mux, database: database}
 }
 
+// Handle logs unexpected action failures and errors after a response starts.
+// Only the registered pattern and failure stage are logged. Request values
+// and error messages can contain private data.
 func (r *Router) Handle(pattern string, action func(*Context) error) {
 	r.mux.HandleFunc(pattern, func(w http.ResponseWriter, req *http.Request) {
 		ctx := &Context{Context: req.Context(), request: req, response: w, database: r.database, streams: &r.streams}
@@ -287,7 +290,7 @@ func (r *Router) Handle(pattern string, action func(*Context) error) {
 		}()
 		if err := action(ctx); err != nil {
 			if ctx.wroteResponse {
-				log.Printf("%s %s: %v", req.Method, req.URL.Path, err)
+				log.Printf("controller error on %q after response started", pattern)
 				return
 			}
 			var invalid Invalid
@@ -309,7 +312,7 @@ func (r *Router) Handle(pattern string, action func(*Context) error) {
 			case errors.As(err, &invalid):
 				http.Error(w, invalid.Error(), http.StatusUnprocessableEntity)
 			default:
-				log.Printf("%s %s: %v", req.Method, req.URL.Path, err)
+				log.Printf("controller error on %q: HTTP 500", pattern)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			}
 		}

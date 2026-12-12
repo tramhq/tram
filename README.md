@@ -582,6 +582,8 @@ A reply to post 7 goes to `routes.PostCommentsPath(7)`. Read [the controller](bl
 
 Tram reads [config/routes.go](blog/config/routes.go) even with broken controllers or stale output. The list describes declarations. It cannot confirm the database schema, compiled code, access policy or what a deployed binary serves. `PERMIT` lists keys bound to Create parameters. A dash means no generated fields. For example, [reply settings](blog/app/controllers/reply_settings.go) reads the required `closed` field after checking ownership. Check the action for other inputs, including uploads. Framework endpoints and custom handlers outside the declaration are omitted.
 
+When the server reports `controller error on "POST /posts/{post_id}/comments": HTTP 500`, look up the pattern above and reproduce the failure with test data. An error **after response started** means the client may already have received a successful status. The [router](app/http.go) leaves that response alone. It omits the actual URL and returned error text from these two messages. Check your own logs and messages shown to users separately. [D103](DECISIONS.md#d103-diagnose-an-action-without-logging-its-inputs) explains the tradeoff.
+
 To [check generated files](#check-a-change-before-testing-it), run `go tool tram generate --check`. Run `go tool tram generate` in your working copy after editing routes. Then run `go tool tram test` to verify your actions. See [D97](DECISIONS.md#d97-read-the-routes-of-a-broken-app).
 
 ### Declare routes and accepted fields

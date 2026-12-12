@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -29,6 +30,45 @@ func TestActionErrors(t *testing.T) {
 		r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
 		if w.Code != test.want || strings.TrimSpace(w.Body.String()) != test.body {
 			t.Errorf("%v: got %d %q", test.err, w.Code, w.Body)
+		}
+	}
+}
+
+func TestActionErrorLogs(t *testing.T) {
+	var output strings.Builder
+	defer log.SetOutput(log.Writer())
+	defer log.SetFlags(log.Flags())
+	log.SetOutput(&output)
+	log.SetFlags(0)
+
+	for _, test := range []struct {
+		started bool
+		err     error
+		status  int
+		body    string
+		line    string
+	}{
+		{false, errors.New("private database details"), 500, "Internal Server Error\n", "controller error on \"GET /posts/{slug}\": HTTP 500\n"},
+		{true, fmt.Errorf("private details: %w", sql.ErrNoRows), 202, "accepted", "controller error on \"GET /posts/{slug}\" after response started\n"},
+		{false, fmt.Errorf("private details: %w", sql.ErrNoRows), 404, "404 page not found\n", ""},
+	} {
+		output.Reset()
+		r := NewRouter(nil)
+		r.Handle("GET /posts/{slug}", func(c *Context) error {
+			if test.started {
+				if err := c.TextStatus(test.status, test.body); err != nil {
+					return err
+				}
+			}
+			return test.err
+		})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/posts/private-title?q=private-query", nil))
+		if w.Code != test.status || w.Body.String() != test.body {
+			t.Errorf("got %d %q, want %d %q", w.Code, w.Body, test.status, test.body)
+		}
+		if got := output.String(); got != test.line {
+			t.Errorf("HTTP %d log = %q, want %q", test.status, got, test.line)
 		}
 	}
 }

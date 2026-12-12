@@ -118,7 +118,7 @@ func (r *reader) open(s *server) error {
 			}
 		case *network.EventLoadingFailed:
 			if e.RequestID == r.fetchID {
-				r.fetch += " failed"
+				r.fetch += fetchFailure(e, time.Since(r.fetchStarted))
 				r.fetchStarted = time.Time{}
 			}
 		}
@@ -142,6 +142,18 @@ func (r *reader) open(s *server) error {
 		return fmt.Errorf("%s: missing initial WebSocket snapshot", r.path)
 	}
 	return nil
+}
+
+// A 422 is expected on invalid input. Distinguish an incomplete response
+// from cancellation without printing arbitrary protocol error text.
+func fetchFailure(e *network.EventLoadingFailed, elapsed time.Duration) string {
+	reason := "unknown"
+	switch e.ErrorText {
+	case "net::ERR_ABORTED", "net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_RESET",
+		"net::ERR_INCOMPLETE_CHUNKED_ENCODING", "net::ERR_CONTENT_LENGTH_MISMATCH", "net::ERR_TIMED_OUT":
+		reason = e.ErrorText
+	}
+	return fmt.Sprintf(" failed after %v (%s, canceled=%t)", elapsed.Round(time.Millisecond), reason, e.Canceled)
 }
 
 func (r *reader) count() int {
