@@ -1688,3 +1688,14 @@ A WSL2 new app reached a saved reply in 5.024 seconds. All 30 edits with the SQL
 | --- | --- | --- | --- | --- |
 | WSL2 blog | 621 / 646 | 657 / 678 | 694 / 746 | 656 / 664 |
 | WSL2 new app | — | — | 494 / 501 | 478 / 498 |
+
+## OpenWiki workflow review
+
+The workflow runs on request and leaves the Go sources unchanged. On WSL2 the first attempt stopped before timing any edits because Go found an invalid Git directory above the temporary blog. Moving the temporary directory let the checks run. Each cell shows median / worst milliseconds over five edits.
+
+| Base | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| b406afe | 867 / 1,217 | 734 / 775 | 639 / 1,182 | 650 / 709 |
+| a0e3345, same Go sources | 711 / 926 | 635 / 660 | 728 / 749 | 775 / 829 |
+
+The fifth controller edit spent 828 ms linking. The second live controller edit spent 1,154 ms building. Both missed the Linux limit. All edits passed on the repeat after a documentation merge. Both runs recovered from broken edits and a missing view.
