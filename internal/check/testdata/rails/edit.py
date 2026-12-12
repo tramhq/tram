@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import html
 import json
 import os
+from operator import itemgetter
 from pathlib import Path
 import re
 import subprocess
@@ -24,6 +25,11 @@ def utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def writer_for(title):
+    # Decide before dispatch. Never send a failed Go request on to Rails.
+    return "Rails" if "\0" in title else "Go"
+
+
 def replay(work, fixture, pg):
     database = fixture/"db/library.sqlite3"
     with library(fixture, pg, "editor/posts.rb") as rails:
@@ -35,6 +41,9 @@ def replay(work, fixture, pg):
             editor = dict(TRAM_EDITOR_DB=str(database))
             reader = dict(DATABASE_URL=str(database))
         planned = snapshot(database, pg)
+        history = planned["title_changes"]
+        equal(history, [dict(post_id=2, revision=4, author_id=1, old_title="Rain", new_title="Storm")],
+              "draft history")
         post = planned["posts"][0]
         # Each new owner has another post at the same revision during a Go write.
         equal([(p["id"], p["author_id"], p["lock_version"]) for p in planned["posts"]],
@@ -52,7 +61,13 @@ def replay(work, fixture, pg):
                     raise SystemExit(f"{label} updated_at outside write window: {updated}")
                 if timestamp(updated) <= timestamp(post["updated_at"]):
                     raise SystemExit(f"{label} did not advance updated_at")
+                if "title" in changes:
+                    history.append(dict(post_id=post["id"], revision=post["lock_version"] + 1,
+                                        author_id=post["author_id"], old_title=post["title"],
+                                        new_title=changes["title"]))
                 post.update(**changes, lock_version=post["lock_version"] + 1, updated_at=updated)
+            for rows in (actual, planned):
+                rows["title_changes"].sort(key=itemgetter("post_id", "revision"))
             equal(sorted(actual), sorted(planned), label+" database objects")
             for key in planned:
                 equal(actual[key], planned[key], label+" "+key)
@@ -81,20 +96,42 @@ def replay(work, fixture, pg):
         # Each Rails call returns after commit. Each Go process exits before the next action.
         def correct(writer, revision, title, expected, actor=1, id=1):
             data = dict(id=id, actor_id=actor, lock_version=revision, title=title)
+            label = f"{writer} post {id} revision {revision} by {actor} {title!r}"
             started = utc_now()
             if writer == "Rails":
-                outcome = rails("correct", data)
+                action = "probe_null_byte" if "\0" in title else "correct"
+                outcome = rails(action, data)
             else:
-                outcome = json.loads(subprocess.check_output([work/"editor"], cwd=work, env={**os.environ, **editor},
-                                                             input=json.dumps(data), text=True))
-            label = f"{writer} post {id} revision {revision} by {actor} {title!r}"
+                result = subprocess.run([work/"editor"], cwd=work, env={**os.environ, **editor},
+                                        input=json.dumps(data), capture_output=True, text=True)
+                if expected == "history_conflict":
+                    equal((result.returncode, result.stdout, result.stderr),
+                          (1, "", "cannot correct the fixture post\n"), label)
+                    check(label)
+                    return
+                result.check_returncode()
+                outcome = json.loads(result.stdout)
             equal(outcome, expected, label)
             changes = dict(title=title) if expected == "saved" and title != post["title"] else {}
             check(label, started, **changes)
 
+        def retry(writer, revision, title):
+            # Occupy the next key. Only the history insert should fail.
+            conflict = dict(post_id=1, revision=revision + 1, author_id=2,
+                            old_title=post["title"], new_title="Occupied")
+            rails("block_revision", conflict)
+            history.append(conflict)
+            check("occupied revision")
+            correct(writer, revision, title, "history_conflict", actor=2)
+            rails("unblock_revision", conflict)
+            history.remove(conflict)
+            check("released revision")
+            correct(writer, revision, title, "saved", actor=2)
+            print(writer, "rolled back a history conflict and retried the same edit", flush=True)
+
         print("PostgreSQL" if pg else "SQLite", "Rails seed at revision 3", flush=True)
         archive()
-        for writer, revision, title in (("Rails", 3, "  Fog & Ferries  "), ("Go", 4, "  Mist & Ferries ⚓  ")):
+        for writer, revision, title in (("Rails", 3, "  Fog & Ferries  "), ("Go", 4, "  Mist & Ferries\u2028⚓  ")):
             correct(writer, revision, "Unknown", "missing", id=999)
             correct(writer, revision, "Someone else", "missing", actor=2)
             correct(writer, revision, "\t\u00a0\u3000 ", "invalid")
@@ -112,12 +149,22 @@ def replay(work, fixture, pg):
         rails("transfer", dict(id=1, author_id=2))
         check("transfer", started, author_id=2)
         correct("Go", 6, "Former owner", "missing")
-        correct("Go", 6, "Last ferry", "saved", actor=2)
+        writer = writer_for("Last ferry")
+        equal(writer, "Go", "portable title")
+        retry(writer, 6, "Last ferry")
         archive()
         correct("Rails", 6, "Open form", "stale", actor=2)
         print("Rails rejected an open form after the new owner saved in Go", flush=True)
-        correct("Rails", 7, "Homeward ferry", "saved", actor=2)
+        retry("Rails", 7, "Homeward ferry")
         archive()
+
+        # Probe the editor separately from the request we choose to keep on Rails.
+        correct("Go", 8, "Go\0probe", "invalid", actor=2)
+        title = "Night\0crossing"
+        writer = writer_for(title)
+        equal(writer, "Rails", "embedded null byte")
+        correct(writer, 8, title, "argument_error" if pg else "saved", actor=2)
+        print("Rails rejected the null byte" if pg else "Rails saved the null byte", flush=True)
         print("PostgreSQL" if pg else "SQLite", "Rails → Go → Rails OK", flush=True)
 
 

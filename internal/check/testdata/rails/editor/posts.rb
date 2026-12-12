@@ -11,11 +11,13 @@ else
 end
 
 class Author < ActiveRecord::Base; end
+class TitleChange < ActiveRecord::Base; end
 class Comment < ActiveRecord::Base; end
 
 class Post < ActiveRecord::Base
   belongs_to :author
   validates :title, presence: true
+  after_update :record_title_change, if: :saved_change_to_title?
 
   def self.correct(actor_id:, id:, lock_version:, title:)
     post = find_by(id: id, author_id: actor_id)
@@ -24,6 +26,15 @@ class Post < ActiveRecord::Base
     post.update(title: title, lock_version: lock_version) ? :saved : :invalid
   rescue ActiveRecord::StaleObjectError
     :stale
+  rescue ActiveRecord::RecordNotUnique
+    :history_conflict
+  end
+
+  private
+
+  def record_title_change
+    TitleChange.create!(post_id: id, revision: lock_version, author_id: author_id,
+                        old_title: title_before_last_save, new_title: title)
   end
 end
 
@@ -49,8 +60,9 @@ def seed
                       created_at: Time.utc(2018, 1, 6, 0, 0, 0, 123456),
                       updated_at: Time.utc(2021, 2, 3, 4, 5, 6, 123456))
   Comment.create!(post_id: post.id, body: "The return trip was lovely.")
-  Post.create!(author: first, title: "Storm", slug: "storm", body: "Draft notes",
-               lock_version: 4, created_at: Time.utc(2019, 1, 7))
+  draft = Post.create!(author: first, title: "Storm", slug: "storm", body: "Draft notes",
+                       lock_version: 4, created_at: Time.utc(2019, 1, 7))
+  TitleChange.create!(post_id: draft.id, revision: 4, author_id: first.id, old_title: "Rain", new_title: "Storm")
   Post.create!(author: second, title: "Valley Ferry", slug: "valley", body: "Across the valley",
                published: true, lock_version: 6, created_at: Time.utc(2018, 6, 12))
   nil
@@ -64,6 +76,20 @@ def run(action, data)
   when "correct"
     Post.correct(actor_id: data.fetch("actor_id"), id: data.fetch("id"),
                  lock_version: data.fetch("lock_version"), title: data.fetch("title"))
+  when "probe_null_byte"
+    begin
+      run("correct", data)
+    rescue ArgumentError
+      raise unless ENV["PGPASSFILE"] && data.fetch("title").include?("\0")
+
+      :argument_error
+    end
+  when "block_revision"
+    TitleChange.create!(data)
+    nil
+  when "unblock_revision"
+    TitleChange.find_by!(data).destroy!
+    nil
   when "transfer"
     Post.find(data.fetch("id")).update!(author_id: data.fetch("author_id"))
     nil

@@ -23,10 +23,16 @@ type correction struct {
 	Title       string `json:"title"`
 }
 
-func (c correction) save(ctx context.Context, posts db.Executor) (string, error) {
+func (c correction) save(ctx context.Context, database *db.Database) (string, error) {
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+
 	var title string
 	var version int64
-	err := posts.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		SELECT title, lock_version FROM posts
 		WHERE id = $1 AND author_id = $2`, c.ID, c.ActorID).Scan(&title, &version)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -47,7 +53,7 @@ func (c correction) save(ctx context.Context, posts db.Executor) (string, error)
 		return "saved", nil
 	}
 	stamp := time.Now().UTC().Format("2006-01-02 15:04:05.000000")
-	result, err := posts.ExecContext(ctx, `
+	result, err := tx.ExecContext(ctx, `
 		UPDATE posts SET title = $1, updated_at = $2, lock_version = lock_version + 1
 		WHERE id = $3 AND author_id = $4 AND lock_version = $5`,
 		c.Title, stamp, c.ID, c.ActorID, c.LockVersion)
@@ -61,7 +67,15 @@ func (c correction) save(ctx context.Context, posts db.Executor) (string, error)
 	if n == 0 {
 		return "stale", nil
 	}
-	return "saved", nil
+
+	// Rails records this title change in after_update, before commit.
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO title_changes (post_id, author_id, revision, old_title, new_title)
+		VALUES ($1, $2, $3, $4, $5)`, c.ID, c.ActorID, c.LockVersion+1, title, c.Title)
+	if err != nil {
+		return "", err
+	}
+	return "saved", tx.Commit()
 }
 
 func run(ctx context.Context) error {
