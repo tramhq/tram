@@ -29,7 +29,7 @@ func TestSQLiteMigrationSideFiles(t *testing.T) {
 					if tc.wal {
 						target = seedSideFileDatabase(t, main, "PRAGMA journal_mode=WAL",
 							"CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)",
-							"INSERT INTO tram_migrations VALUES ('before')")
+							"INSERT INTO tram_migrations VALUES ('tram:test:v1')")
 					}
 					other := seedSideFileDatabase(t, tc.existing, "CREATE TABLE reports (id INTEGER PRIMARY KEY)",
 						"INSERT INTO reports VALUES (123)")

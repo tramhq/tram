@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/tramhq/tram/db"
@@ -15,7 +16,27 @@ import (
 
 // Reuse the executables from the stale build, but give each attempt a fresh
 // target and fresh app files even if another command wrongly accepted it.
-func checkRefusal(ctx context.Context, dir, binary, action string) error {
+func checkRefusal(ctx context.Context, dir, tram, blog string) error {
+	check := func(newer string) error {
+		return errors.Join(
+			checkTarget(ctx, dir, tram, "db:migrate", newer),
+			checkTarget(ctx, dir, blog, "migrate", newer),
+		)
+	}
+	return errors.Join(check(""), inBlog(ctx, func(ctx context.Context, next string) error {
+		newer := filepath.Join(next, "newer.exe")
+		if err := buildNewerBlog(ctx, next, newer); err != nil {
+			return err
+		}
+		return check(newer)
+	}))
+}
+
+func checkTarget(ctx context.Context, dir, binary, action, newer string) error {
+	target := "untracked tables"
+	if newer != "" {
+		target = "a newer blog"
+	}
 	scratch, err := os.MkdirTemp(dir, "refusal-")
 	if err != nil {
 		return err
@@ -23,32 +44,65 @@ func checkRefusal(ctx context.Context, dir, binary, action string) error {
 	var failed error
 	err = databases(ctx, scratch, func(url string) error {
 		err := inBlog(ctx, func(ctx context.Context, app string) error {
-			return refuseMigration(ctx, app, binary, action, url)
+			return refuseMigration(ctx, app, binary, action, url, newer)
 		})
 		if err != nil {
 			engine := "SQLite"
 			if strings.HasPrefix(url, "postgres") {
 				engine = "PostgreSQL"
 			}
-			failed = errors.Join(failed, fmt.Errorf("%s %s: %w", engine, action, err))
+			failed = errors.Join(failed, fmt.Errorf("%s %s (%s): %w", engine, action, target, err))
 		} else {
-			fmt.Printf("%s refused migration and preserved the schema, row, dump and generated files\n", action)
+			fmt.Printf("%s refused %s and preserved the schema, row, dump and generated files\n", action, target)
 		}
 		return nil
 	})
 	return errors.Join(err, failed)
 }
 
-func refuseMigration(ctx context.Context, dir, binary, action, url string) error {
+// Migrate a newer checkout. Leave the older app's dump and generated files
+// untouched so an accidental refresh will import the new model.
+func buildNewerBlog(ctx context.Context, dir, binary string) error {
+	const src = `package migrate
+
+import "github.com/tramhq/tram/db"
+
+func init() {
+	db.Migration("2026121301_create_labels", func(m *db.Migrator) error {
+		return m.CreateTable("labels", func(t *db.Table) {
+			t.String("title").Null(false)
+		})
+	})
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "db/migrate/labels.go"), []byte(src), 0644); err != nil {
+		return err
+	}
+	return command(ctx, dir, "go", "build", "-o", binary, ".").Run()
+}
+
+func refuseMigration(ctx context.Context, dir, binary, action, url, newer string) error {
+	if newer != "" {
+		migrate := command(ctx, dir, newer, "migrate")
+		migrate.Env = append(migrate.Env, "DATABASE_URL="+url)
+		if err := migrate.Run(); err != nil {
+			return fmt.Errorf("migrate newer blog: %w", err)
+		}
+	}
 	d, err := db.Open(ctx, url)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
 	// Tram can dump this table and generate a working model for it.
-	if _, err := d.ExecContext(ctx, `
-        CREATE TABLE labels (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
-        INSERT INTO labels VALUES (7, 'Original')`); err != nil {
+	diagnostic := "lacks an applied migration"
+	if newer == "" {
+		diagnostic = "no Tram migration history"
+		if _, err := d.ExecContext(ctx, `CREATE TABLE labels (id INTEGER PRIMARY KEY DEFAULT 1, title TEXT NOT NULL)`); err != nil {
+			return err
+		}
+	}
+	if _, err := d.ExecContext(ctx, "INSERT INTO labels (title) VALUES ('Original')"); err != nil {
 		return err
 	}
 	schema := schemaSnapshot(d)
@@ -70,7 +124,7 @@ func refuseMigration(ctx context.Context, dir, binary, action, url string) error
 		failed = errors.New("unexpected migration success")
 	case bytes.Contains(output.Bytes(), []byte(url)):
 		failed = errors.New("migration output exposed DATABASE_URL")
-	case !bytes.Contains(output.Bytes(), []byte("no Tram migration history")):
+	case !bytes.Contains(output.Bytes(), []byte(diagnostic)):
 		failed = fmt.Errorf("missing migration history diagnostic: %w", err)
 	}
 	if err := d.QueryRowContext(ctx, schema).Scan(&after); err != nil {
@@ -80,7 +134,7 @@ func refuseMigration(ctx context.Context, dir, binary, action, url string) error
 		failed = errors.Join(failed, errors.New("changed the existing schema"))
 	}
 	var intact bool
-	if err := d.QueryRowContext(ctx, `SELECT count(*)=1 AND min(id)=7 AND min(title)='Original' FROM labels`).Scan(&intact); err != nil {
+	if err := d.QueryRowContext(ctx, `SELECT count(*)=1 AND min(id)=1 AND min(title)='Original' FROM labels`).Scan(&intact); err != nil {
 		return err
 	}
 	if !intact {

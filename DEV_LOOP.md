@@ -1582,3 +1582,24 @@ All 30 WSL2 edits passed. A new app reached the saved reply in 5.501 seconds.
 [The first run on PR 23](https://github.com/tramhq/tram/actions/runs/49026504332/job/150800185469) failed in the SQLite SIGTERM check before timing began. The command received a 303. The process exited with a deadline error. [The unchanged reference job](https://github.com/tramhq/tram/actions/runs/49026504332/job/150801984977) passed on repeat, including restart on both databases.
 
 On the preceding merge a deliberate spare connection reproduced the same failure. In a separate local trial, delivering a login response’s headers before releasing its body led the HTTP client to dial a spare that never sent a request. The redirect took about 2 ms after SIGTERM. The process failed after 5,003 ms. With [the pending connection change](DECISIONS.md#d106-stop-with-an-unused-connection-open), another such trial closed the spare within 2 ms, received the redirect within 3 ms, exited successfully within 11 ms and found the reply once on restart. No comparable trace exists for the hosted failure. The new Linux check holds a spare connection open on every run.
+
+## Checking an older app before migration
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/bb5bc1a4cecb17b1cfac17dd0080c045e2e12a2f). The next three cover [PR 24](https://github.com/tramhq/tram/pull/24) on its proposed merge. The new app reached a saved browser reply in 9.704 seconds and 3.884 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49027628551/job/150803822878) | 795 / 822 | 781 / 810 | 891 / 919 | 877 / 900 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49027628436/job/150803822337) | — | — | 359 / 365 | 358 / 378 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49027756161/job/150806098925) | 564 / 568 | 558 / 563 | 611 / 640 | 600 / 619 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49027756262/job/150804220072) | — | — | 501 / 513 | 497 / 642 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49027756162/job/150804219470) | 1,142 / 1,157 | 1,174 / 1,198 | 1,205 / 1,235 | 1,183 / 1,220 |
+| WSL2 blog before shutdown change | 662 / 673 | 679 / 828 | 683 / 704 | 658 / 707 |
+| WSL2 new app before shutdown change | — | — | 534 / 607 | 523 / 523 |
+| WSL2 blog | 831 / 1,184 | 727 / 805 | 830 / 1,011 | 713 / 784 |
+| WSL2 new app | — | — | 527 / 551 | 500 / 614 |
+| WSL2 blog unchanged repeat | 692 / 890 | 669 / 768 | 749 / 1,145 | 698 / 705 |
+
+[The first reference run](https://github.com/tramhq/tram/actions/runs/49027756161/job/150804219819) passed both SIGTERM checks. Its controller, view, live controller and live view timings were 495 / 509, 488 / 527, 528 / 543 and 517 / 619 ms. The first browser check then reached the 25-second deadline during Chrome startup, before navigating to the post. Sign-in, recovery and attachment checks in Chrome passed on the same runner. The [unchanged repeat](https://github.com/tramhq/tram/actions/runs/49027756161/job/150806098925) passed. The startup delay is unexplained.
+
+The two WSL2 new apps saved their replies in 6.182 and 5.976 seconds. The preliminary migration check preceded the spare connection fix. With both changes, the first direct controller edit missed by 184 ms, including 691 ms from the first build action to linking and 405 ms linking. The fourth live controller edit took 1,011 ms with 8 ms generating, 765 ms building and 219 ms starting. On the unchanged repeat the third live controller edit took 1,145 ms with 9 ms generating, 1,101 ms building and 9 ms starting. Each slow save failed the check. All three writes rounded to zero milliseconds.

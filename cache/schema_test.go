@@ -177,7 +177,7 @@ func TestCacheSchemaDump(t *testing.T) {
 	if err := db.Apply(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
-	revisionExec(t, d, "INSERT INTO tram_migrations VALUES ('01')")
+	revisionExec(t, d, "INSERT INTO tram_migrations VALUES ('tram:test:v1')")
 	revisionExec(t, d, "CREATE TABLE _tram_cache_notes (body TEXT)")
 	dump := filepath.Join(t.TempDir(), "schema.json")
 	if err := db.Migrate(t.Context(), dump, Schema(Group{"comments", "post_id"})); err != nil {

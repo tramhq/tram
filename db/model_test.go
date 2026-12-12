@@ -102,6 +102,7 @@ func TestMigrateChecksNewFieldsOnly(t *testing.T) {
 		"CREATE TABLE posts (id INTEGER PRIMARY KEY, legacy REAL)",
 		"INSERT INTO posts VALUES (1, 1.5)",
 		"CREATE TABLE legacy (flag REAL)")
+	Migration("01", alreadyApplied)
 	Migration("02", func(m *Migrator) error {
 		if err := m.AddIndex("legacy", "flag"); err != nil {
 			return err

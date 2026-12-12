@@ -174,6 +174,7 @@ func TestMigrateParentKey(t *testing.T) {
 				"INSERT INTO tram_migrations VALUES ('01')",
 				"CREATE TABLE authors (id INTEGER PRIMARY KEY)",
 				"CREATE TABLE posts (legacy REAL, "+tc.def+")")
+			Migration("01", alreadyApplied)
 			addReference := true
 			Migration("02", func(m *Migrator) error {
 				if err := m.AddString("posts", "byline"); err != nil {

@@ -82,7 +82,11 @@ func hasHistory(ctx context.Context, d *Database) (bool, error) {
 		return false, err
 	}
 	defer rows.Close()
-	recorded := false
+	registered := make(map[string]bool, len(migrations))
+	for _, step := range migrations {
+		registered[step.version] = true
+	}
+	var recorded, missing bool
 	for rows.Next() {
 		// SQLite permits NULL and blobs in a TEXT PRIMARY KEY.
 		var value any
@@ -94,8 +98,18 @@ func hasHistory(ctx context.Context, d *Database) (bool, error) {
 			return false, invalidHistory
 		}
 		recorded = true
+		if !strings.HasPrefix(version, "tram:") && !registered[version] {
+			// Finish validating the history before diagnosing a missing migration.
+			missing = true
+		}
 	}
-	return recorded, rows.Err()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	if missing {
+		return false, errors.New("this build lacks an applied migration. Check DATABASE_URL and retry with an app build that includes all applied migrations.")
+	}
+	return recorded, nil
 }
 
 func validVersion(version string) bool {
