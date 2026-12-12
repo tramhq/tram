@@ -1130,3 +1130,21 @@ The [review workflow](DECISIONS.md#run-race-tests-alongside-the-blog) changes ho
 | [GitHub Windows](https://github.com/tramhq/tram/actions/runs/48998577500/job/150709564481) | 1,331 / 1,426 | 1,300 / 1,332 | 1,434 / 1,477 | 1,456 / 2,021 |
 
 With the original workflow, the [reference job](https://github.com/tramhq/tram/actions/runs/48998577458/job/150709564540) took 535 seconds. Its last 162 seconds were the four race commands. Only documentation and workflow files change in the parallel run. The same app, tests and limits apply.
+
+## Parallel review and interrupted mail
+
+The [last serial reference job](https://github.com/tramhq/tram/actions/runs/48998577458/job/150709564540) took 535 seconds on the migration PR. The corresponding job on main took 473 seconds. On the [workflow PR](https://github.com/tramhq/tram/pull/4) the [reference job](https://github.com/tramhq/tram/actions/runs/48999772869/job/150713449890) took 353 seconds. [Race detection](https://github.com/tramhq/tram/actions/runs/48999772869/job/150713449556) took 176 seconds in parallel, including setup. All five jobs passed. The difference of 182 seconds between the two PRs compares the longest jobs, excluding time queued. The app and commands were unchanged. Runner and cache differences also affect these times.
+
+The first two rows are the [migration merge](https://github.com/tramhq/tram/commit/52480cc3f9731bcd2e223f1bd0f49aed7e8c238d). The next three are the proposed workflow merge. The new app reached a saved reply in 12.205 seconds on the first and 13.369 seconds on the second. Times below are median / worst milliseconds over five edits.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/48999547769/job/150712720612) | 573 / 586 | 557 / 561 | 640 / 679 | 584 / 606 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/48999547747/job/150712720710) | — | — | 516 / 526 | 494 / 519 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/48999772869/job/150713449890) | 588 / 612 | 584 / 602 | 639 / 646 | 604 / 607 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/48999772702/job/150713449244) | — | — | 398 / 402 | 383 / 394 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/48999772763/job/150713449441) | 1,165 / 1,197 | 1,207 / 1,241 | 1,356 / 1,415 | 1,273 / 1,326 |
+| WSL2 mail change | 602 / 631 | 582 / 602 | 661 / 705 | 620 / 629 |
+| WSL2 new app | — | — | 468 / 515 | 511 / 516 |
+
+The [mail change](DECISIONS.md#retry-mail-after-an-interrupted-read) passed all 30 edits locally on WSL2 with Go 1.27.5. The new app took 4.699 seconds to reach a saved reply. The independent read interruption and retry tests ran separately.

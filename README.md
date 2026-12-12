@@ -678,7 +678,9 @@ Keep credentials out of source and logs. Mixed settings and incomplete S3 config
 
 The reference binary keeps mail in its database until you configure delivery. The [example addresses](blog/app/mailers/comments.go) use `.test`. Use a local test receiver while trying the example. Set `TRAM_SMTP_ADDR` to a host and numeric port. For authentication provide both `TRAM_SMTP_USERNAME` and `TRAM_SMTP_PASSWORD` through the deployment environment. The client requires STARTTLS with a verified certificate except for anonymous delivery to a loopback IP. The deployed app has no preview endpoint.
 
-The worker retries failures with increasing delays up to about 17 minutes. If a server stops just after the receiver accepts a message, the worker can deliver it again. Pending messages include the recipient and full text. Protect the database accordingly. Apps opting in use `jobs.Schema` in the [CLI migration](blog/cmd/migrate/main.go) and the [deployment binary](blog/main.go) and serve their router with `jobs.Serve`. Migration versions starting with `tram:` belong to the framework.
+Before sending, a worker reads the message and reserves it for 60 seconds. If the read fails and the transaction rolls back, another worker can try on its next poll. A worker that stops after committing the reservation can leave the message waiting for the lease to expire. The worker retries delivery failures with increasing delays up to about 17 minutes. If the receiver accepts the message and the worker cannot record success, it may send the same message again. See [what the worker commits](DECISIONS.md#retry-mail-after-an-interrupted-read).
+
+Pending messages include the recipient and full text. Protect the database accordingly. Apps opting in use `jobs.Schema` in the [CLI migration](blog/cmd/migrate/main.go) and the [deployment binary](blog/main.go) and serve their router with `jobs.Serve`. Migration versions starting with `tram:` belong to the framework.
 
 ## Check the whole blog
 
