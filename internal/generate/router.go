@@ -9,6 +9,35 @@ import (
 	"github.com/tramhq/tram/route"
 )
 
+// Both the generated registrations and the route listing use this order
+// and these names. A redirect calls the collection helper directly.
+type endpoint struct {
+	resource                route.Resource
+	method, action, pattern string
+}
+
+func endpoints(routes route.Map) []endpoint {
+	var result []endpoint
+	for _, r := range routes {
+		if r.Root {
+			result = append(result, endpoint{r, "GET", "Redirect", namesFor(r).collection})
+		}
+	}
+	for _, r := range routes {
+		n := namesFor(r)
+		if r.Only&route.Index != 0 {
+			result = append(result, endpoint{r, "GET", "Index", n.collection})
+		}
+		if r.Only&route.Show != 0 {
+			result = append(result, endpoint{r, "GET", "Show", n.member})
+		}
+		if r.Only&route.Create != 0 {
+			result = append(result, endpoint{r, "POST", "Create", n.collection})
+		}
+	}
+	return result
+}
+
 func router(in input, out files) error {
 	var src strings.Builder
 	fmt.Fprintf(&src, `package router
@@ -40,35 +69,26 @@ func draw(handle func(string, func(*app.Context) error)) {
 	for _, r := range in.Routes {
 		fmt.Fprintf(&src, "%s := new(controllers.%sController)\n", controllerVar(r), exported(r.Name))
 	}
-	for _, r := range in.Routes {
-		if r.Root {
+	for _, e := range endpoints(in.Routes) {
+		r := e.resource
+		switch {
+		case e.action == "Redirect":
 			fmt.Fprintf(&src, `handle("GET /{$}", func(ctx *app.Context) error {
 	return ctx.Redirect(routes.%sPath())
 })
-`, exported(r.Name))
-		}
-	}
-
-	for _, r := range in.Routes {
-		n := namesFor(r)
-		if r.Only&route.Index != 0 {
-			if r.Under == "" {
-				fmt.Fprintf(&src, "handle(\"GET \"+routes.%sPattern, %s.Index)\n", n.collection, controllerVar(r))
-			} else {
-				action(&src, r, "GET", n.collection, "Index", nil)
-			}
-		}
-		if r.Path != "" {
-			showAction(&src, r, n.member)
-		} else if r.Only&route.Show != 0 {
-			action(&src, r, "GET", n.member, "Show", nil)
-		}
-		if r.Only&route.Create != 0 {
+`, e.pattern)
+		case e.action == "Index" && r.Under == "":
+			fmt.Fprintf(&src, "handle(\"GET \"+routes.%sPattern, %s.Index)\n", e.pattern, controllerVar(r))
+		case r.Path != "":
+			showAction(&src, r, e.pattern)
+		case e.action == "Create":
 			fields, err := permittedFields(in, r)
 			if err != nil {
 				return err
 			}
-			action(&src, r, "POST", n.collection, "Create", fields)
+			action(&src, r, e.method, e.pattern, e.action, fields)
+		default:
+			action(&src, r, e.method, e.pattern, e.action, nil)
 		}
 	}
 	src.WriteString("}\n")

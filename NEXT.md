@@ -10,14 +10,15 @@
 | Upgrade | [Restore an app and check its uploads](README.md#match-each-attachment-to-its-post). A [separate app](DECISIONS.md#start-without-a-checkout) kept four posts and their files through new writes on two different binaries. [Switch the blog back with a private draft](README.md#check-a-rollback-with-a-private-draft). |
 | Rails | [Give a bookmarked chapter back to Rails](README.md#moving-one-rails-feature). [Finish reads assigned before the switch](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) and stop the old reader before the publisher restricts the chapter. |
 | Linux | [Stop the service during a reply](README.md#stop-a-linux-service). For an existing app, edit `main.go` by hand. [Trace live edits](DECISIONS.md#trace-a-running-build) separately from the regular timing check. Some [WSL2 edits](DEV_LOOP.md#following-a-running-build) still take over a second. |
-| Next | Find which action, URL helper and permitted fields a route declaration will generate. Keep the answer available while the controller is broken, before migration, without changing any files. |
+| Read an app | [Find an action](README.md#find-the-action-behind-a-url) with `go tool tram routes` before migration or while a controller is broken. See the URL, helper and permitted fields without changing app files. |
+| Next | Let an author close replies on an older post. Preserve existing replies and a reader’s unsent text. Send mail only for replies that were saved. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
 **Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. [Compare the wait](DEV_LOOP.md#how-long-review-checks-took) across PRs. Verify all five jobs on the current proposed merge. Prioritize Linux, including WSL2. [Measure each edit](DEV_LOOP.md#stopping-a-linux-service) against one second. Report native Windows timings and check correctness there.
 
-**Try next.** Run `go -C blog tool tram generate --check` first. [Start the blog](README.md#run-the-reference-blog), publish titles containing `50%` and `500`, and [search for `50%`](README.md#find-an-older-post). Try the same **My posts** link under another account. For the next change, find the helper and allowed fields for a reply using only [the route declaration](blog/config/routes.go) and [the app guide](blog/README.md#follow-one-request).
+**Try next.** Run `go -C blog tool tram generate --check` first. List the routes with `go -C blog tool tram routes` and find the POST that saves a reply. [Read its action](blog/app/controllers/comments.go) and [follow the request](blog/README.md#follow-one-request). Check what happens if a reader opens the form before the author closes replies, then submits it afterward.
 
 ## Which app goes where
 

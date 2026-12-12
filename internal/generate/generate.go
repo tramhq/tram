@@ -108,13 +108,9 @@ func readInput(src fs.FS) (input, error) {
 	if err = json.Unmarshal(data, &in.Tables); err != nil {
 		return in, fmt.Errorf("db/schema.json: %w", err)
 	}
-	data, err = fs.ReadFile(src, "config/routes.go")
+	in.Routes, err = loadRoutes(src)
 	if err != nil {
 		return in, err
-	}
-	in.Routes, err = readRoutes(data)
-	if err != nil {
-		return in, fmt.Errorf("config/routes.go: %w", err)
 	}
 	if err = validateTables(in.Tables, in.Routes); err != nil {
 		return in, fmt.Errorf("db/schema.json: %w", err)

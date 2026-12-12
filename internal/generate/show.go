@@ -61,26 +61,38 @@ func validatePath(path string) error {
 	return nil
 }
 
+func (e endpoint) url() string {
+	r := e.resource
+	if e.action == "Redirect" {
+		return "/"
+	}
+	if r.Path != "" {
+		return r.Path
+	}
+	path := "/" + r.Name
+	if r.Under != "" {
+		path = "/" + r.Under + "/{" + namesFor(r).parentKey + "}" + path
+	}
+	if e.action == "Show" {
+		path += "/{id}"
+	}
+	return path
+}
+
 // Each segment matches one literal or one wildcard. Reject even overlaps
 // that ServeMux resolves by specificity. Otherwise a generated helper could
 // point at another action for some values. Only aliases have a final slash,
 // so their canonical paths already cover every possible overlap.
 func checkReadPatterns(routes route.Map) error {
 	var reads, custom []string
-	for _, r := range routes {
-		if r.Path != "" {
-			custom = append(custom, r.Path)
+	for _, e := range endpoints(routes) {
+		if e.method != "GET" || e.action == "Redirect" {
 			continue
 		}
-		base := "/" + r.Name
-		if r.Under != "" {
-			base = "/" + r.Under + "/{parent}" + base
-		}
-		if r.Only&route.Index != 0 {
-			reads = append(reads, base)
-		}
-		if r.Only&route.Show != 0 {
-			reads = append(reads, base+"/{id}")
+		if e.resource.Path != "" {
+			custom = append(custom, e.url())
+		} else {
+			reads = append(reads, e.url())
 		}
 	}
 	for _, path := range custom {

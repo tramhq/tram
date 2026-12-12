@@ -42,6 +42,9 @@ func benchmark(ctx context.Context) (err error) {
 	if err := step(blog, "tram", "generate", "scaffold", "Comment", "post:references", "body:text"); err != nil {
 		return err
 	}
+	if err := checkCommentRoute(ctx, blog); err != nil {
+		return err
+	}
 	if err := step(blog, "tram", "db:migrate"); err != nil {
 		return err
 	}
@@ -77,6 +80,23 @@ func benchmark(ctx context.Context) (err error) {
 	}
 	fmt.Printf("Empty directory to a saved browser reply in %s\n", time.Since(started).Round(time.Millisecond))
 	return liveEdits(ctx, blog, "tram")
+}
+
+func checkCommentRoute(ctx context.Context, blog string) error {
+	fmt.Println("$ tram routes")
+	cmd := command(ctx, blog, "tram", "routes")
+	cmd.Stdout = nil
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("tram routes: %w", err)
+	}
+	const want = "POST /posts/{post_id}/comments CommentsController.Create PostCommentsPath(postID) body"
+	for line := range strings.Lines(string(out)) {
+		if strings.Join(strings.Fields(line), " ") == want {
+			return nil
+		}
+	}
+	return fmt.Errorf("tram routes before migration: missing %q in\n%s", want, out)
 }
 
 func checkDeployment(ctx context.Context, blog, deploy, binary string) (err error) {

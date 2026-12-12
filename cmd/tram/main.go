@@ -16,7 +16,7 @@ import (
 	"github.com/tramhq/tram/internal/project"
 )
 
-var usage = errors.New("usage: tram new NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | dev | test")
+var usage = errors.New("usage: tram new NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:migrate | routes | dev | test")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -100,6 +100,8 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		return usage
 	}
 	switch args[0] {
+	case "routes":
+		return generate.ListRoutes(ctx, ".", os.Stdout)
 	case "dev":
 		// A controlling process can close its pipe to stop dev, including on
 		// Windows. A terminal or a redirected file has no such meaning.
