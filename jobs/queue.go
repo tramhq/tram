@@ -46,9 +46,6 @@ type delivery struct {
 // Even an UPDATE matching no rows acquires a SQLite writer lock. Check
 // before opening a transaction so we never have to upgrade a read lock.
 func (q queue) ready(ctx context.Context, conn db.Executor) error {
-	if q.database.IsPostgres() {
-		return nil
-	}
 	var ready int
 	return conn.QueryRowContext(ctx, "SELECT 1 FROM _tram_mail WHERE queue = $1 AND available_at <= "+q.now()+" LIMIT 1", q.name).Scan(&ready)
 }
@@ -59,16 +56,31 @@ func (q queue) claim(ctx context.Context) (delivery, error) {
 	if err := q.ready(ctx, q.database); err != nil {
 		return delivery{}, err
 	}
-	return q.claimOn(ctx, q.database)
+	// UPDATE can succeed even when reading its RETURNING row fails.
+	// Keep the lease provisional until we have the whole message.
+	tx, err := q.database.BeginTx(ctx, nil)
+	if err != nil {
+		return delivery{}, err
+	}
+	defer tx.Rollback()
+	d, err := q.claimOn(ctx, tx)
+	if err != nil {
+		return delivery{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		// If the outcome is unknown, leave recovery to lease expiry.
+		return delivery{}, err
+	}
+	return d, nil
 }
 
 // The second deadline check protects against racing PostgreSQL updates.
 // A claim lasts twice SMTP's 30 second timeout. A crashed worker leaves the
 // message eligible for another attempt, even after a process restart.
-func (q queue) claimOn(ctx context.Context, conn db.Executor) (delivery, error) {
+func (q queue) claimOn(ctx context.Context, tx *sql.Tx) (delivery, error) {
 	var d delivery
 	now := q.now()
-	err := conn.QueryRowContext(ctx, `UPDATE _tram_mail
+	err := tx.QueryRowContext(ctx, `UPDATE _tram_mail
 		SET available_at = `+now+` + 60, attempts = attempts + 1
 		WHERE id = (SELECT id FROM _tram_mail WHERE queue = $1 AND available_at <= `+now+`
 			ORDER BY available_at, id LIMIT 1)

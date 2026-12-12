@@ -565,6 +565,16 @@ One in-process worker claims a due message with a conditional update using datab
 
 **Text and mail.** A post title containing NUL went through on SQLite and failed at the database on PostgreSQL. A later valid reply to that SQLite post failed because the title could not go in the email. A text field should be portable across both databases. Keep [D40](#d40-validate-create-parameters-in-the-model-package) for domain rules. [Generated writes](internal/generate/model.go.tmpl) then validate each text value for valid UTF-8 and absence of NUL. Return HTTP 422 on either database before insertion. Run `tram generate` to update older generated models. Preserve previous rows byte for byte and use replacement characters for unreadable bytes only in the [outgoing title](blog/app/mailers/comments.go). [Regression tests](blog/app/mailers/comments_test.go) exercise an actual reply to a legacy post. Follows from invariants 6, 7 and 9.
 
+### Retry mail after an interrupted read
+
+**Decision.** Keep the [SMTP reservation](jobs/queue.go) provisional until the worker has read the whole message. Commit the 60-second lease before contacting the receiver. A failed read rolls the update back. When rollback succeeds, another worker can try on its next poll. Before this change, a worker could reserve a message, time out reading the result and leave it unavailable for a minute without attempting delivery.
+
+**Cost.** Both engines check whether the queue has work before opening a transaction. An idle poll needs one read. On an active SMTP delivery, PostgreSQL gains a read and both engines gain an explicit begin and commit. [Preview](#d85-avoid-a-second-commit-for-a-local-mail-preview) keeps its own transaction. No database connection stays open for network delivery. Selecting an ID in the first read would let two workers pursue the same message and overlook a second due one. The conditional update chooses the earliest eligible message again.
+
+**Recovery.** [Tests](jobs/claim_test.go) stop a read, reject a commit and interleave two workers. A separate test with a local mail receiver interrupted the read of the blog’s queued reply notification on each database. The old worker advanced the attempt and deferred delivery. The updated code left the attempt and due time unchanged. A replacement reached the receiver within two seconds. A second worker did not send another copy. After stopping a worker with an open SMTP connection, recovery took about a minute on both engines.
+
+**Limits.** A commit with an uncertain outcome may leave the lease in place. An acknowledgement timeout after the receiver accepts the message can still result in a duplicate. [D56](#d56-give-pending-deliveries-a-recoverable-claim) still promises at least one delivery under its stated conditions. There is no schema change. Switching back restores the earlier delay on an interrupted read. Follows sections 4, 8 and 11.
+
 ## D57. Exercise Tram from a separate app
 
 **Confirmed by Drew, 2026-12-11.** [Section 4](VISION.md#4-the-reference-app-the-golden-path-executable) now keeps the reference blog beside the framework and requires an independent installation, deployment and upgrade before a public release. The blog can change in the same commit as its generator. A separate app can tell us what happens to someone still using yesterday's generated code.
