@@ -39,7 +39,7 @@ The browser holds a random token. The `_tram_auth_sessions` table stores only it
    - the session has expired.
 3. Next, `verify` checks the password. In one transaction, `signIn` then does three things:
    - It updates the account row `WHERE id=$1 AND salt=$2`. If zero rows change, the password was changed in the meantime and the result is `badCredentials`.
-   - It revokes the anonymous session. If that does not delete exactly one row, it returns `Forbidden`, so two concurrent requests cannot both redeem it.
+   - It revokes the current login session, which may already be signed in. If that does not delete exactly one row, it returns `Forbidden`, so two concurrent requests cannot both redeem it.
    - It inserts a new 8-hour session.
 
    The cookie is set only after commit.

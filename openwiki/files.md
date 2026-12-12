@@ -33,11 +33,11 @@ The blog chooses its store in `blog/storage.go`. `attachmentStore` reads environ
 - If `BLOG_STORAGE_ROOT` is also set, it refuses with "choose either BLOG_STORAGE_ROOT or BLOG_S3_*".
 - Otherwise it returns `storage.Local{Root: root}`. An empty root falls back to the caller's `defaultRoot`. If that is also empty, it fails.
 
-The check command in `blog/attachments_check.go` passes an empty default. That command therefore needs `BLOG_STORAGE_ROOT` or S3 settings explicitly. The server's default root is not among these files. `storage/doc.go` shows `storage.Local{Root: "var/storage"}` wired in with `app.WithStorage`. It notes that path is relative to the working directory and must stay private, durable, outside the web root and out of Git.
+The check command in `blog/attachments_check.go` passes an empty default. That command therefore needs `BLOG_STORAGE_ROOT` or S3 settings explicitly. The server defaults to `var/storage` in `blog/main.go`. `storage/doc.go` shows `storage.Local{Root: "var/storage"}` wired in with `app.WithStorage`. It notes that path is relative to the working directory and must stay private, durable, outside the web root and out of Git.
 
 ## Upload path
 
-`AttachmentsController.Create` in `blog/app/controllers/attachments.go` first calls `ownedPost` (defined elsewhere), so ownership is enforced before writing. It then calls `post.Attachment().Attach(ctx, ctx.File("attachment"))`, broadcasts to the post's comments path and redirects to the post.
+`AttachmentsController.Create` in `blog/app/controllers/attachments.go` first calls `ownedPost` (defined in `blog/app/controllers/posts.go`), so ownership is enforced before writing. It then calls `post.Attachment().Attach(ctx, ctx.File("attachment"))`, broadcasts to the post's comments path and redirects to the post.
 
 `Attach` in `storage/attachment.go` runs these steps in order:
 
@@ -49,15 +49,15 @@ The check command in `blog/attachments_check.go` passes an empty default. That c
    - The bytes are read with a bound and must match the declared size.
    - `http.DetectContentType` must agree with the extension. Text must also be valid UTF-8 with no NUL bytes.
 3. It generates a random 16-byte key, hex-encoded to 32 characters, and calls `store.Put`.
-4. It inserts the metadata, including a SHA-256 digest, with `ON CONFLICT (record_id,field) DO NOTHING`. If no row was inserted, it deletes the new object and returns `ErrConflict`.
+4. It inserts the metadata, including a SHA-256 digest, with `ON CONFLICT (record_id,field) DO NOTHING`. If no row was inserted, it attempts to delete the new object and returns `ErrConflict` together with any cleanup error.
 
-According to `storage/doc.go`, returning that error yields HTTP 409 for a second valid upload and 422 for an invalid file. Tram rejects multipart requests over 6 MiB with 413 before this code runs.
+A second valid upload returns HTTP 409. An invalid file returns 422. The blog limits each file to 5 MiB in `blog/app/models/post.go`. Tram rejects multipart requests over 6 MiB with 413 before this code runs.
 
 ## Retrieval path
 
 `AttachmentsController.Index` loads the post with `models.Posts().Find` and returns `ctx.Download(post.Attachment())`. It has no ownership or read check. `storage/doc.go` warns that anyone can download if you skip the read check.
 
-`Attachment.Read` looks up the row and then calls `object.read`. That function revalidates the stored key pattern, filename and size against `MaxBytes`. It fetches with `store.Get(ctx, key, o.Size)` and rejects the result if its length or digest differs from the upload. An empty field returns `sql.ErrNoRows`. `Info` returns zero metadata without touching the store.
+`Attachment.Read` looks up the row and then calls `object.read`. That function revalidates the stored key pattern, filename and size against `MaxBytes`. It fetches with `store.Get(ctx, key, o.Size)` and rejects the result if its length or digest differs from the upload. For an empty field, `Read` returns `sql.ErrNoRows` and `Info` returns zero metadata. For an attached file, `Info` returns the stored database metadata without fetching the object.
 
 ## Local versus S3
 
@@ -79,7 +79,9 @@ The S3 endpoint must be an HTTPS origin. Plain HTTP is accepted only for loopbac
 
 `CheckAttachments` in `storage/check.go` reads one object at a time using the same checks as `Read`. A missing owner, unexpected field or unreadable object counts as a failure. The command reports verified and failed counts and the first failed post ID. With `--digest` it prints a digest of the verified set. With `--expect` it fails if the digest differs.
 
-Digest comparison is the only way to detect lost associations. The check does not look for unlinked objects. Stop writers before running it. For backups, stop writes and back up or restore files and the database together.
+A restore can pass the basic check even if association rows are missing. To detect that loss, stop writers on the known-good original and capture `./blog attachments:check --digest` before backup. Save the digest and binary outside the backup. Keep writers stopped while backing up the database and files together.
+
+Restore both into a separate location. Point the database and storage settings at the restored copies. Use the same binary with `./blog attachments:check --expect "$expected"`, where `expected` is the digest from the original. Never compute the expected value from the restore. This check does not find unlinked objects.
 
 ## In this guide
 

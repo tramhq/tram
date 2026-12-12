@@ -43,7 +43,7 @@ The framework and the blog are separate Go modules. Running `go test ./...` at t
 This is the most common source of confusion for a new maintainer.
 
 - **The checkout's CLI.** `blog/go.mod` declares `tool github.com/tramhq/tram/cmd/tram` and `replace github.com/tramhq/tram => ..`. So `go tool tram` inside `blog/`, or `go -C blog tool tram` from the root, builds the CLI and framework from the checkout you are editing. `blog/README.md` puts it this way: `go tool tram` uses this app's version of Tram.
-- **An installed CLI.** `go install github.com/tramhq/tram/cmd/tram@latest` puts a `tram` binary on your `PATH`. `go install ./cmd/tram` from the repository root installs a build of the checkout. Either binary is a snapshot. It does not follow later edits to the framework.
+- **An installed CLI.** `go install github.com/tramhq/tram/cmd/tram@latest` installs a `tram` binary. Make sure the Go binary directory is on your `PATH`. `go install ./cmd/tram` from the repository root installs a build of the checkout. Either binary is a snapshot. It does not follow later edits to the framework.
 
 Inside an app, `README.md` says to use `go tool tram` even when another CLI is on your path. Installing a newer global CLI cannot change an older app binary.
 
@@ -70,7 +70,7 @@ go tool tram dev
 
 The generated files are checked in, so an unchanged checkout can run right after migration. `author:add --dev` prompts for an ASCII email address and a password of at least 15 characters. Run it once for each development author.
 
-Open `http://127.0.0.1:3000/posts`. Sign in, publish a post and open it. Try a spaces-only comment, then a valid one. Stop the server with Ctrl+C.
+Open `http://127.0.0.1:3000/posts`. Sign in, publish a post and open it. Try a spaces-only comment, then a valid one. Leave the server running for the next exercise.
 
 Defaults to know:
 
@@ -81,9 +81,9 @@ The same entry point, `blog/main.go`, also handles `migrate`, `author:add [--dev
 
 ## Make one edit
 
-With `go tool tram dev` still running, change the text "New post" in `blog/app/views/posts/index.html`. Save, then refresh the posts page. To change the page title instead, edit "Posts" in `blog/app/controllers/posts.go`.
+With `go tool tram dev` still running, change the text "New post" in `blog/app/views/posts/index.html`. Save, then return to `/posts` and refresh. To change the page title instead, edit "Posts" in `blog/app/controllers/posts.go`.
 
-The dev server watches Go sources, HTML views, the schema dump and module files. If you save a typo in a field name, the terminal shows the error and the last working page stays available. Save the fix and refresh. Migrations are never run automatically.
+The dev server watches Go sources, HTML views, the schema dump and module files. If you save a typo in a field name, the terminal shows the error and the last working page stays available. Save the fix and refresh. Run migrations explicitly. When you finish the exercise, stop the server with Ctrl+C before running the checks below.
 
 ## Verify the edit before handing it off
 

@@ -39,12 +39,12 @@ For SQLite, `sqliteFile` accepts an existing regular file. It also accepts a mis
 
 - Always set `DATABASE_URL` explicitly when migrating. Relative names resolve against the working directory.
 - `blog/cmd/migrate/main.go` passes the relative dump path `db/schema.json`, so that path also depends on where the process starts. The comment on `Migrate` asks you to keep paths stable during migration.
-- Keep the database separate from side files. The comment recommends a separate regular file such as `db/schema.json` for the dump, or an empty dump path for deployment. `Migrate` calls `checkMigrationPaths`, `checkOpenedSQLite` and `checkDumpFile` before writing. Their bodies are not in the supplied files.
+- Keep the schema dump separate from the SQLite database and its journal, WAL and shared-memory files. Pass an empty dump path for deployment. In `db/output.go`, `checkMigrationPaths` checks paths before opening the database. For SQLite with a dump path, `checkOpenedSQLite` checks the actual database path before migration. `checkDumpFile` runs again before writing the dump.
 - Pay attention to the target errors in `db/target.go`:
   - `untrackedTables`: the database has tables but no Tram history.
   - `missingMigration`: the history contains a version this build does not register. Its message explicitly says to check `DATABASE_URL`.
   - `invalidHistory`: the tracker table or its recorded versions are malformed.
-- For inspection, prefer `OpenReader` (see below). It refuses missing files instead of creating them.
+- To inspect migration history in a schema-owning app, point `DATABASE_URL` at an existing development copy and run `go tool tram db:status` from the app directory. This builds and initializes the trusted migration package without applying pending versions. A successful check alone cannot identify the intended database. For read-only application queries, see `OpenReader` below.
 
 ## How migrations run
 

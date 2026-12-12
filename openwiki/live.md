@@ -40,7 +40,7 @@ A reply starts in the form rendered by `blog/app/views/partials/discussion.html`
 
 Only after the transaction succeeds does it call `ctx.Broadcast(routes.PostCommentsPath(post.ID))` and redirect to `routes.PostPath(post.ID)`. The failure branches re-render the discussion instead:
 
-- **Closed replies:** the controller runs `db.ValidateText(params.Body)` and returns status 409 with the draft echoed back.
+- **Closed replies:** the controller returns any error from `db.ValidateText(params.Body)`. If validation succeeds, it returns status 409 and echoes the draft.
 - **`app.Invalid` errors:** it returns status 422 with the error message.
 - **Any other error:** it is returned as-is.
 
@@ -64,7 +64,7 @@ The socket hits `CommentsController.Index`. When `ctx.StreamRequested()` is true
 
 - It subscribes to the topic, and subscribing queues one pending signal, so the first snapshot is sent right away.
 - It pings every 30 seconds.
-- On each signal it renders all updates into a single `<turbo-stream action="update">` message.
+- On each signal it sends one WebSocket message containing a `<turbo-stream action="update">` element for each target.
 - Any snapshot or render error closes the stream without sending a partial message (`TestStreamSnapshotFailure`).
 - Targets are escaped; the tests show `onload` injection attempts rendered as `&#34;`.
 

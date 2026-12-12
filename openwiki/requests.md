@@ -41,7 +41,7 @@ In `blog/app/controllers/posts.go`, `Create` receives an already bound `models.P
 
 1. `auth.Require(ctx)` must succeed. The controller then sets `params.AuthorID = session.ID`, so the author never comes from the form.
 2. `models.Posts().Create(ctx, params)` saves the post. The model validation in `blog/app/models/post.go` rejects a blank title or body (`"A title and body are required."`) and negative `ReadingMinutes` (`"Reading minutes cannot be negative."`), both via `db.Invalid`.
-3. On an `app.Invalid` error whose text passes `db.ValidateText`, the action rebuilds the index data, copies the message and draft, and re-renders `posts.Index` with HTTP 422. It re-reads `reading_minutes` from the raw form because, per the comment, the bound integer loses blanks, a leading plus and leading zeros.
+3. On an `app.Invalid` error, if the submitted title, byline and body pass `db.ValidateText`, the action rebuilds the index data, copies the message and draft, and re-renders `posts.Index` with HTTP 422. It re-reads `reading_minutes` from the raw form because, per the comment, the bound integer loses blanks, a leading plus and leading zeros.
 4. On success it calls `ctx.Redirect(routes.PostPath(post.ID))`. In `app/http.go`, `Redirect` uses `http.StatusSeeOther` (303).
 
 Any other error is returned. `Router.Handle` in `app/http.go` turns it into a status: `sql.ErrNoRows` and an invalid id become 404, `Unauthorized` 401, `Forbidden` 403, `Invalid` 422. Anything unrecognised is logged by route pattern only and answered with 500.
@@ -70,7 +70,7 @@ The package doc in `view/view.go` explains the workflow: run `go tool tram gener
 
 ## Making a change
 
-Suppose you want to cap reading time. The trace tells you where the change goes:
+Suppose the product now needs a reading-time cap. This changes existing behavior. Start with `TestReadingMinutes` in `blog/app/controllers/reading_minutes_test.go`. It currently expects the maximum signed 64-bit integer to save, redirect and display. Replace that success case with the new upper bound and add a failure case just above it.
 
 - Add the rule to `PostParams.Validate` in `blog/app/models/post.go`, returning `db.Invalid(...)` like the existing checks.
 - Nothing in the controller needs to change. `Create` already turns an `app.Invalid` into a 422 re-render with `data.Message = invalid.Error()`.
@@ -88,7 +88,7 @@ Adding a new form field is wider. It needs the `Permit` list in `blog/config/rou
 - `AssertStatus(422)` returns a copy you can inspect, for example with `AssertContains` for the validation message. Other page helpers expect 200 by default.
 - `apptest.Last(s, query)` fetches the most recent record from a query type that implements `Last`.
 
-A test outline for the new rule: sign in, post an over-limit `reading_minutes` to `routes.PostsPath()`, call `AssertStatus(422)` and look for your message. This assumes the index view renders `Message`, which isn't among the files covered here. Then post a valid form and call `AssertRedirect`. Run the suite with `go tool tram test`.
+A test outline for the new rule: sign in, post an over-limit `reading_minutes` to `routes.PostsPath()`, call `AssertStatus(422)` and look for your message. The index view in `blog/app/views/posts/index.html` renders `data.Message` in an alert. Then post a valid form and call `AssertRedirect`. Run the suite with `go tool tram test`.
 
 ## In this guide
 

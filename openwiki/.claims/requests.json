@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3f5ae0492accde247be305ec1b2ca6a4d55c8dca27ee94c8a1521661c2bb3c96",
+  "pageVersion": "sha256:d59dbdc77252df9cb905ac29399d49d69dd2baa16eaaf8a6b2c15d17a01d3037",
   "claims": [
     {
       "id": "claim_683b69ade10847508249360f9a1b24f7",
@@ -28,7 +28,7 @@
     },
     {
       "id": "claim_e0a0003664084ba7b6248832586f3f2e",
-      "statement": "PostParams.Validate returns db.Invalid for a blank title or body or negative reading minutes, and Create re-renders the posts index with HTTP 422 for an app.Invalid error whose text passes db.ValidateText.",
+      "statement": "PostParams.Validate returns db.Invalid for a blank title or body or negative reading minutes, and Create re-renders the posts index with HTTP 422 for an app.Invalid error if the title, byline and body pass db.ValidateText.",
       "evidence": [
         {
           "resource": "repo://blog/app/controllers/posts.go",

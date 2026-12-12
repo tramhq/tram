@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e8bffa905001fa9bca1e5552942c2a91b7b957e8395a0b5a66d08d2d2a8b19f3",
+  "pageVersion": "sha256:0c3b213f0e48f59b8bd92bd368cd1f85689135c9392bb28b0af499b3adccd19b",
   "claims": [
     {
       "id": "claim_95a9dc08b7234b38be0d9dbe8e0e47da",
@@ -14,7 +14,7 @@
     },
     {
       "id": "claim_463be3e7a5ac45b1939e1088c2b26b3e",
-      "statement": "Attach writes the object to the store before inserting its metadata row, and on a conflicting insert it deletes the new object and returns ErrConflict.",
+      "statement": "Attach writes the object to the store before inserting its metadata row, and on a conflicting insert it attempts to delete the new object and returns ErrConflict.",
       "evidence": [
         {
           "resource": "repo://storage/attachment.go",

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1101fdda5d881435a51aa7c5a5610014ae8726369e095a7bb6d0f4f2f06113c2",
+  "pageVersion": "sha256:c97fdb9749b6bcbd96e0ad3bbc3d848dfcad92a6254d1aeb03a5de151b62d372",
   "claims": [
     {
       "id": "claim_8ca67ab66b324c1bbbe75a254f643e7c",
@@ -74,7 +74,7 @@
     },
     {
       "id": "claim_dead71ed894441aa9bdc183fd89fea66",
-      "statement": "When replies are closed, the controller validates the body and re-renders the discussion with status 409 and the draft, and discussion renders call ctx.NoStore().",
+      "statement": "When replies are closed, the controller re-renders the discussion with status 409 and the draft only if the body passes text validation, and discussion renders call ctx.NoStore().",
       "evidence": [
         {
           "resource": "repo://blog/app/controllers/comments.go",
