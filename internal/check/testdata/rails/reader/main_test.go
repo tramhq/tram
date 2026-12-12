@@ -61,9 +61,9 @@ func TestReaderWithoutLibraryTables(t *testing.T) {
 func TestChapterLinks(t *testing.T) {
 	reader, source := apptest.NewReader(t)
 	source.Exec("CREATE TABLE books (id INTEGER, slug TEXT, title TEXT)")
-	source.Exec("CREATE TABLE chapters (book_id INTEGER, slug TEXT, title TEXT, body TEXT, published BOOLEAN)")
+	source.Exec("CREATE TABLE chapters (book_id INTEGER, slug TEXT, title TEXT, body TEXT, published BOOLEAN, members_only BOOLEAN DEFAULT FALSE)")
 	source.Exec("INSERT INTO books VALUES (1, 'coast', 'Coast'), (2, 'hills', 'Hills')")
-	source.Exec(`INSERT INTO chapters VALUES
+	source.Exec(`INSERT INTO chapters (book_id, slug, title, body, published) VALUES
 		(1, 'ferry', 'Ferry', 'Crossing', TRUE),
 		(1, 'storm', 'Draft', 'Secret', FALSE),
 		(2, 'ferry', 'Valley Ferry', 'Across the valley', TRUE),
@@ -95,7 +95,10 @@ func TestChapterLinks(t *testing.T) {
 	for _, slug := range []string{"storm", "missing", "summit", "ferry.json", "ferry.xml"} {
 		check("coast", slug, "")
 	}
-	source.Exec("UPDATE chapters SET published = FALSE WHERE book_id = 1 AND slug = 'ferry'")
+	source.Exec("UPDATE chapters SET members_only = TRUE WHERE book_id = 1 AND slug = 'ferry'")
+	check("coast", "ferry", "")
+	check("hills", "ferry", "Across the valley")
+	source.Exec("UPDATE chapters SET members_only = FALSE, published = FALSE WHERE book_id = 1 AND slug = 'ferry'")
 	check("coast", "ferry", "")
 	check("hills", "ferry", "Across the valley")
 }

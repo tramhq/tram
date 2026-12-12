@@ -20,7 +20,7 @@ func PublishedChapter(ctx db.Context, book, chapter string) (Chapter, error) {
 	}
 	const query = `SELECT c.title, c.body, b.title, b.slug
 		FROM books b JOIN chapters c ON c.book_id = b.id
-		WHERE b.slug = $1 AND c.slug = $2 AND c.published = TRUE`
+		WHERE b.slug = $1 AND c.slug = $2 AND c.published = TRUE AND c.members_only = FALSE`
 	var c Chapter
 	err := ctx.DB().QueryRowContext(ctx, query, book, chapter).Scan(&c.Title, &c.Body, &c.BookTitle, &c.BookSlug)
 	return c, err

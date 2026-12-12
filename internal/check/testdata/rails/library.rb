@@ -17,7 +17,10 @@ class Chapter < ActiveRecord::Base
 end
 
 class LibraryController < ActionController::Base
-  before_action { response.set_header("X-Library-App", "Rails") }
+  before_action do
+    response.set_header("X-Library-App", "Rails")
+    response.set_header("Cache-Control", "no-store")
+  end
 end
 
 class BooksController < LibraryController
@@ -28,9 +31,16 @@ class BooksController < LibraryController
 end
 
 class ChaptersController < LibraryController
+  # The fixture switches policy in the same Rack process. The cookie is synthetic.
+  class_attribute :restricted_release, default: false
+
   def show
     @book = Book.find_by!(slug: params[:book_slug])
-    @chapter = @book.chapters.find_by!(slug: params[:slug], published: true)
+    visible = @book.chapters.where(published: true)
+    if restricted_release && request.cookies["library"] != "member"
+      visible = visible.where(members_only: false)
+    end
+    @chapter = visible.find_by!(slug: params[:slug])
     render inline: <<~ERB
       <!doctype html>
       <html><head><title><%= @chapter.title %> | <%= @book.title %></title></head>
@@ -49,9 +59,10 @@ Routes.draw do
 end
 
 def observed(status, type, body)
-  return {status: status, body: body.strip} unless status == 200
+  media_type = type.split(";").first
+  return {status: status, type: media_type, body: body.strip} unless status == 200
   html = Nokogiri::HTML5(body)
-  {status: status, type: type.split(";").first,
+  {status: status, type: media_type,
    title: html.at_css("title")&.text, heading: html.at_css("h1")&.text,
    text: html.at_css("p")&.text, link: html.at_css("a")&.text,
    href: html.at_css("a")&.[]("href")}
@@ -65,7 +76,7 @@ STDIN.each_line do |line|
   case action
   when "reset"
     ActiveRecord::Migration.verbose = false
-    ActiveRecord::MigrationContext.new("migrate").migrate
+    ActiveRecord::MigrationContext.new("migrate").migrate(20191003091500)
     Subscription.create!(plan: "archive")
     book = Book.create!(slug: "coast", title: "Coast & Sound")
     book.chapters.create!(slug: "ferry", title: "Fog & Ferries", body: 'At 6 < 7, the bell rings twice & the sign says "Board".', published: true)
@@ -73,18 +84,26 @@ STDIN.each_line do |line|
     hill = Book.create!(slug: "hills", title: "Hill Walks")
     hill.chapters.create!(slug: "summit", title: "Summit", body: "Only in Hill Walks", published: true)
     hill.chapters.create!(slug: "ferry", title: "Valley Ferry", body: "Across the valley", published: true)
-  when "edit", "withdraw", "publish"
+  when "upgrade"
+    ActiveRecord::MigrationContext.new("migrate").migrate
+    Chapter.reset_column_information
+    ChaptersController.restricted_release = true
+  when "edit", "withdraw", "publish", "restrict", "reopen"
     chapter = Book.find_by!(slug: "coast").chapters.find_by!(slug: "ferry")
-    if action == "edit"
+    if action == "restrict"
+      chapter.update!(members_only: true, title: "Club timetable", body: "Private sailing at noon")
+    elsif action == "reopen"
+      chapter.update!(members_only: false, title: "Fog & Ferries", body: 'Rails revised this <em>literally</em> & kept "quotes".')
+    elsif action == "edit"
       chapter.update!(body: 'Rails revised this <em>literally</em> & kept "quotes".')
     else
       chapter.update!(published: action == "publish")
     end
   when "get"
-    page = request.get(data)
-    result = [page.status, page["content-type"], page.body, page["x-library-app"]]
+    page = request.get(data.fetch("path"), data.fetch("headers"))
+    result = [page.status, page["content-type"], page.body, page["x-library-app"], page["cache-control"]]
   when "compare"
-    old = request.get(data.fetch("path"))
+    old = request.get(data.fetch("path"), data.fetch("headers"))
     result = [observed(old.status, old["content-type"], old.body), observed(*data.fetch("response"))]
   else
     raise "unknown action"

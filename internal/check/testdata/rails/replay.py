@@ -1,6 +1,8 @@
 """Check an isolated chapter handoff. Run from the repository root on Linux."""
 import argparse
 import contextlib
+from html import unescape
+from html.parser import HTMLParser
 import http.client
 import http.server
 import json
@@ -24,7 +26,12 @@ HERE = Path(__file__).resolve().parent
 RUBY = "ruby@sha256:8b4e620562223c4b0e97fc2b6c2ba4251c9f932c8c19c9f1c64056970188bd0c"
 FERRY = "/books/coast/chapters/ferry"
 EDIT = 'Rails revised this <em>literally</em> & kept "quotes".'
-MISSING = {"status": 404, "body": "Not found"}
+CLUB = {"heading": "Club timetable", "text": "Private sailing at noon"}
+MEMBER = {"Cookie": "library=member"}
+WRITES = ("edit", "withdraw", "publish", "restrict", "reopen")
+SUFFIXES = ("", ".html", "/", ".html/")
+BOOKMARKS = tuple(FERRY + suffix for suffix in SUFFIXES)
+MISSING = {"status": 404, "type": "text/plain", "body": "Not found"}
 
 
 def equal(actual, expected, label):
@@ -81,50 +88,68 @@ def build():
                  ["build", "-o", work/"server", "."]):
         subprocess.run(["go", *args], cwd=src, check=True)
 
-
-def negative_control():
-    command = ["go", "test", "-count=1", "-v", "-run", "^TestChapterLinks$", "."]
-    baseline = subprocess.run(command, cwd=src, text=True, stdout=subprocess.PIPE)
-    if baseline.returncode or "--- PASS: TestChapterLinks (" not in baseline.stdout:
-        raise SystemExit("Expected TestChapterLinks to pass before removing the publication check")
+    # Reconstruct the earlier query only in the disposable app. Build both
+    # binaries before Rails starts and prove each missing predicate matters.
+    chapter_test()
     path = src/"app/models/chapter.go"
-    path.write_text(path.read_text().replace(" AND c.published = TRUE", ""))
+    current = path.read_text()
+    for predicate, slug in ((" AND c.published = TRUE", "storm"), (" AND c.members_only = FALSE", "ferry")):
+        equal(current.count(predicate), 1, "reader predicate "+predicate)
+        path.write_text(current.replace(predicate, ""))
+        chapter_test(slug)
+        if slug == "ferry":
+            subprocess.run(["go", "build", "-o", work/"previous", "."], cwd=src, check=True)
+        path.write_text(current)
+
+
+def chapter_test(slug=None):
+    command = ["go", "test", "-count=1", "-v", "-run", "^TestChapterLinks$", "."]
     test = subprocess.run(command, cwd=src,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if not slug:
+        if test.returncode or "--- PASS: TestChapterLinks (" not in test.stdout:
+            raise SystemExit("Expected TestChapterLinks to pass before changing the query: "+test.stdout)
+        return
     lines = test.stdout.splitlines()
-    disclosed = any(request.endswith("GET /books/coast/chapters/storm")
+    disclosed = any(request.endswith("GET /books/coast/chapters/"+slug)
                     and failure.endswith("want HTTP 404, got 200")
                     for request, failure in zip(lines, lines[1:]))
     if (test.returncode != 1 or "--- FAIL: TestChapterLinks (" not in test.stdout
             or not disclosed):
-        raise SystemExit("Expected storm to return 200 instead of 404 after removing the publication check")
-    print("Removing publication check exposed storm. TestChapterLinks caught the 200.")
+        raise SystemExit(f"Expected isolated test to catch {slug} disclosure: "+test.stdout)
+    print(f"TestChapterLinks caught {slug} returning 200 instead of 404.", flush=True)
 
 
-def get(port, path):
+def get(port, path, headers=None):
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     try:
-        client.request("GET", path)
+        client.request("GET", path, headers=headers or {})
         response = client.getresponse()
         return (response.status, response.getheader("Content-Type", ""),
-                response.read().decode(), response.getheader("X-Library-App"))
+                response.read().decode(), response.getheader("X-Library-App"), response.getheader("Cache-Control"))
     finally:
         client.close()
 
 
+def rack_request(path, headers):
+    return {"path": path, "headers": {"HTTP_"+k.upper(): v for k, v in headers.items()}}
+
+
 class Gateway(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in self.server.moved:
+        identity = {k: self.headers[k] for k in ("Cookie", "Authorization") if k in self.headers}
+        if self.path in self.server.moved and not identity:
             try:
-                status, kind, body, app = get(port, self.path)
+                status, kind, body, app, cache = get(port, self.path)
             except ConnectionRefusedError:
                 self.send_error(502, "Reader refused connection")
                 return
         else:
-            status, kind, body, app = rails("get", self.path)
+            status, kind, body, app, cache = rails("get", rack_request(self.path, identity))
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("X-Library-App", app)
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body.encode())
 
@@ -146,9 +171,9 @@ def gateway():
 
 
 @contextlib.contextmanager
-def serve():
+def serve(binary):
     env = dict(os.environ, ADDR=f"127.0.0.1:{port}", **reader_env)
-    process = subprocess.Popen([work/"server"], env=env, cwd=src)
+    process = subprocess.Popen([work/binary], env=env, cwd=src)
     try:
         for _ in range(100):
             equal(process.poll(), None, "reader exited")
@@ -189,11 +214,15 @@ def snapshot():
 
 def check_db(action):
     actual = snapshot()
-    if action in ("edit", "withdraw", "publish"):
+    if action in WRITES:
         ferry = planned["chapters"][0]
         equal(ferry["slug"], "ferry", "fixture order")
         ferry["updated_at"] = actual["chapters"][0]["updated_at"]
-        if action == "edit":
+        if action in ("restrict", "reopen"):
+            public = pages("publish")[FERRY]
+            chapter = CLUB if action == "restrict" else public
+            ferry.update(members_only=action == "restrict", title=chapter["heading"], body=chapter["text"])
+        elif action == "edit":
             ferry["body"] = EDIT
         else:
             ferry["published"] = int(action == "publish")
@@ -202,41 +231,99 @@ def check_db(action):
         equal(actual[key], planned[key], action+" "+key)
 
 
+def upgrade():
+    equal(front.moved, set(), "return all routes before changing the publisher")
+    rails("upgrade")
+    # Account for the additive migration without accepting a new snapshot
+    # as the baseline. Rows, other tables, grants and sequences must survive.
+    planned["schema_migrations"].append({"version": "20240101000000"})
+    for chapter in planned["chapters"]:
+        chapter["members_only"] = False
+    schema = planned["schema"]
+    if pg:
+        end = schema.index("\n);", schema.index("CREATE TABLE public.chapters ("))
+        planned["schema"] = schema[:end] + ",\n    members_only boolean DEFAULT false NOT NULL" + schema[end:]
+        pg.check_permissions(src)
+    else:
+        for i, (*fields, sql) in enumerate(schema):
+            if fields[:2] == ["table", "chapters"]:
+                end = sql.index(", CONSTRAINT")
+                schema[i] = (*fields, sql[:end] + ', "members_only" boolean DEFAULT FALSE NOT NULL' + sql[end:])
+    check_db("upgrade")
+
+
 def pages(action):
     expected = json.loads((HERE/"before.json").read_text())
-    if action == "withdraw":
+    if action in ("withdraw", "restrict", "restricted"):
         expected[FERRY] = MISSING
+    elif action == "member":
+        expected[FERRY].update(CLUB, title=CLUB["heading"]+" | Coast & Sound")
     elif action != "initial":
         expected[FERRY]["text"] = EDIT
     return {path + suffix: page for path, page in expected.items()
-            for suffix in ("", ".html", "/", ".html/")}
+            for suffix in SUFFIXES}
 
 
-def visit(path, expected, owner):
-    status, kind, body, app = get(front.server_port, path)
+class PageText(HTMLParser):
+    def __init__(self, body):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.feed(body)
+        self.close()
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def text(self):
+        return " ".join("".join(self.parts).split())
+
+
+def visit(path, expected, owner, headers=None, direct=False, obsolete=False):
+    status, kind, body, app, cache = get(port if direct else front.server_port, path, headers)
     if status == 502:
         raise SystemExit(f"{path} reader unavailable (502)")
-    old, actual = rails("compare", {"path": path, "response": [status, kind, body]})
-    equal(old, expected, "Rails "+path)
-    equal(actual, old, "gateway "+path)
     equal(app, owner, "backend "+path)
+    equal(cache, "no-store", "cache policy "+path)
+    request = rack_request(path, headers or {})
+    old, actual = rails("compare", dict(request, response=[status, kind, body]))
+    equal(old, expected, "Rails "+path)
+    if obsolete:
+        equal(actual, pages("member")[path], "obsolete reader disclosure "+path)
+        return actual
+    equal(actual, old, "response "+path)
+    # Parsed fields alone would miss private text elsewhere in a public page.
+    forbidden = ["PRIVATE draft", "Unreleased weather notes"]
+    if expected.get("heading") != CLUB["heading"]:
+        forbidden.extend(CLUB.values())
+    samples = [body]
+    if actual["type"] == "text/html":
+        samples.extend([unescape(body), PageText(body).text()])
+    if any(marker in sample for marker in forbidden for sample in samples):
+        raise SystemExit(f"Private content in response for {path}")
     return actual
 
 
-def check(action, owner):
-    if action in ("edit", "withdraw", "publish"):
+def check(action, owner, direct=False):
+    if action in WRITES:
         rails(action)
         check_db(action)
     chapters = pages(action)
     equal(len(chapters), 24, "chapter links")
     for path, page in chapters.items():
-        chapter = visit(path, page, owner)
+        chapter = visit(path, page, owner, direct=direct)
+        if not direct and path in BOOKMARKS:
+            member = pages("member")[path] if action in ("restrict", "restricted") else page
+            visit(path, member, "Rails", MEMBER)
+            visit(path, page, "Rails", {"Cookie": "library=invalid"})
+            visit(path, page, "Rails", {"Authorization": "Example"})
         if chapter["status"] == 200:
             title = chapter["link"]
             visit(chapter["href"], {"status": 200, "type": "text/html", "title": title,
                                     "heading": title, "text": None, "link": None, "href": None}, "Rails")
+    if not direct and action in ("restrict", "restricted"):
+        print(f"Four bookmarks: {owner} guest 404, Rails member 200, invalid cookie and Authorization 404.", flush=True)
     check_db("read")
-    print(owner, action, "24 links, Rails books and database OK", flush=True)
+    print("Direct" if direct else "Gateway", owner, action, "24 links, Rails books and database OK", flush=True)
 
 
 def stale_rule(live):
@@ -294,7 +381,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as temp, contextlib.ExitStack() as 
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        with serve():
+        with serve("previous"):
             front.moved = set(pages("initial"))
             for action in ("initial", "edit", "withdraw", "publish"):
                 check(action, "Tram")
@@ -304,4 +391,19 @@ with tempfile.TemporaryDirectory(dir="/tmp") as temp, contextlib.ExitStack() as 
         stale_rule(live=False)
         for action in ("fallback", "withdraw", "publish"):
             check(action, "Rails")
-    negative_control()
+        upgrade()
+        check("restrict", "Rails")
+        with serve("previous"):
+            # Only direct probes see this deliberately obsolete reader.
+            for path in BOOKMARKS:
+                visit(path, MISSING, "Tram", direct=True, obsolete=True)
+            print("Obsolete reader exposed the restricted chapter on all four aliases.", flush=True)
+            check("restricted", "Rails")
+        with serve("server"):
+            check("restricted", "Tram", direct=True)
+            front.moved = set(pages("restricted"))
+            for action in ("restricted", "reopen", "restrict"):
+                check(action, "Tram")
+            front.moved = set()
+            check("restricted", "Rails")
+        check("restricted", "Rails")

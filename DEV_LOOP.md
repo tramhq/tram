@@ -1169,3 +1169,17 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 On WSL2 with Go 1.27.5, the combined mail and model changes took 5.085 seconds to the first saved reply in the new app. Three edits exceeded the Linux limit on the first blog run. Controller edit 1 took 1,034 ms, with 443 ms building, 581 ms linking and 9 ms restarting. View edit 3 took 4,153 ms, including 11 ms of generation, 3,774 ms building, 358 ms linking and 10 ms restarting. Both source writes rounded to zero. Go spent 3,511 ms between the end of the link action and the build command returning. Live view edit 4 took 1,060 ms, including a 993 ms build.
 
 Repeating all 20 blog edits unchanged produced one miss. Live view edit 3 took 1,278 ms, including 1,060 ms building and 178 ms starting. For the next run only the temporary directory moved into memory. The Go cache stayed on disk. Those edits passed. All 20 passed again using the original temporary directory. These trials cannot attribute the slow edits to one device or one build phase.
+
+## When a published chapter becomes private
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/992ee9ac95cdb5f26052d7fa257d1f8038a4439b). The next three cover [PR 6](https://github.com/tramhq/tram/pull/6) on its proposed merge. The new app reached a saved browser reply in 10.462 seconds and 3.895 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49001211448/job/150718147552) | 536 / 571 | 517 / 520 | 588 / 622 | 550 / 559 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49001211464/job/150718146823) | — | — | 431 / 445 | 400 / 453 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49001309191/job/150718469804) | 729 / 742 | 701 / 703 | 794 / 808 | 746 / 755 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49001308985/job/150718468599) | — | — | 468 / 482 | 500 / 518 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49001309015/job/150718469031) | 1,131 / 1,155 | 1,144 / 1,230 | 1,245 / 1,879 | 1,194 / 1,538 |
+
+The [chapter replay](internal/check/testdata/rails/README.md#when-rails-changes-who-can-read-a-chapter) changes a sample app and its checks. The blog and its build are unchanged from PR 6. On SQLite and PostgreSQL, the local replay checked 24 addresses at each of 17 points in the handover. Those are correctness checks. The timings above measure edits to the blog and the new app.
