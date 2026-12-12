@@ -102,6 +102,9 @@ func checkAttachments(ctx context.Context, dir string, s3 []string) error {
 			if len(objects) != 1 || !objects[0].Type().IsRegular() || objects[0].Name() == "notes.txt" {
 				return errors.New("expected one private object under BLOG_STORAGE_ROOT with an opaque name")
 			}
+			if err := checkRestoredAttachments(ctx, binary, database, root, objects[0].Name(), strings.TrimPrefix(path, "/posts/")); err != nil {
+				return fmt.Errorf("attachments:check: %w", err)
+			}
 		}
 		reader, err := serve()
 		if err != nil {

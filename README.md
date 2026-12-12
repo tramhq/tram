@@ -110,6 +110,29 @@ Restore into a separate, empty location. Before connecting the app, isolate outg
 
 For a running SQLite database, use a [SQLite backup method](https://sqlite.org/backup.html) such as `VACUUM INTO` with a fresh destination. Copying only a live `.sqlite3` file can lose committed data. A database snapshot does not include uploaded files.
 
+#### Match each attachment to its post
+
+The [reference blog binary](#deploy-one-file) can check every recorded upload while the server and workers are stopped. From the original deployment directory on Linux, capture a fingerprint of the known good data. This example uses the default SQLite filename and local storage. Keep the binary and the result somewhere safe outside the backup.
+
+```sh
+expected=$(env -i DATABASE_URL="$PWD/tram.sqlite3" BLOG_STORAGE_ROOT="$PWD/var/storage" \
+  ./blog attachments:check --digest) && printf '%s\n' "$expected"
+```
+
+Stop on any error. Keep writers stopped until the backup finishes. Restore the database and files together in a separate directory. Set `RESTORE_DIR` to its absolute path. Check that **both paths point to the restore**. A check that still reads the original files can pass even if the copies are missing.
+
+From the original directory, use the same binary and the trusted `expected` value. In a new shell, set `expected` to the 64-character fingerprint you saved from the original deployment. Never generate the expected value from the copy you are checking.
+
+```sh
+env -i DATABASE_URL="${RESTORE_DIR:?set RESTORE_DIR}/tram.sqlite3" \
+  BLOG_STORAGE_ROOT="$RESTORE_DIR/var/storage" \
+  ./blog attachments:check --expect "${expected:?use the original digest}"
+```
+
+Expect a count of verified files and zero failures. An empty set reports that no files were checked. Without the fingerprint, `attachments:check` still catches a missing or changed file and a missing post. A file attached to a different post, a changed name or a lost association can pass that check. [Comparing fingerprints](DECISIONS.md#d94-check-recorded-attachments-against-a-stopped-backup) catches those changes. Keep a failed restore offline. Recover a matching pair of backups and check again.
+
+The command requires an explicit database and store. SQLite can create journal side files, so work in a writable directory. For PostgreSQL supply the reader URL in `DATABASE_URL`. For [a bucket](#use-a-private-s3-bucket) supply the storage settings for that copy instead of `BLOG_STORAGE_ROOT`. Each run reads every linked object. The command does not look for orphan files or check other data such as replies. Continue to verify links, access and post contents separately.
+
 ## Add sign-in to your app
 
 From a `tram new` app, stop the development server and run the following once. You can add sign-in before or after scaffolding your first resource.
@@ -655,7 +678,7 @@ To move an existing SQLite deployment, stop all writers, back up the database co
 
 The blog stores objects in `var/storage` relative to its working directory. For deployment, set `BLOG_STORAGE_ROOT` to a durable, private directory outside the web root. Give the app control of the directory and its parents. Keep temporary space available for multipart parsing. Run `migrate` before serving an upgraded blog.
 
-The database holds the original name, object key, size and digest. **Back up and restore the directory and database together** with writes stopped. A new binary pointed at the same database and an empty directory will have links to missing files. [Setup](blog/db/setup/setup.go) installs `storage.Schema("posts")` with a foreign key to `posts`. Tram refuses to delete an attached post. The blog has no file removal action. Keep foreign key checks enabled in maintenance tools too. Otherwise [SQLite can reuse a deleted ID](https://www.sqlite.org/autoinc.html) and a new post could inherit the file.
+The database holds the original name, object key, size and digest. **Back up and restore the directory and database together** with writes stopped. [Check every recorded file](#match-each-attachment-to-its-post) against the original. A new binary pointed at the same database and an empty directory will have links to missing files. [Setup](blog/db/setup/setup.go) installs `storage.Schema("posts")` with a foreign key to `posts`. Tram refuses to delete an attached post. The blog has no file removal action. Keep foreign key checks enabled in maintenance tools too. Otherwise [SQLite can reuse a deleted ID](https://www.sqlite.org/autoinc.html) and a new post could inherit the file.
 
 The object is saved first. A failed database commit or an interrupted request can leave a file without a row. With all writers stopped, compare the private directory with `_tram_attachments_posts.object_key` and investigate unmatched entries against your backups. An empty attachment returns 404. If a linked file is missing or its contents differ, the download fails before any file bytes are sent.
 
@@ -718,7 +741,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Go Back](internal/check/post_history.go) to check the blank forms. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
-| `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. Restart, open the public link and verify the name, headers and exact bytes. |
+| `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
 | `cache` | Compare [memory and SQL](internal/check/cache.go) with warm and cold reads. Verify live snapshots, rollback, privacy, fresh uploads and restart. |
 | `container` | [Build and replace](internal/check/container.go) the app on `scratch` with both databases. Run explicitly or as part of `phase3`. |

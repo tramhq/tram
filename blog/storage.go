@@ -7,7 +7,7 @@ import (
 	"github.com/tramhq/tram/storage/s3"
 )
 
-func attachmentStore(lookup func(string) (string, bool)) (storage.Store, error) {
+func attachmentStore(lookup func(string) (string, bool), defaultRoot string) (storage.Store, error) {
 	root, local := lookup("BLOG_STORAGE_ROOT")
 	remote := false
 	setting := func(name string) string {
@@ -30,7 +30,10 @@ func attachmentStore(lookup func(string) (string, bool)) (storage.Store, error) 
 		return s3.New(cfg)
 	}
 	if root == "" {
-		root = "var/storage"
+		if defaultRoot == "" {
+			return nil, errors.New("BLOG_STORAGE_ROOT is required for local storage")
+		}
+		root = defaultRoot
 	}
 	return storage.Local{Root: root}, nil
 }
