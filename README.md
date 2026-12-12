@@ -195,7 +195,9 @@ On Linux with local Docker, [replay a title edit](internal/check/testdata/rails/
 python3 internal/check/testdata/rails/edit.py
 ```
 
-Rails corrects a title. A [small Go command](blog/testdata/rails_editor/main.go) makes the next correction using the same `lock_version`. Rails rejects an old form, reloads the new title and accepts another edit. The blog’s [January archive](#read-an-existing-database) keeps linking to that post on Rails. Only one writer runs at a time. The command trusts the local test harness and can write to its target. Keep it out of your app.
+Rails corrects a title. A [small Go command](blog/testdata/rails_editor/main.go) makes the next correction using the same `lock_version`. Each edit must also appear in the [history Rails keeps](internal/check/testdata/rails/editor/posts.rb). Force that entry to fail and verify the old title and revision are intact. Retry the same correction. Rails rejects an old form, reloads the new title and accepts another edit. The blog’s [January archive](#read-an-existing-database) keeps linking to that post on Rails.
+
+Only one writer runs at a time. The command trusts the local test harness and can write to its target. Keep it out of your app. See [D108](DECISIONS.md#d108-keep-the-title-and-its-history-together) for the failed write and a title that stays with Rails.
 
 ### Follow one Writebook link
 

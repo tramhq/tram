@@ -85,6 +85,7 @@ class Postgres:
             GRANT CONNECT ON DATABASE library TO editor;
             GRANT SELECT (id, author_id, title, lock_version),
                   UPDATE (title, lock_version, updated_at) ON posts TO editor;
+            GRANT INSERT (post_id, revision, author_id, old_title, new_title) ON title_changes TO editor;
             GRANT SELECT (id, title, created_at) ON posts TO reader;
             ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
             CREATE POLICY published_only ON posts FOR SELECT TO reader USING (published);
@@ -97,6 +98,9 @@ class Postgres:
             SET ROLE reader;
             SELECT array_agg(id ORDER BY id) FROM posts;
             RESET ROLE;
+            SELECT rolname, relname FROM pg_roles CROSS JOIN pg_class
+            WHERE rolname IN ('reader','editor') AND relnamespace = 'public'::regnamespace
+              AND relkind IN ('r','p') AND has_table_privilege(rolname, pg_class.oid, 'DELETE,TRUNCATE,TRIGGER');
             SELECT grantee, table_name, privilege_type, array_agg(column_name ORDER BY column_name)
             FROM information_schema.column_privileges
             WHERE table_schema = 'public' AND grantee IN ('editor', 'reader', 'PUBLIC')
@@ -107,6 +111,7 @@ class Postgres:
         """)
         if access.splitlines() != ["{1,3}", "editor|posts|SELECT|{author_id,id,lock_version,title}",
                                    "editor|posts|UPDATE|{lock_version,title,updated_at}",
+                                   "editor|title_changes|INSERT|{author_id,new_title,old_title,post_id,revision}",
                                    "reader|posts|SELECT|{created_at,id,title}"]:
             raise SystemExit("Unexpected PostgreSQL access: " + access)
         return dict(TRAM_EDITOR_DB=f"postgres://editor@/library?host={self.work}/socket&sslmode=disable",
@@ -137,6 +142,7 @@ class Postgres:
             \gexec
         """)
         result = {"schema": schema}
-        for line in rows.splitlines():
+        # U+2028 is valid inside a JSON string. Only the psql newline ends a record.
+        for line in rows.removesuffix("\n").split("\n"):
             result.update(json.loads(line))
         return result

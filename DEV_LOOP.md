@@ -1603,3 +1603,32 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 [The first reference run](https://github.com/tramhq/tram/actions/runs/49027756161/job/150804219819) passed both SIGTERM checks. Its controller, view, live controller and live view timings were 495 / 509, 488 / 527, 528 / 543 and 517 / 619 ms. The first browser check then reached the 25-second deadline during Chrome startup, before navigating to the post. Sign-in, recovery and attachment checks in Chrome passed on the same runner. The [unchanged repeat](https://github.com/tramhq/tram/actions/runs/49027756161/job/150806098925) passed. The startup delay is unexplained.
 
 The two WSL2 new apps saved their replies in 6.182 and 5.976 seconds. The preliminary migration check preceded the spare connection fix. With both changes, the first direct controller edit missed by 184 ms, including 691 ms from the first build action to linking and 405 ms linking. The fourth live controller edit took 1,011 ms with 8 ms generating, 765 ms building and 219 ms starting. On the unchanged repeat the third live controller edit took 1,145 ms with 9 ms generating, 1,101 ms building and 9 ms starting. Each slow save failed the check. All three writes rounded to zero milliseconds.
+
+## Keeping Rails title history
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/7cd95c9aff33e905bb618c0c4edbbfea829cb096). The next three cover [PR 25](https://github.com/tramhq/tram/pull/25) on its proposed merge. The new app reached a saved browser reply in 3.818 seconds and 4.106 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49028855194/job/150807767961) | 674 / 681 | 665 / 675 | 724 / 729 | 702 / 749 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49028855108/job/150807767651) | — | — | 495 / 498 | 499 / 539 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49028975332/job/150808155426) | 554 / 563 | 550 / 564 | 601 / 614 | 582 / 595 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49028975357/job/150808155695) | — | — | 429 / 441 | 427 / 434 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49028975370/job/150808155287) | 1,158 / 1,193 | 1,146 / 1,181 | 1,246 / 1,303 | 1,186 / 1,294 |
+| WSL2 blog | 655 / 1,144 | 651 / 670 | 810 / 1,485 | 664 / 952 |
+| WSL2 new app | — | — | 525 / 537 | 552 / 3,037 |
+| WSL2 blog unchanged repeat | 662 / 669 | 650 / 706 | 696 / 715 | 635 / 843 |
+| WSL2 new app unchanged repeat | — | — | 511 / 567 | 575 / 920 |
+
+On WSL2 the fourth direct controller save took 1,144 ms including 738 ms from first build action to link and 332 ms linking. The second live controller save took 1,485 ms with 1,447 ms building. The fifth live view edit in a new app took 3,037 ms with 3,006 ms building. Another compiler probe overlapped initial setup. The full unchanged repeat passed all 30 saves. The new app reached a saved browser reply in 4.600 seconds on the first run and 4.513 seconds on the repeat. All slow saves failed their checks.
+
+### Does skipping the Git revision help a larger checkout?
+
+An earlier WSL2 trial ran the same live edit check with Go 1.27.5 on two local Git repositories. One held 449 tracked files. The other also held 16,000 short files outside the app. Compare normal builds with a temporary `-buildvcs=false` flag in the dev child. Eight sessions in both orders included broken build recovery. Each result covers ten controller and ten view saves.
+
+| Checkout | Normal median / worst (ms) | Without Git stamp (ms) |
+| --- | --- | --- |
+| Small | 721 / 917 | 682 / 776 |
+| Extra files | 687 / 2,410 | 680 / 865 |
+
+A single large-checkout view edit took 2,410 ms, including 2,367 ms in the build. The trial does not isolate the cause. The larger checkout’s controller median actually rose by 9 ms without stamping. In a separate generated app, dropping the stamp removed the running binary’s revision, commit time and dirty flag. Keep the default. The test added files to Git without increasing the Go build graph.
