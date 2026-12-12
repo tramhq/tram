@@ -51,6 +51,35 @@ func CheckIntegerName(name string) error {
 	return nil
 }
 
+func hasID(c Column) bool { return c.Name == "id" && c.PrimaryKey }
+
+// CheckModelNames checks package declarations in model.go.tmpl. Only
+// CreateTable introduces names (its changed fields include the primary key).
+// Generation passes nil to check the whole dump.
+func CheckModelNames(tables map[string][]Column, changed map[string][]string) error {
+	created := func(table string) bool { return slices.Contains(changed[table], "id") }
+	seen := make(map[string]string)
+	for _, table := range slices.Sorted(maps.Keys(tables)) {
+		columns := tables[table]
+		if !ValidTableName(table) || (changed != nil && !slices.ContainsFunc(columns, hasID)) {
+			continue
+		}
+		model := Exported(strings.TrimSuffix(table, "s"))
+		names := []string{model, model + "Query", model + "Params"}
+		// With a parent the collection is a method, checked by CheckSelectors.
+		if !slices.ContainsFunc(columns, func(c Column) bool { return c.References != "" }) {
+			names = append(names, Exported(table))
+		}
+		for _, name := range names {
+			if prior, ok := seen[name]; ok && (changed == nil || created(prior) || created(table)) {
+				return fmt.Errorf("%s and %s conflict on models.%s", prior, table, name)
+			}
+			seen[name] = table
+		}
+	}
+	return nil
+}
+
 // CheckSelectors checks fields and child collection methods together.
 // A migration checks only affected models, generation checks all (nil).
 func CheckSelectors(tables map[string][]Column, changed map[string][]string) error {
@@ -67,7 +96,6 @@ func CheckSelectors(tables map[string][]Column, changed map[string][]string) err
 		seen[key] = source
 		return nil
 	}
-	hasID := func(c Column) bool { return c.Name == "id" && c.PrimaryKey }
 	for _, table := range slices.Sorted(maps.Keys(tables)) {
 		// Raw migration catalogs can include system and unrelated tables.
 		if !ValidTableName(table) || (changed != nil && !slices.ContainsFunc(tables[table], hasID)) {

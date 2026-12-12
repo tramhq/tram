@@ -1148,3 +1148,24 @@ The first two rows are the [migration merge](https://github.com/tramhq/tram/comm
 | WSL2 new app | — | — | 468 / 515 | 511 / 516 |
 
 The [mail change](DECISIONS.md#retry-mail-after-an-interrupted-read) passed all 30 edits locally on WSL2 with Go 1.27.5. The new app took 4.699 seconds to reach a saved reply. The independent read interruption and retry tests ran separately.
+
+## Checking generated model names
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/0b3aca23ecbd2ae43ebc41b73f96910032c588cc). The next three cover [PR 5](https://github.com/tramhq/tram/pull/5) on its proposed merge. The new app reached a saved browser reply in 14.695 seconds and 12.248 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49000449565/job/150715670080) | 645 / 648 | 622 / 627 | 729 / 842 | 678 / 694 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49000449511/job/150715669358) | — | — | 523 / 529 | 517 / 593 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49000556795/job/150716020501) | 560 / 569 | 531 / 544 | 603 / 610 | 579 / 585 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49000556794/job/150716019045) | — | — | 532 / 540 | 541 / 544 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49000556872/job/150716019308) | 1,078 / 1,160 | 1,071 / 1,189 | 1,170 / 1,267 | 1,151 / 1,206 |
+| WSL2 | 723 / 1,034 | 709 / 4,153 | 789 / 828 | 717 / 1,060 |
+| WSL2 new app | — | — | 559 / 600 | 493 / 606 |
+| WSL2 unchanged | 592 / 621 | 620 / 671 | 690 / 738 | 674 / 1,278 |
+| WSL2 temporary directory in memory | 627 / 644 | 578 / 614 | 615 / 679 | 624 / 719 |
+| WSL2 back on disk | 625 / 635 | 666 / 927 | 655 / 689 | 648 / 760 |
+
+On WSL2 with Go 1.27.5, the combined mail and model changes took 5.085 seconds to the first saved reply in the new app. Three edits exceeded the Linux limit on the first blog run. Controller edit 1 took 1,034 ms, with 443 ms building, 581 ms linking and 9 ms restarting. View edit 3 took 4,153 ms, including 11 ms of generation, 3,774 ms building, 358 ms linking and 10 ms restarting. Both source writes rounded to zero. Go spent 3,511 ms between the end of the link action and the build command returning. Live view edit 4 took 1,060 ms, including a 993 ms build.
+
+Repeating all 20 blog edits unchanged produced one miss. Live view edit 3 took 1,278 ms, including 1,060 ms building and 178 ms starting. For the next run only the temporary directory moved into memory. The Go cache stayed on disk. Those edits passed. All 20 passed again using the original temporary directory. These trials cannot attribute the slow edits to one device or one build phase.

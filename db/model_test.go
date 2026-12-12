@@ -2,6 +2,7 @@ package db
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,5 +190,67 @@ func TestMigrateRejectsInvalidAddedFields(t *testing.T) {
 	var title string
 	if err := d.QueryRowContext(ctx, "SELECT title FROM posts WHERE byline = ''").Scan(&title); err != nil || title != "saved" {
 		t.Fatalf("lost saved post after retry: %q, %v", title, err)
+	}
+}
+
+func TestMigrateModelNames(t *testing.T) {
+	ctx, d := t.Context(), migrationTarget(t)
+	original := migrations
+	defer func() { migrations = original }()
+	fields := func(t *Table) { t.String("title").Null(false) }
+	Migration("01", func(m *Migrator) error { return m.CreateTable("posts", fields) })
+	name := "post_params"
+	Migration("02", func(m *Migrator) error { return m.CreateTable(name, fields) })
+	err := Migrate(ctx, "")
+	if err == nil || err.Error() != "migration 02: post_params and posts conflict on models.PostParams. Choose a different table name in this migration" {
+		t.Fatalf("expected conflicting declarations, got %v", err)
+	}
+	name = "post_options"
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, d, "INSERT INTO post_options (title) VALUES ('retry')")
+	// Raw callers can own both names. A later app migration adding a
+	// field or a parent method introduces no new package conflict.
+	Migration("03", func(m *Migrator) error { return m.CreateTable("post_params", fields) })
+	if err := Apply(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	Migration("04", func(m *Migrator) error {
+		if err := m.AddString("post_params", "label"); err != nil {
+			return err
+		}
+		return m.CreateTable("comments", func(t *Table) {
+			t.References("post").Null(false).ForeignKey(true)
+			fields(t)
+		})
+	})
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrateCustomSystemTable(t *testing.T) {
+	ctx, d := t.Context(), migrationTarget(t)
+	original := migrations
+	defer func() { migrations = original }()
+	dump := filepath.Join(t.TempDir(), "schema.json")
+	install := func(ctx context.Context, d *Database) ([]string, error) {
+		_, err := d.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS _myapp_posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+		return []string{"_myapp_posts"}, err
+	}
+	fields := func(t *Table) { t.String("title").Null(false) }
+	Migration("01", func(m *Migrator) error { return m.CreateTable("pages", fields) })
+	if err := Migrate(ctx, dump, install); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, d, "INSERT INTO _myapp_posts VALUES (1, 'saved')")
+	Migration("02", func(m *Migrator) error { return m.CreateTable("post_params", fields) })
+	if err := Migrate(ctx, dump, install); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dump)
+	if err != nil || bytes.Contains(data, []byte("_myapp_posts")) || !bytes.Contains(data, []byte("post_params")) {
+		t.Fatalf("unexpected schema after upgrade: %s, %v", data, err)
 	}
 }

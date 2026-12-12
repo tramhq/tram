@@ -37,7 +37,9 @@ type Migrator struct {
 func (database *Database) IsPostgres() bool { return database.postgres }
 
 // SystemSchema installs framework tables and returns their exact names.
-// Only migrations that opt in omit those tables from the app schema.
+// Migrate omits those names from the dump. Start custom table names with
+// an underscore (e.g. _myapp_posts) so they cannot reserve model names
+// during upgrades. Pending migrations run before installers.
 type SystemSchema func(context.Context, *Database) ([]string, error)
 
 // Migrate checks the target before applying migrations. It refuses existing
@@ -151,6 +153,9 @@ func (step migration) run(ctx context.Context, database *Database, checkModels b
 		if checkModels {
 			if err := m.checkFields(tables); err != nil {
 				return fmt.Errorf("%w. Correct this migration and retry", err)
+			}
+			if err := dumpformat.CheckModelNames(tables, m.changed); err != nil {
+				return fmt.Errorf("%w. Choose a different table name in this migration", err)
 			}
 		}
 		if err := dumpformat.CheckSelectors(tables, m.changed); err != nil {
