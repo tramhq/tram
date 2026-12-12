@@ -10,16 +10,23 @@ import (
 	"example.com/blog/app/views/partials"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
 )
 
 type CommentsController struct{}
 
 func (c *CommentsController) Create(ctx *app.Context, postID int64, params models.CommentParams) error {
-	post, err := models.Posts().Find(ctx, postID)
-	if err != nil {
-		return err
-	}
-	err = ctx.Transaction(func(tx *app.Tx) error {
+	var post models.Post
+	closed := errors.New("replies are closed")
+	err := ctx.Transaction(func(tx *app.Tx) error {
+		var err error
+		post, err = models.Posts().FindForReply(tx, postID)
+		if err != nil {
+			return err
+		}
+		if post.RepliesClosed {
+			return closed
+		}
 		comment, err := post.Comments().Create(tx, params)
 		if err != nil {
 			return err
@@ -27,9 +34,15 @@ func (c *CommentsController) Create(ctx *app.Context, postID int64, params model
 		return mailers.CommentNotification(post, comment).DeliverLater(tx)
 	})
 	if err != nil {
+		if errors.Is(err, closed) {
+			if err := db.ValidateText(params.Body); err != nil {
+				return err
+			}
+			return c.discussion(ctx, post, http.StatusConflict, "", params.Body)
+		}
 		var invalid app.Invalid
 		if errors.As(err, &invalid) {
-			return c.discussion(ctx, post, http.StatusUnprocessableEntity, invalid.Error())
+			return c.discussion(ctx, post, http.StatusUnprocessableEntity, invalid.Error(), "")
 		}
 		return err
 	}
@@ -61,14 +74,14 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 			return updates, nil
 		})
 	}
-	return c.discussion(ctx, post, http.StatusOK)
+	return c.discussion(ctx, post, http.StatusOK, "", "")
 }
 
-func (c *CommentsController) discussion(ctx *app.Context, post models.Post, status int, messages ...string) error {
+func (c *CommentsController) discussion(ctx *app.Context, post models.Post, status int, message, draft string) error {
 	replies, err := post.PublicReplies(ctx)
 	if err != nil {
 		return err
 	}
 	ctx.NoStore()
-	return ctx.HTMLStatus(status, comments.Index(post, replies, messages...))
+	return ctx.HTMLStatus(status, comments.Index(post, replies, message, draft))
 }

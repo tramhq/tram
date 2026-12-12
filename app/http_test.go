@@ -203,3 +203,51 @@ func TestFormInt64(t *testing.T) {
 		}
 	}
 }
+
+func TestFormBool(t *testing.T) {
+	for _, tc := range []struct {
+		body         string
+		falseDefault bool
+		want         string
+	}{
+		{"", false, "Invalid form"},
+		{"", true, "false"},
+		{"closed=true", false, "true"},
+		{"closed=false", false, "false"},
+		{"closed=true", true, "true"},
+		{"closed=false", true, "false"},
+		{"closed=", true, "Invalid form"},
+		{"closed=", false, "Invalid form"},
+		{"closed=TRUE", true, "Invalid form"},
+		{"closed=1", true, "Invalid form"},
+		{"closed=0", false, "Invalid form"},
+		{"closed=on", true, "Invalid form"},
+		{"closed=false+", true, "Invalid form"},
+		{"closed=true&closed=true", false, "Invalid form"},
+		{"closed=false&closed=true", true, "Invalid form"},
+	} {
+		r := NewRouter(nil)
+		r.Handle("POST /", func(c *Context) error {
+			form, err := c.Form()
+			if err != nil {
+				return err
+			}
+			value, err := c.FormBool(form, "closed", tc.falseDefault)
+			if err != nil {
+				return err
+			}
+			return c.TextStatus(200, fmt.Sprint(value))
+		})
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/?closed=true", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		status := http.StatusOK
+		if tc.want == "Invalid form" {
+			status = http.StatusBadRequest
+		}
+		if w.Code != status || strings.TrimSuffix(w.Body.String(), "\n") != tc.want {
+			t.Errorf("%+v: got %d %q", tc, w.Code, w.Body)
+		}
+	}
+}

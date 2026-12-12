@@ -13,6 +13,7 @@ var Routes = route.Map{
 	{Name: "comments", Under: "posts", Only: route.Index | route.Create, Permit: []string{"body"}},
 	{Name: "attachments", Under: "posts", Only: route.Index | route.Create, Form: true},
 	{Name: "corrections", Under: "posts", Only: route.Index | route.Create, Form: true, Permit: []string{"title", "revision"}},
+	{Name: "reply_settings", Under: "posts", Only: route.Index | route.Create, Form: true},
 	{Name: "sessions", Only: route.Index | route.Create, Form: true, Permit: []string{"email", "password"}},
 	{Name: "passwords", Only: route.Index | route.Create, Form: true, Permit: []string{"email"}},
 	{Name: "password_resets", Only: route.Index | route.Create, Form: true, Permit: []string{"code", "password", "confirmation"}},

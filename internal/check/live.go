@@ -66,7 +66,7 @@ func deployedDiscussion(ctx context.Context, binary, database string, env ...str
 		if err := liveMaintenance(database, post, comments); err != nil {
 			return err
 		}
-		return liveUpload(author, token, password, post, other)
+		return liveAuthor(author, token, password, post, comments, other)
 	})
 	return posts, err
 }

@@ -1,16 +1,31 @@
-{{ view Discussion(post models.Post, replies models.Discussion, messages ...string) }}
+{{ view Discussion(post models.Post, replies models.Discussion, message string, draft string) }}
 <turbo-frame id="comments" data-turbo="true">
   <tram-stream src="{{ routes.PostCommentsPath(post.ID) }}"></tram-stream>
   <section>
     <div id="{{ post.RepliesID() }}" data-tram-versioned>
       {{ render Replies(replies) }}
     </div>
-    <form method="post" action="{{ routes.PostCommentsPath(post.ID) }}" autocomplete="off">
-      {{ for _, message := range messages }}
-        <div role="alert">{{ message }}</div>
+    {{ if !post.RepliesClosed }}
+      <form method="post" action="{{ routes.PostCommentsPath(post.ID) }}" autocomplete="off">
+        {{ if message != "" }}
+          <div role="alert">{{ message }}</div>
+        {{ end }}
+        <label>New comment<textarea data-tram-draft name="body" rows="3" required></textarea></label>
+        <button>Add comment</button>
+      </form>
+    {{ else }}
+      <p>Replies are closed.</p>
+      {{ if draft != "" }}
+        <div role="alert">Your reply wasn’t posted. Copy it before leaving this page.</div>
+        <label>Your reply<textarea readonly autocomplete="off" rows="3">
+{{ draft }}</textarea></label>
       {{ end }}
-      <label>New comment<textarea data-tram-draft name="body" rows="3" required></textarea></label>
-      <button>Add comment</button>
-    </form>
+      <style>
+        #comments label:has(textarea[readonly]:placeholder-shown) { display: none }
+      </style>
+      <label>Copy your latest edits before leaving this page.
+        <textarea data-tram-draft name="body" readonly autocomplete="off" rows="3" placeholder=" "></textarea>
+      </label>
+    {{ end }}
   </section>
 </turbo-frame>

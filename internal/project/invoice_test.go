@@ -65,6 +65,19 @@ func TestInvoiceWorkflow(t *testing.T) {
 	write(controller, original+"\nfunc unfinished(")
 	tram("generate", "scaffold", "Score", "points:integer")
 	tram("generate", "scaffold", "Memo", "title:string", "body:text", "rank:integer", "label:string")
+	// Extend the scaffold while the controller is still broken.
+	write("db/migrate/add_recurring.go", `package migrate
+
+import "github.com/tramhq/tram/db"
+
+func init() {
+	db.Migration("add_recurring", func(m *db.Migrator) error {
+		return m.AddBoolean("invoices", "recurring")
+	})
+}
+`)
+	const routes = "config/routes.go"
+	write(routes, strings.Replace(read(routes), `"amount_cents", "status"`, `"amount_cents", "recurring", "status"`, 1))
 	tram("db:migrate")
 	if read(controller) != original+"\nfunc unfinished(" {
 		t.Fatal("migration lost an unfinished controller edit")
@@ -72,7 +85,7 @@ func TestInvoiceWorkflow(t *testing.T) {
 	write(controller, original)
 	write("app/controllers/billing_test.go", billingTests)
 	out := tram("test")
-	for _, name := range []string{"TestCreateInvoice", "TestCreateScore", "TestAmounts", "TestRequiredAmount", "TestCorrectAccount", "TestCorrectInvoice", "TestCorrectMemo", "TestMalformedText"} {
+	for _, name := range []string{"TestCreateInvoice", "TestCreateScore", "TestAmounts", "TestRecurringInvoice", "TestRequiredAmount", "TestCorrectAccount", "TestCorrectInvoice", "TestCorrectMemo", "TestMalformedText"} {
 		if !strings.Contains(out, "--- PASS: "+name+" (") {
 			t.Errorf("%s did not pass in the generated app", name)
 		}
@@ -244,6 +257,24 @@ func TestAmounts(t *testing.T) {
 	scores.AssertHeader("Cache-Control", "no-store")
 	scores.AssertContains(points)
 	s.Get(routes.ScorePath(score.ID)).AssertContains("<title>"+points+"</title>")
+}
+
+func TestRecurringInvoice(t *testing.T) {
+	s := apptest.New(t)
+	account := s.Fixtures().Account("first")
+	path := routes.AccountInvoicesPath(account.ID)
+	s.Post(path, apptest.Form{"amount_cents":"-42", "status":"credit", "recurring":"true"}).AssertRedirect(routes.AccountPath(account.ID))
+	s.Post(path+"?recurring=true", apptest.Form{"amount_cents":"81", "status":"sent"}).AssertRedirect(routes.AccountPath(account.ID))
+	s.Post(path, apptest.Form{"amount_cents":"10", "status":"draft", "recurring":[]string{"true", "false"}}).AssertStatus(400)
+
+	got, err := account.Invoices().All(s)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("expected two invoices, got %v, %v", got, err)
+	}
+	if !got[0].Recurring || got[0].AmountCents != -42 || got[0].Status != "credit" ||
+		got[1].Recurring || got[1].AmountCents != 81 || got[1].Status != "sent" {
+		t.Fatalf("wrong invoices: %+v", got)
+	}
 }
 
 func TestRequiredAmount(t *testing.T) {

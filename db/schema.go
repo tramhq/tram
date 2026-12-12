@@ -146,6 +146,11 @@ func normalize(table string, columns []dumpformat.Column, postgres bool) error {
 				return fmt.Errorf("%s.%s: use BIGINT for a signed 64-bit integer", table, c.Name)
 			}
 			c.Type = "integer"
+		case "boolean":
+			c.Type = "boolean"
+			if c.Default == "FALSE" {
+				c.Default = "false"
+			}
 		case "timestamp", "timestamp with time zone":
 			c.Type = "timestamp"
 		case "text":

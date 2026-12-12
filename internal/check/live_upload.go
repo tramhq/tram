@@ -11,7 +11,7 @@ import (
 
 // Upload from another session. Neither the owner nor the guest should
 // need to leave a draft to discover the public download.
-func liveUpload(author *server, token, password string, guest, other *reader) error {
+func liveAuthor(author *server, token, password string, guest, comments, other *reader) error {
 	tab, closeTab := chromedp.NewContext(guest.tab, chromedp.WithNewBrowserContext())
 	defer closeTab()
 	if err := loginInChrome(tab, guest.server, password); err != nil {
@@ -68,5 +68,5 @@ func liveUpload(author *server, token, password string, guest, other *reader) er
 		return err
 	}
 	fmt.Println("Verified live public download without private controls")
-	return nil
+	return liveReplySettings(owner, guest, comments)
 }

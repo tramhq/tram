@@ -1367,3 +1367,26 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 The local benchmark listed the nested reply action and permitted field before migration. It saved a browser reply in 4.91 seconds. The first controller save took 527 ms. The next four took 3,253, 1,557, 1,279 and 1,478 ms. The five view saves took 1,227, 1,715, 1,415, 2,150 and 1,443 ms. All nine missed the budget. The slow saves reached generation in 8–31 ms, with the writes rounding to zero, and took 2–18 ms from swap to HTTP. The delay fell between those marks. The route listing ran once, before any edits.
 
 The unchanged repeat reached the saved reply in 6.345 seconds. All ten saves passed. The difference leaves the WSL2 stalls unresolved.
+
+## Closing replies
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/6f5281175f7bdd3b75376314644df80d9057cad7). The next three cover [PR 15](https://github.com/tramhq/tram/pull/15) on its proposed merge. The new app reached a saved browser reply in 10.712 seconds and 11.996 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49015794066/job/150765476586) | 738 / 746 | 721 / 725 | 829 / 852 | 788 / 830 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49015793977/job/150765475971) | — | — | 503 / 505 | 507 / 517 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49016520478/job/150767839647) | 546 / 564 | 554 / 571 | 623 / 651 | 577 / 596 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49016520580/job/150767840495) | — | — | 479 / 532 | 466 / 490 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49016520475/job/150767839953) | 1,327 / 1,371 | 1,267 / 1,309 | 1,421 / 1,447 | 1,354 / 1,376 |
+| WSL2 first browser fix | 722 / 761 | 667 / 907 | 698 / 2,958 | 679 / 726 |
+| WSL2 live repeat | — | — | 697 / 1,532 | 688 / 1,149 |
+| WSL2 new app | — | — | 594 / 948 | 518 / 554 |
+| WSL2 with the previous browser script | 739 / 1,264 | 640 / 676 | 700 / 830 | 648 / 909 |
+| WSL2 controller repeat | 694 / 797 | — | — | — |
+| WSL2 new app | — | — | 521 / 569 | 510 / 2,579 |
+| WSL2 new app, repeat | — | — | 571 / 678 | 538 / 620 |
+
+**Local trials.** The first fix changed the browser script. Live controller saves one and four missed at 1,105 and 2,958 ms. The corresponding builds took 1,066 and 2,922 ms. An unchanged live repeat missed on controller four and view two at 1,532 and 1,149 ms, with builds of 1,498 and 1,098 ms. All ten fresh-app edits passed. Its saved reply took 5.241 seconds.
+
+The [final approach](DECISIONS.md#d98-close-replies-without-losing-a-draft) works with the previous script. The second and third direct controller edits took 1,264 and 1,058 ms, with 528 and 644 ms before the link and 726 and 403 ms in it. All ten live blog edits passed. The new app saved a reply in 4.723 seconds. Its first view edit took 2,579 ms, of which the source write and rename alone took 2,079 ms. That missed the limit before Tram could rebuild. The unchanged repeat of the direct controller edits and fresh app passed all 15 saves. The new app reached a saved browser reply in 10.173 seconds. A slow file operation explains one miss. The underlying cause and the varying build time remain open.

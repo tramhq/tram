@@ -5,11 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"example.com/blog/app/models"
 	"example.com/blog/app/views/corrections"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
-	"github.com/tramhq/tram/auth"
 	"github.com/tramhq/tram/db"
 )
 
@@ -20,23 +18,8 @@ type CorrectionParams struct {
 	Revision string
 }
 
-func correctionPost(ctx *app.Context, postID int64) (models.Post, string, error) {
-	session, err := auth.Require(ctx)
-	if err != nil {
-		return models.Post{}, "", err
-	}
-	post, err := models.Posts().Find(ctx, postID)
-	if err != nil {
-		return models.Post{}, "", err
-	}
-	if !post.OwnedBy(session.ID) {
-		return models.Post{}, "", app.Forbidden
-	}
-	return post, session.FormToken, nil
-}
-
 func (c *CorrectionsController) Index(ctx *app.Context, postID int64) error {
-	post, token, err := correctionPost(ctx, postID)
+	post, token, err := ownedPost(ctx, postID)
 	if err != nil {
 		return err
 	}
@@ -44,7 +27,7 @@ func (c *CorrectionsController) Index(ctx *app.Context, postID int64) error {
 }
 
 func (c *CorrectionsController) Create(ctx *app.Context, postID int64, params CorrectionParams) error {
-	post, token, err := correctionPost(ctx, postID)
+	post, token, err := ownedPost(ctx, postID)
 	if err != nil {
 		return err
 	}
@@ -71,7 +54,7 @@ func (c *CorrectionsController) Create(ctx *app.Context, postID int64, params Co
 	if saved {
 		return ctx.Redirect(routes.PostPath(postID))
 	}
-	latest, token, err := correctionPost(ctx, postID)
+	latest, token, err := ownedPost(ctx, postID)
 	if err != nil {
 		return err
 	}

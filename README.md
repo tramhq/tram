@@ -330,6 +330,19 @@ Sign in as the author. Open the post in two tabs and follow **Correct title** in
 
 The [controller](blog/app/controllers/corrections.go) checks the account on both the read and the write. [The update](blog/app/models/post.go) matches the post ID, author ID and submitted revision in one statement. Another save advances the revision even if the title later returns to its previous text. A stale save gets HTTP 409. An invalid title gets 422 and keeps the submitted revision. [D81](DECISIONS.md#d81-correct-a-published-title-without-losing-a-newer-edit) covers rollback and the browser check.
 
+### Close replies on an older post
+
+1. As the author, open a post. In a second browser, type a reply without submitting it.
+2. Choose **Manage replies**, then **Close replies**. Existing comments stay public. A new visitor sees “Replies are closed.”
+3. Submit the open form in the second browser. The server returns HTTP 409 with the unsent reply ready to copy. If the reader typed something new while waiting, that text appears separately. Copy it before leaving. The page does not save a private draft for the reader.
+4. As the author, reopen replies. Reload the reader’s page and submit a new comment. Only a saved comment queues mail.
+
+The [owner’s form](blog/app/views/reply_settings/index.html) sends an explicit choice. In two author tabs, the last successful change wins. The setting applies when a reply reaches the [transaction](blog/app/controllers/comments.go). A reply that finished first still appears and can send mail. A live update changes the comment list. Reload to see a new form after reopening.
+
+**Upgrading the blog.** Back up first. Run the [migration](blog/db/migrate/2026121203_add_replies_closed.go) with the new version. Existing posts start open. Drain and stop all older writers before allowing authors to close replies. Older binaries can still accept a reply and enqueue mail on a closed post.
+
+**Rolling back.** Pause reply submissions and let in-flight requests finish before switching back. Keep submissions away from older servers, even if they show a form. Resume after the new writers are back and the saved setting is visible. Keep the new schema and use the newer migration tools. [Rehearse the switch](#check-a-rollback-with-a-private-draft) with disposable data.
+
 ### Download the post source
 
 On a post, choose **Download Markdown**. Open the saved `post-<id>.md` in a text editor. It contains the original body, including spaces, line breaks and markup. The page still escapes the text for HTML. The download has no title, replies, account details or attachment. Correcting the title leaves the download’s address and contents unchanged.
@@ -562,6 +575,21 @@ An author can give a post a reading time. Leave it blank to hide the estimate. F
 ```
 
 The server reads a single signed decimal from the form body, including an optional leading `+` or `-`. It rejects fractions, exponents, spaces, repeated values and numbers outside −9223372036854775808 to 9223372036854775807. Only a field with a zero default accepts missing or empty input as zero. [D79](DECISIONS.md#d79-let-an-editor-supply-a-reading-time) describes migration retries, older forms and the browser check.
+
+### Store a true or false value
+
+For a setting on existing records, add a [migration](blog/db/migrate/2026121203_add_replies_closed.go).
+
+```go
+return m.AddBoolean("posts", "replies_closed")
+```
+
+Older rows and inserts that omit the field get `false`. For a new table, use `t.Boolean("featured").Null(false)` for a required value without a default. Check for a method of the same name first. For example, a scaffold already has `Published()`. Run `go tool tram db:migrate` and `go tool tram test`. The generated model and parameters use Go’s `bool`. Add the migration and form by hand. There is no boolean scaffold option.
+
+* For a permitted Create field with a false default, a checkbox can omit the field when unchecked. Give it `value="true"`. Without a default, send an explicit value for either choice. Use one control per key.
+* For a private setting, leave it out of the public route’s `Permit`. The [blog action](blog/app/controllers/reply_settings.go) checks ownership, then calls `ctx.Form()` and `ctx.FormBool(form, "closed", false)`. The last argument requires a value. Use `true` there only when absence should mean false.
+
+Both paths accept a single literal `true` or `false` in the POST body. Empty, repeated or file values and spellings such as `on` return 400. A query string cannot supply the field. See [D98](DECISIONS.md#d98-close-replies-without-losing-a-draft).
 
 ### Keep an existing link
 
@@ -827,7 +855,7 @@ From a clean clone with [the initial commit](https://github.com/tramhq/tram/comm
 )
 ```
 
-[The check](internal/check/draft_handoff_test.go) upgrades the blog, saves a private draft and switches back to the earlier server with the same data. The old server rejects the open draft form and can still publish a different post. Returning to the new server recovers the draft, both posts, a reply and the original attachment. It also checks the editor’s mail. This tests these two versions on SQLite and PostgreSQL, one running at a time.
+[The check](internal/check/draft_handoff_test.go) upgrades the blog, saves a private draft and switches back to the earlier server with the same data. The old server rejects the open draft form and can still publish a different post. Returning to the new server recovers the draft, both posts, a reply and the original attachment. It also checks the editor’s mail. For a second rollback the author closes replies first. Only public reads go to the older version. Once the new server is back, a late submission must show a conflict and the unsent text must stay off the public page. This tests these two versions on SQLite and PostgreSQL, one running at a time. The test chooses which requests to make. Check your own routing separately.
 
 ## Round 2
 

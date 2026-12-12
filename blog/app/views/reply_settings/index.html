@@ -1,0 +1,17 @@
+{{ view Index(post models.Post, token string) }}
+{{ layout layouts.Page("Manage replies") }}
+<div class="story">
+  <a href="{{ routes.PostPath(post.ID) }}">← Back to post</a>
+  <h1>{{ post.Title }}</h1>
+  <p>Everyone can still read existing replies.</p>
+  <form method="post" action="{{ routes.PostReplySettingsPath(post.ID) }}" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ token }}">
+    {{ if !post.RepliesClosed }}
+      <input type="hidden" name="closed" value="true">
+      <button>Close replies</button>
+    {{ else }}
+      <input type="hidden" name="closed" value="false">
+      <button>Reopen replies</button>
+    {{ end }}
+  </form>
+</div>

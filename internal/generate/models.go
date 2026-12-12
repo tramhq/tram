@@ -16,7 +16,7 @@ import (
 var ErrModelFields = errors.New("invalid model schema")
 
 // ErrNoWritableField means regeneration alone cannot finish the model.
-var ErrNoWritableField = errors.New("expected at least one writable text or integer field")
+var ErrNoWritableField = errors.New("expected at least one writable text, integer or boolean field")
 
 //go:embed model.go.tmpl
 var modelSource string
@@ -79,9 +79,12 @@ func describeModel(table string, columns []schema.Column) (model, error) {
 			m.Args = append(m.Args, "q."+m.ParentID)
 		case c.Writable():
 			arg := "params." + field
-			if c.Type == "integer" {
+			switch c.Type {
+			case "integer":
 				field += " int64"
-			} else {
+			case "boolean":
+				field += " bool"
+			case "text":
 				m.TextArgs = append(m.TextArgs, arg)
 				field += " string"
 			}

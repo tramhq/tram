@@ -124,9 +124,10 @@ func draftHandoff(t *testing.T, old, next journal, database string) {
 	title, body, unsent, foreign := rand.Text(), rand.Text(), rand.Text(), rand.Text()
 	const published = "Published during rollback"
 	const reply = "Reader reply"
+	late := rand.Text()
 	clean := func(page string) {
 		t.Helper()
-		for _, private := range []string{title, body, unsent, foreign} {
+		for _, private := range []string{title, body, unsent, foreign, late} {
 			if strings.Contains(page, private) {
 				t.Fatal("disclosed private draft text")
 			}
@@ -287,11 +288,38 @@ func draftHandoff(t *testing.T, old, next journal, database string) {
 	check(next.run(ctx, delivery, func(s *server, inbox *testsmtp.Recorder) error {
 		check(activity(inbox, "new server after switching forward", true))
 		public(s, true)
-		draft(owner(s), "1", unsent, unsent)
+		a := owner(s)
+		draft(a, "1", unsent, unsent)
 		b, err := login(ctx, s, other, second)
 		check(err)
 		checkOther(b)
 		public(b, true)
-		return nil
+		check(s.get(ctx, post, `action="`+post+`/comments"`))
+		settings := post + "/reply_settings"
+		form := url.Values{"_csrf": {must(a.formToken(ctx, settings))}, "closed": {"true"}}
+		if must(a.post(ctx, settings, form)) != post {
+			t.Fatal("wrong redirect after closing replies")
+		}
+		return s.get(ctx, post, "Replies are closed.")
 	}, schedule))
+
+	t.Log("Roll back with replies closed, sending only reads to the older blog")
+	check(old.run(ctx, pending, func(s *server, _ *testsmtp.Recorder) error {
+		public(s, true)
+		return nil
+	}))
+
+	t.Log("Submit the reader’s open form only after switching forward")
+	check(next.run(ctx, pending, func(s *server, _ *testsmtp.Recorder) error {
+		res, err := s.client.PostForm(s.url+post+"/comments", url.Values{"body": {late}})
+		check(err)
+		defer res.Body.Close()
+		page, err := io.ReadAll(res.Body)
+		check(err)
+		if res.StatusCode != http.StatusConflict || !strings.Contains(string(page), late+"</textarea>") {
+			t.Fatal("expected a conflict with the reader's unsent reply ready to copy")
+		}
+		public(s, true)
+		return s.get(ctx, post, "Replies are closed.")
+	}))
 }

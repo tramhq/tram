@@ -162,13 +162,21 @@ if err != nil {
 }
 `, assignment)
 		for _, field := range fields {
-			if field.Type == "integer" {
-				fmt.Fprintf(src, `form%s, err := ctx.FormInt64(form, %q, %t)
+			var method string
+			var optional bool
+			switch field.Type {
+			case "integer":
+				method, optional = "FormInt64", field.Default == "0"
+			case "boolean":
+				method, optional = "FormBool", field.Default == "false"
+			default:
+				continue
+			}
+			fmt.Fprintf(src, `form%s, err := ctx.%s(form, %q, %t)
 if err != nil {
 	return err
 }
-`, exported(field.Name), field.Name, field.Default == "0")
-			}
+`, exported(field.Name), method, field.Name, optional)
 		}
 	}
 
@@ -181,7 +189,7 @@ if err != nil {
 		fmt.Fprintf(src, ", %s.%sParams{\n", pkg, exported(singular(r.Name)))
 		for _, field := range fields {
 			name := exported(field.Name)
-			if field.Type == "integer" {
+			if field.Type != "text" {
 				fmt.Fprintf(src, "%s: form%s,\n", name, name)
 			} else {
 				fmt.Fprintf(src, "%s: form.Get(%q),\n", name, field.Name)

@@ -172,16 +172,44 @@ func (c *Context) Form() (url.Values, error) {
 	return r.PostForm, nil
 }
 
+// A typed field accepts at most one text value and no uploads.
+func (c *Context) singleFormValue(form url.Values, name string) (string, error) {
+	if parts := c.request.MultipartForm; parts != nil && len(parts.File[name]) != 0 {
+		return "", badForm
+	}
+	if len(form[name]) > 1 {
+		return "", badForm
+	}
+	return form.Get(name), nil
+}
+
+// FormBool reads one literal true or false from the body returned by Form.
+// With a false default, an unchecked checkbox can omit the field entirely.
+func (c *Context) FormBool(form url.Values, name string, falseDefault bool) (bool, error) {
+	raw, err := c.singleFormValue(form, name)
+	if err != nil {
+		return false, err
+	}
+	if falseDefault && !form.Has(name) {
+		return false, nil
+	}
+	switch raw {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, badForm
+	}
+}
+
 // FormInt64 reads one signed decimal from the body returned by Form.
 // With a zero default, missing or empty input also yields zero.
 func (c *Context) FormInt64(form url.Values, name string, zeroDefault bool) (int64, error) {
-	if parts := c.request.MultipartForm; parts != nil && len(parts.File[name]) != 0 {
-		return 0, badForm
+	raw, err := c.singleFormValue(form, name)
+	if err != nil {
+		return 0, err
 	}
-	if len(form[name]) > 1 {
-		return 0, badForm
-	}
-	raw := form.Get(name)
 	if zeroDefault && raw == "" {
 		return 0, nil
 	}

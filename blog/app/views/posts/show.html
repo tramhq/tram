@@ -12,6 +12,7 @@
     <h1>{{ post.Title }}</h1>
     {{ if owner }}
       <a href="{{ routes.PostCorrectionsPath(post.ID) }}">Correct title</a>
+      <a href="{{ routes.PostReplySettingsPath(post.ID) }}">Manage replies</a>
     {{ end }}
     {{ if post.Byline != "" }}
       <p>By {{ post.Byline }}</p>
@@ -35,5 +36,5 @@
     </div>
   </article>
   <h2><a href="{{ routes.PostCommentsPath(post.ID) }}">Comments</a></h2>
-  {{ render partials.Discussion(post, replies) }}
+  {{ render partials.Discussion(post, replies, "", "") }}
 </div>

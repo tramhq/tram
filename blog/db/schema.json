@@ -122,6 +122,12 @@
       "type": "integer",
       "nullable": false,
       "default": "0"
+    },
+    {
+      "name": "replies_closed",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
     }
   ]
 }
