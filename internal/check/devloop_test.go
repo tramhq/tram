@@ -121,3 +121,38 @@ func TestBuildGraphIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestSlowBuildInstall(t *testing.T) {
+	const link = `{"Mode":"link","TimeStart":"2026-01-01T00:00:00.500Z","TimeDone":"2026-01-01T00:00:00.800Z"}`
+	const install = `{"Mode":"link-install","TimeStart":"2026-01-01T00:00:00.850Z","TimeDone":"2026-01-01T00:00:00.870Z","Target":"/private/path"}`
+	const aggregate = "    go build (before first action 500ms, first action to link 0s, link 300ms, after link 100ms)"
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := start.Add(900 * time.Millisecond)
+	path := filepath.Join(t.TempDir(), "graph.json")
+	for _, test := range []struct{ name, actions, want string }{
+		{"complete", install, aggregate + " (link to install 50ms, install 20ms, after install 30ms)"},
+		{"missing", `{"Mode":"build"}`, aggregate},
+		{"duplicate install", install + "," + install, aggregate},
+		{"duplicate link", install + "," + link, aggregate},
+		{"before link ends", strings.Replace(install, ".850", ".750", 1), aggregate},
+		{"reversed", strings.Replace(install, ".870", ".840", 1), aggregate},
+		{"outside build", strings.Replace(install, ".870", ".901", 1), aggregate},
+		{"malformed", strings.Replace(install, ".870", "/private/path", 1), aggregate},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte("["+test.actions+","+link+"]"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			times, err := readBuildTimes(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := times.slowBuild(time.Second, start, end); got != test.want {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+			if got := times.slowBuild(time.Second-time.Nanosecond, start, end); got != "" {
+				t.Errorf("unexpected detail below the limit %q", got)
+			}
+		})
+	}
+}

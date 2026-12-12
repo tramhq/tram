@@ -1305,6 +1305,14 @@ The direct controller and HTML checks measured the whole save, but the column ca
 
 Keep the [same total](internal/check/devloop.go) from the instant before writing the file until the edited page reaches HTTP. Show save, generation, build excluding link, link and restart through HTTP separately. For a controller the build starts immediately after the save. A clock discrepancy can make wall-time diagnostics unusable. In that case show the two affected numbers as unavailable and keep the measured total. A missing graph still fails. The [regression check](internal/check/devloop_test.go) accounts for the sample above and checks a simulated slow write ending exactly at the Linux limit as well as one nanosecond below it. The running server and its live check do not change.
 
+### Account for time after linking
+
+One [direct view edit](DEV_LOOP.md#checking-generated-model-names) spent 3,511 ms after the link action, before `go build` returned. That interval includes installing the executable. The old result cannot say which part was slow.
+
+For edits that reach one second, [read the existing graph](internal/check/devloop.go) after the HTTP check. Show the time from link completion to the start of Go’s `link-install` action, the action itself and the remaining time until the command returned. These three parts divide the reported “after link” interval. Adding them to the total would count the wait twice. Installation covers whatever Go did in that action. It cannot tell us how much time the disk spent writing.
+
+This uses an internal Go diagnostic. Keep the original breakdown if install times are missing, malformed, ambiguous, out of order, outside the build or inconsistent with the elapsed clock. [Tests](internal/check/devloop_test.go) exercise the one-second boundary and the fallback. A missing link action still fails the check. There is no extra work between the save and its HTTP response. Live reload and the budget stay the same.
+
 ## D89. Check a returning visitor's request
 
 A fresh maintainer wrote [the blog test](blog/app/controllers/pages_test.go) to follow the two scripts linked from the posts page. On a second request the browser can reuse an unchanged script. On a stale tag it should get the current one. The test stopped at the first header read. The response could assert a known value, but the maintainer needed to send the value from the running app.
