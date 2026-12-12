@@ -1073,3 +1073,20 @@ With [review and publication](DECISIONS.md#d91-publish-the-reviewed-revision-onc
 The second direct view edit missed the Linux limit. It took 1,233 ms including 513 ms building and 697 ms linking. All 30 edits on the unchanged repeat passed. The new app reached a saved browser reply in 6.422 and 7.388 seconds respectively.
 
 The first attempt to demonstrate the missing review link on the older editor timed out in Chrome while switching authors during concurrent builds. The unchanged repeat reached the expected failure on SQLite, as did the separate PostgreSQL run. The publication check then passed on both engines.
+
+## Confirming a saved draft on a phone
+
+On a 390 × 844 viewport the review link appeared below the visible editor after saving. [The updated view](blog/app/views/drafts/index.html) shows a saved notice and one review link before the fields. [The view test](blog/app/views/drafts/index_test.go) covers new, incomplete, invalid, conflicting and cleared drafts. In Chrome 159 with phone emulation, the link was visible at 218–237 pixels from the top without scrolling. Both engines passed the standalone browser and regeneration checks.
+
+Times are median / worst of five edits in milliseconds. The first three rows are the [first publication revision](https://github.com/tramhq/tram/commit/c7598f2325ec87cda32e4850594d0b4ed5dbcd68) before moving the link. Its four proposed-merge jobs passed. The final rows are the local checks of the revised page with Go 1.27.5.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/48995516323/job/150699649283) | 737 / 754 | 710 / 738 | 846 / 976 | 775 / 802 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/48995516236/job/150699648769) | — | — | 445 / 469 | 448 / 453 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/48995516231/job/150699648748) | 1,316 / 1,366 | 1,305 / 1,364 | 1,424 / 1,490 | 1,345 / 1,393 |
+| WSL2 | 606 / 641 | 555 / 579 | 631 / 783 | 611 / 618 |
+| WSL2 new app | — | — | 478 / 484 | 464 / 3,197 |
+| WSL2 new app unchanged | — | — | 494 / 557 | 471 / 499 |
+
+The new app reached a saved reply in 3.264 seconds on GitHub and 4.492 seconds locally. The fourth live view edit in the local new app took 3,197 ms including a 3,159 ms build. Repeating the failed benchmark alone passed all ten edits and reached the reply in 5.980 seconds.

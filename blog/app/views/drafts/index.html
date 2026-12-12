@@ -4,7 +4,11 @@
   <a href="{{ routes.PostsPath() }}">← Back to posts</a>
   <section>
     <h1>My draft</h1>
-    <p>Only you can see this draft. Saving keeps it private.</p>
+    {{ if draft.Revision > 0 && (draft.Title != "" || draft.Body != "") && message == "" }}
+      <p>Saved privately. <a href="{{ routes.PublicationsPath() }}" target="_blank" rel="noopener">Review saved draft</a> in a new tab. Save again to include later edits.</p>
+    {{ else }}
+      <p>Only you can see this draft. Saving keeps it private.</p>
+    {{ end }}
     {{ if message != "" }}
       <div role="alert">{{ message }}</div>
     {{ end }}
@@ -21,8 +25,5 @@
 {{ draft.Body }}</textarea></label>
       <button>Save draft</button>
     </form>
-    {{ if draft.Revision > 0 && (draft.Title != "" || draft.Body != "") && message == "" }}
-      <p><a href="{{ routes.PublicationsPath() }}" target="_blank" rel="noopener">Review saved draft</a> in a new tab before publishing. Save first to include your edits.</p>
-    {{ end }}
   </section>
 </div>

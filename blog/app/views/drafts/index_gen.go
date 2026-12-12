@@ -15,41 +15,46 @@ func Index(token string, draft models.DraftParams, saved models.Draft, message s
 //line index.html:4
 	data0.Text(view.Text(routes.PostsPath()))
 	add1 := data0.Group()
-//line index.html:8
-	if message != "" {
-		var data1 view.Data
-//line index.html:9
-		data1.Text(view.Text(message))
-		add1(data1)
-	}
-	add2 := data0.Group()
-//line index.html:11
-	if saved.Revision != 0 {
-		var data1 view.Data
-//line index.html:13
-		data1.Text(view.Text(saved.Title))
-//line index.html:14
-		data1.Text(view.Text(saved.Body))
-		add2(data1)
-	}
-//line index.html:16
-	data0.Text(view.Text(routes.DraftsPath()))
-//line index.html:17
-	data0.Text(view.Text(token))
-//line index.html:18
-	data0.Text(view.Text(draft.Revision))
-//line index.html:19
-	data0.Text(view.Text(draft.Title))
-//line index.html:21
-	data0.Text(view.Text(draft.Body))
-	add3 := data0.Group()
-//line index.html:24
+//line index.html:7
 	if draft.Revision > 0 && (draft.Title != "" || draft.Body != "") && message == "" {
 		var data1 view.Data
-//line index.html:25
+//line index.html:8
 		data1.Text(view.Text(routes.PublicationsPath()))
+		add1(data1)
+		data0.Group() // empty else branch
+	} else {
+		add2 := data0.Group()
+		var data1 view.Data
+		add2(data1)
+	}
+	add3 := data0.Group()
+//line index.html:12
+	if message != "" {
+		var data1 view.Data
+//line index.html:13
+		data1.Text(view.Text(message))
 		add3(data1)
 	}
+	add4 := data0.Group()
+//line index.html:15
+	if saved.Revision != 0 {
+		var data1 view.Data
+//line index.html:17
+		data1.Text(view.Text(saved.Title))
+//line index.html:18
+		data1.Text(view.Text(saved.Body))
+		add4(data1)
+	}
+//line index.html:20
+	data0.Text(view.Text(routes.DraftsPath()))
+//line index.html:21
+	data0.Text(view.Text(token))
+//line index.html:22
+	data0.Text(view.Text(draft.Revision))
+//line index.html:23
+	data0.Text(view.Text(draft.Title))
+//line index.html:25
+	data0.Text(view.Text(draft.Body))
 //line index.html:2
 	return layouts.Page("My draft", templateIndex.Render(data0))
 }
@@ -58,26 +63,27 @@ var templateIndex = view.MustParse("index.html", `<div class="story">
   <a href="{{index . 0}}">← Back to posts</a>
   <section>
     <h1>My draft</h1>
-    <p>Only you can see this draft. Saving keeps it private.</p>
     {{range index . 1}}
+      <p>Saved privately. <a href="{{index . 0}}" target="_blank" rel="noopener">Review saved draft</a> in a new tab. Save again to include later edits.</p>
+    {{end}}{{range index . 2}}
+      <p>Only you can see this draft. Saving keeps it private.</p>
+    {{end}}
+    {{range index . 3}}
       <div role="alert">{{index . 0}}</div>
     {{end}}
-    {{range index . 2}}
+    {{range index . 4}}
       <h2>Last saved draft</h2>
       <p>{{index . 0}}</p>
       <p>{{index . 1}}</p>
     {{end}}
-    <form method="post" action="{{index . 3}}" autocomplete="off">
-      <input type="hidden" name="_csrf" value="{{index . 4}}">
-      <input type="hidden" name="revision" value="{{index . 5}}">
-      <label>Title<input name="title" value="{{index . 6}}"></label>
+    <form method="post" action="{{index . 5}}" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{index . 6}}">
+      <input type="hidden" name="revision" value="{{index . 7}}">
+      <label>Title<input name="title" value="{{index . 8}}"></label>
       <label>Body<textarea name="body" rows="12">
-{{index . 7}}</textarea></label>
+{{index . 9}}</textarea></label>
       <button>Save draft</button>
     </form>
-    {{range index . 8}}
-      <p><a href="{{index . 0}}" target="_blank" rel="noopener">Review saved draft</a> in a new tab before publishing. Save first to include your edits.</p>
-    {{end}}
   </section>
 </div>
 `)
