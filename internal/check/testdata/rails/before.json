@@ -10,14 +10,17 @@
   },
   "/books/coast/chapters/storm": {
     "status": 404,
+    "type": "text/plain",
     "body": "Not found"
   },
   "/books/coast/chapters/missing": {
     "status": 404,
+    "type": "text/plain",
     "body": "Not found"
   },
   "/books/coast/chapters/summit": {
     "status": 404,
+    "type": "text/plain",
     "body": "Not found"
   },
   "/books/hills/chapters/summit": {

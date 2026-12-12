@@ -83,6 +83,9 @@ class Postgres:
             REVOKE CREATE ON SCHEMA public FROM PUBLIC;
             GRANT SELECT ON books, chapters TO reader;
         """, text=True, check=True)
+        self.check_permissions(src)
+
+    def check_permissions(self, src):
         shutil.copy(Path(__file__).with_name("permissions_test.go"), src)
         test = subprocess.run(["go", "test", "-count=1", "-v", "-run", "^TestReaderPermissions$", "."],
                               cwd=src, env=dict(os.environ, **self.reader_env), text=True, stdout=subprocess.PIPE)
