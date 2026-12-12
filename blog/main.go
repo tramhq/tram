@@ -28,6 +28,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "attachments:check" {
+		return checkAttachments(ctx, os.Stdout, args[1:]...)
+	}
 	if len(args) > 0 && args[0] == "archive" {
 		return archive(ctx, args[1:], os.Stdout)
 	}
@@ -37,7 +40,7 @@ func run(ctx context.Context, args []string) error {
 	development := slices.Equal(args, []string{"author:add", "--dev"})
 	addAuthor := development || slices.Equal(args, []string{"author:add"})
 	if len(args) != 0 && !addAuthor {
-		return fmt.Errorf("usage: blog [migrate | author:add [--dev] | archive YYYY-MM]")
+		return fmt.Errorf("usage: blog [migrate | author:add [--dev] | archive YYYY-MM | attachments:check]")
 	}
 	database, err := db.Open(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
@@ -51,7 +54,7 @@ func run(ctx context.Context, args []string) error {
 	if schedule == "" {
 		schedule = "0 8 * * *"
 	}
-	store, err := attachmentStore(os.LookupEnv)
+	store, err := attachmentStore(os.LookupEnv, "var/storage")
 	if err != nil {
 		return err
 	}

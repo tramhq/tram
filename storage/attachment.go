@@ -130,10 +130,13 @@ func (a Attachment) Read(ctx Context) (Info, []byte, error) {
 	if err != nil {
 		return Info{}, nil, err
 	}
-	if !objectKey.MatchString(o.key) || !validName(o.Name) || o.Size <= 0 || o.Size > a.MaxBytes {
+	return o.read(ctx, ctx.Storage(), a.MaxBytes)
+}
+
+func (o object) read(ctx context.Context, store Store, maxBytes int64) (Info, []byte, error) {
+	if !objectKey.MatchString(o.key) || !validName(o.Name) || o.Size <= 0 || o.Size > maxBytes {
 		return Info{}, nil, errors.New("storage: invalid attachment metadata")
 	}
-	store := ctx.Storage()
 	if store == nil {
 		return Info{}, nil, errors.New("storage: no store configured")
 	}

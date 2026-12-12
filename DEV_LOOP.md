@@ -1210,3 +1210,19 @@ On WSL2 with Go 1.27.5, a new app reached a saved browser reply in 6.670 seconds
 | Repeat, edit 5 | 775 | 260 | 381 | 9 | 1,425 |
 
 Of the time in the build column, Go spent 6, 5 and 5 ms respectively after the link. Edit 4 of the repeat spent 1,305 ms before the first Go action. The next edit spent most of its time generating code. With the same code all 20 edits passed using an in-memory temporary directory and then all 20 passed again with the usual directory on disk. These results leave the earlier [3,511 ms wait](#checking-generated-model-names) unexplained.
+
+## Checking the restored attachments
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/fa01230f1a6ef9f96193171fe6d2bf37b1ec5fbf). The next three cover [PR 8](https://github.com/tramhq/tram/pull/8) on its proposed merge. The new app reached a saved browser reply in 13.89 seconds and 10.497 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49002794366/job/150723251538) | 629 / 656 | 625 / 626 | 729 / 738 | 690 / 796 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49002794290/job/150723251208) | — | — | 402 / 406 | 400 / 401 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49002902339/job/150723610025) | 682 / 717 | 661 / 671 | 725 / 767 | 695 / 700 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49002902449/job/150723610021) | — | — | 372 / 382 | 402 / 412 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49002902482/job/150723609794) | 1,323 / 1,352 | 1,307 / 1,410 | 1,441 / 1,450 | 1,333 / 1,339 |
+| WSL2 attachment check | 598 / 605 | 606 / 635 | 629 / 641 | 584 / 625 |
+| WSL2 new app | — | — | 448 / 473 | 459 / 478 |
+
+The [backup check](DECISIONS.md#d94-check-recorded-attachments-against-a-stopped-backup) passed all 30 local edits on WSL2 with Go 1.27.5. The new app reached a saved browser reply in 5.026 seconds. The separate backup and rollback checks ran outside those measurements.

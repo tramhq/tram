@@ -11,15 +11,16 @@
 | Recovery | [Retry a notification](README.md#deliver-queued-mail) after a worker fails to read the queued message. Check the [reservation and retry boundaries](DECISIONS.md#retry-mail-after-an-interrupted-read). |
 | Model names | With `posts` already present, [retry a conflicting migration](DECISIONS.md#d93-reserve-generated-package-names-before-recording-a-new-table) without leaving a broken `models` package. |
 | Rails | [Give a bookmarked chapter back to Rails](README.md#moving-one-rails-feature). Keep a members-only edition out of the guest reader. |
-| Next | Verify a stopped backup. Check the contents and post association of each attachment, including an older post a spot check might miss. |
+| Restore | Stop writers and [check the backup](README.md#match-each-attachment-to-its-post). Confirm each uploaded file is still attached to the correct post. |
+| Next | Try the installed CLI from an empty directory without a framework checkout. Have a new maintainer upgrade an existing app and check the same uploads before and after switching binaries. |
 | Earlier trials | [An installed app](#which-app-goes-where) kept its records and files through upgrades and restores across two public commits. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
-**Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. The [race detector runs alongside the blog](DECISIONS.md#run-race-tests-alongside-the-blog). Verify all five jobs on the current proposed merge. The [one-second Linux limit](DEV_LOOP.md#where-a-build-waits-after-linking) still applies to every edit. Report every miss, including on WSL2.
+**Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. The [race detector runs alongside the blog](DECISIONS.md#run-race-tests-alongside-the-blog). Verify all five jobs on the current proposed merge. The [one-second Linux limit](DEV_LOOP.md#checking-the-restored-attachments) still applies to every edit. Report every miss, including on WSL2.
 
-**Try next.** Check the clean checkout with `go -C blog tool tram generate --check`. Run `go run ./internal/check devloop viewloop watchloop`. When a direct edit takes a second or longer, [locate the delay after linking](DECISIONS.md#account-for-time-after-linking). A source write, a build and a restart can all make a save feel slow.
+**Try next.** Verify the submitted blog with `go -C blog tool tram generate --check` before running anything that regenerates it. With Chrome and a [dedicated PostgreSQL database](README.md#checks), run `go run ./internal/check attachments` to check both engines. Check why [a file can still be wrong](DECISIONS.md#d94-check-recorded-attachments-against-a-stopped-backup) when every download works.
 
 ## Which app goes where
 

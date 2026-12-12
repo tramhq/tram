@@ -9,19 +9,30 @@ import (
 )
 
 func TestAttachmentStore(t *testing.T) {
+	t.Run("server", func(t *testing.T) { testAttachmentStore(t, "var/storage") })
+	t.Run("check", func(t *testing.T) { testAttachmentStore(t, "") })
+}
+
+func testAttachmentStore(t *testing.T, defaultRoot string) {
 	configure := func(env map[string]string) (storage.Store, error) {
 		return attachmentStore(func(name string) (string, bool) {
 			value, set := env[name]
 			return value, set
-		})
+		}, defaultRoot)
 	}
-	for root, want := range map[string]string{"": "var/storage", "custom": "custom"} {
-		env := map[string]string{}
-		if root != "" {
-			env["BLOG_STORAGE_ROOT"] = root
-		}
+	for _, env := range []map[string]string{nil, {"BLOG_STORAGE_ROOT": ""}} {
 		got, err := configure(env)
-		if err != nil || got != (storage.Local{Root: want}) {
+		if defaultRoot == "" {
+			if err == nil || got != nil {
+				t.Fatalf("expected explicit storage choice, got %v, %v", got, err)
+			}
+		} else if err != nil || got != (storage.Local{Root: defaultRoot}) {
+			t.Fatalf("server default: %v, %v", got, err)
+		}
+	}
+	for _, root := range []string{"var/storage", "custom"} {
+		got, err := configure(map[string]string{"BLOG_STORAGE_ROOT": root})
+		if err != nil || got != (storage.Local{Root: root}) {
 			t.Fatalf("local root %q: %v, %v", root, got, err)
 		}
 	}
