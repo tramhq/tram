@@ -910,6 +910,14 @@ This extends the check on the route used by the blog archive. A production proxy
 
 **Evidence and limits.** On each engine the [exercise](internal/check/testdata/rails/README.md#when-rails-changes-who-can-read-a-chapter) made 17 comparisons of 24 addresses. The other book’s chapter with the same slug stayed public. Removing either condition made the [isolated test](internal/check/testdata/rails/reader/main_test.go) fail. Independent SQLite checks also caught a wrong serving app behind a matching 404, a changed media type, a public cache directive and sensitive fixture text split across markup. The Rails migrations and Rack requests are real. The cookie and local gateway are test fixtures. Sequential requests and checks for specific phrases cannot establish behavior for production sessions, caches, concurrent handoffs or arbitrary private content.
 
+### Finish assigned requests before stopping the reader
+
+**Confirmed in the [chapter rehearsal](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way).** After the gateway selected Tram for a guest, we paused the request before opening the connection. The route switched back to Rails. Every new probe succeeded, but stopping the old binary at that point produced a 502 for the waiting guest. The routing rule was already correct. This is separate from leaving a stale rule behind.
+
+On SQLite and PostgreSQL the first guest received the public chapter from Tram when the old reader stayed alive until the response completed. A new guest and member reached Rails while the first request waited. Only after that response and shutdown did Rails change the chapter’s audience. The [access checks](#change-who-may-follow-a-rails-bookmark) still apply.
+
+The local switch coordinates one request with events. There is no fixed grace period that this test could justify. A real gateway may queue, retry or reassign work differently. The test covers neither a request that overlaps a policy write nor the behavior of a production proxy. This refines the return to Rails in D71 under sections 1 and 4.
+
 ## D72. Give the chapter reader limited access on PostgreSQL
 
 **Decision from the database trial.** The reader's original SQLite query used `published = 1`. In a real PostgreSQL probe it failed because a boolean is not an integer. A chapter handoff should preserve the old data and publication rule on either database. Select published rows with `= TRUE` and bind the two slugs with numbered parameters. Prove that the same application query works on both. Keep it in the app. Nothing here justifies teaching the Tram migrator about a foreign schema.

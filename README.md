@@ -183,7 +183,7 @@ The [Rails controller](internal/check/testdata/rails/library.rb) defines the sta
 
 Now the publisher keeps the chapter published but restricts it to members. The old reader still compiles. On disposable data it returns the private edition on all four bookmarks. [Follow the change in access](internal/check/testdata/rails/README.md#when-rails-changes-who-can-read-a-chapter) to see when to hand the route back. With the updated reader, a guest gets 404 and Rails still serves the page to a member. Requests with cookies or an Authorization header stay with Rails.
 
-The local [reader](#keep-an-existing-link) opens SQLite read-only or uses a PostgreSQL role with permission to read only books and chapters. Rails owns every write. This trial uses invented data and sequential requests. It leaves real traffic, user sessions and handing over writes untested.
+The local [reader](#keep-an-existing-link) opens SQLite read-only or uses a PostgreSQL role with permission to read only books and chapters. Rails owns every write. On invented data, [a request assigned before the switch](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) got a 502 even as new visits succeeded. Wait for assigned requests to finish before stopping the old reader. Real traffic, user sessions and handing over writes remain untested.
 
 [Build and test the reader before connecting to Rails](internal/check/testdata/rails/README.md#build-the-reader-without-access-to-rails). [Choose a separate migration target](#choose-a-migration-target) for new tables. [D61](DECISIONS.md#d61-compare-a-moved-read-with-the-old-rails-behavior) records the first trial. [D69](DECISIONS.md#d69-give-an-existing-bookmark-a-typed-route) covers the move to generated routing.
 

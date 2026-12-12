@@ -1251,3 +1251,17 @@ The [parallel jobs](DECISIONS.md#run-race-tests-alongside-the-blog) first ran on
 | [4](https://github.com/tramhq/tram/pull/4/checks) to [9](https://github.com/tramhq/tram/pull/9/checks) | 355, 344, 397, 317, 379, 366 | 360.5 s | 793 |
 
 The median wait fell by almost three minutes while median total runner time rose by 12 seconds. The sample is small. The changes, runners and cache contents varied. Keep the race checks in parallel and watch for regressions in the full wait.
+
+## Finishing an assigned request
+
+The first two rows cover [the preceding merge](https://github.com/tramhq/tram/commit/1c758403e365449a3d417122628fb82bd5e63be4). The next three cover [PR 10](https://github.com/tramhq/tram/pull/10) on its proposed merge. The new app reached a saved browser reply in 4.617 seconds and 13.251 seconds respectively. Entries are median / worst milliseconds across five edits. The one-second limit applies to each Linux edit. Windows reports timings.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| [GitHub Linux on main](https://github.com/tramhq/tram/actions/runs/49004377019/job/150728359258) | 498 / 530 | 471 / 485 | 540 / 574 | 510 / 529 |
+| [GitHub new app on main](https://github.com/tramhq/tram/actions/runs/49004377021/job/150728359238) | — | — | 458 / 493 | 455 / 470 |
+| [GitHub Linux](https://github.com/tramhq/tram/actions/runs/49004541549/job/150728899639) | 549 / 566 | 525 / 530 | 598 / 613 | 571 / 590 |
+| [GitHub new app](https://github.com/tramhq/tram/actions/runs/49004541520/job/150728899177) | — | — | 374 / 379 | 375 / 383 |
+| [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49004541535/job/150728899492) | 1,413 / 1,442 | 1,370 / 1,395 | 1,566 / 1,601 | 1,461 / 1,500 |
+
+The [assigned request](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) is a correctness check in the optional Rails comparison. It adds no work to the timed edits. In a separate clean copy both fixture databases passed all 17 comparisons of 24 links and both shutdown orders. One earlier reviewer run on a prototype reached the assertions and then hit the ten-second Rails container shutdown timeout. The isolated repeat exited cleanly.

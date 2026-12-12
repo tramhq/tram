@@ -33,18 +33,31 @@ Every pass compares the serving app, status and base media type. For HTML it com
 
 The replay checks for two faults during this first move. Leaving just `ferry.html/` on Tram during rollback returns matching content from the wrong app. After shutdown the same stale rule returns 502. Removing the publication filter in the temporary reader must make its test catch a draft returned with status 200.
 
+## When a request is already on its way
+
+A guest opens `/books/coast/chapters/ferry.html/`. The gateway chooses Tram, but has yet to connect. Return all new requests to Rails. A new guest and a member both see the public chapter on Rails. What happens to the first guest?
+
+| When Tram stops | First guest | New guest and member |
+| --- | --- | --- |
+| As soon as the route changes | Gateway error 502 | Rails 200 |
+| After the assigned read finishes | Tram 200 | Rails 200 |
+
+The [replay](replay.py) starts the previous binary for one public bookmark in two separate trials before the migration. It holds the first guest at the gateway and checks both orders. The route can be correct and the old reader can have no active connections, yet stopping it can still break a bookmark. Check for work the gateway has already assigned. A successful new request alone cannot tell you when to stop.
+
+Return new requests to Rails first. Let assigned reads finish while the chapter is still public. Stop the earlier reader before changing who can see the chapter. Then check the guest and member responses below.
+
 ## When Rails changes who can read a chapter
 
 The publisher wants a members-only edition of a chapter readers have already bookmarked. It will stay published. A reader that checks only `published` can still run and give the wrong answer.
 
 The replay builds the [current reader](reader/app/models/chapter.go) before starting Rails. It also builds the first version in a temporary copy by removing the membership condition. The [isolated test](reader/main_test.go) must catch each missing condition with a 200 where it expected a 404. The first move above uses the earlier binary and the original schema.
 
-1. Return all bookmarks to Rails and stop the earlier reader before the [Rails migration](migrate/20240101000000_add_members_only_to_chapters.rb) adds the column. Rails restricts the ferry chapter and gives it a new title and text. Existing guest bookmarks must now return 404. A member still sees the revised chapter.
+1. Return all bookmarks to Rails, finish assigned reads and stop the earlier reader before the [Rails migration](migrate/20240101000000_add_members_only_to_chapters.rb) adds the column. Rails restricts the ferry chapter and gives it a new title and text. Existing guest bookmarks must now return 404. A member still sees the revised chapter.
 2. On disposable data only, start the earlier reader again and probe it directly. It must expose the exact members-only edition at all four addresses while the visitor address still gives a guest the Rails 404. Stop that reader.
 3. Check all 24 addresses directly against the current reader before moving guest requests. At the visitor address, check the four bookmarks again with a member cookie, an invalid cookie and an Authorization header. All three stay on Rails. Only the member gets the chapter. Check for the fixture’s draft and members-only titles and sentences in the raw body, decoded HTML source and joined text nodes. This includes the public chapter with the same slug in another book.
 4. Reopen and restrict the chapter again while the current reader runs. Hand the links back to Rails with the restriction in force. Verify them before and after stopping the reader. Keep the new policy during rollback.
 
-The [Rails fixture](library.rb) switches policy in one Rack process and uses an invented cookie to represent a member. This sequential comparison checks selected header values, HTML fields and exact private phrases. It does not exercise real sign-in, a browser cache, in-flight requests or a production gateway. Snapshots cannot rule out transient writes or changes to SQLite side files.
+The [Rails fixture](library.rb) switches policy in one Rack process and uses an invented cookie to represent a member. The comparison checks selected header values, HTML fields and exact private phrases. It does not exercise real sign-in, a browser cache, a request overlapping a policy write or a production gateway. Snapshots cannot rule out transient writes or changes to SQLite side files.
 
 ## Try the same handoff on PostgreSQL
 
