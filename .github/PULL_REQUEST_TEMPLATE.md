@@ -2,6 +2,8 @@
 
 <!-- Show one before-and-after example, the command or URL to try and the expected result. Link the app file or check. Explain a design choice if one changed. -->
 
+<!-- For a design change, what becomes easier for the next maintainer? What repeated work or failure can the framework prevent? If compatibility is temporary, how can the app retire it? -->
+
 ## What could go wrong
 
 <!-- Name the most important failure someone tried to provoke. Describe what happened on the old and new versions, what the reviewer found and how to reproduce it. -->

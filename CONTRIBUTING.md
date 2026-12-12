@@ -14,6 +14,7 @@ For a suspected vulnerability, follow the [private reporting instructions](SECUR
 ## What is welcome right now
 
 * **Bug reports.** Something in the repo does not do what the docs or the reference app say it does.
+* **Adoption blockers.** Bring a task that is hard to build, maintain, operate or move to Tram. Tell us what a successful outcome looks like. A public example or invented case is enough.
 * **Design feedback.** A decision in `DECISIONS.md` that looks wrong, or a case the vision does not cover. Name the section or decision number you are talking about.
 * **Questions.** If the vision or a decision is unclear, that is a bug in the docs.
 
@@ -21,7 +22,7 @@ Open an issue for non-security reports, feedback and questions. Remove credentia
 
 ## Pull requests
 
-Review [what works on main](NEXT.md#evidence-and-open-choices), open an issue and wait for a reply before writing code. Describe the change you’d like to see in the [blog](blog/) and how someone else could check it.
+Review [what works on main](NEXT.md#evidence-and-open-choices), open an issue and wait for a reply before writing code. Describe the outcome and how someone else could check it in the [blog](blog/) or a small reproducible exercise.
 
 ## Rules for every change
 
@@ -31,7 +32,7 @@ These apply to people and to agents.
 2. **Do not edit `VISION.md`.** It changes only when the maintainer changes it. Propose changes in an issue.
 3. **Never weaken a check to make work pass.** If a check is wrong, change it in the open and say why.
 4. **Regenerate from source.** [Check the submitted files](README.md#check-a-change-before-testing-it) first. Change the input or [the generator](internal/generate/), run the [regeneration command](README.md#regenerate-the-app) and include the generated changes for review. Never edit a file marked `Code generated ... DO NOT EDIT.` by hand.
-5. **Show it in the reference app.** A change is finished when the reference app does something it could not do before, or does the same thing with less app code.
+5. **Show the improvement.** Use the blog for everyday app code. For promises about maintenance, scale, upgrades or adoption, show the behavior with a check that can fail. Keep the existing checks passing. See [sections 4 and 13](VISION.md#4-the-reference-app-the-golden-path-executable).
 6. **Keep the checks passing.** For a generator change, run `go run ./internal/check test d3 cgo` at the repository root. This checks both modules, broken builds and regeneration. See [checks](README.md#checks) for PostgreSQL setup and the full suite.
 
 ## License

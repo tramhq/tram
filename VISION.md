@@ -4,11 +4,15 @@
 
 ## 1. North Star
 
-Tram is a **framework dub** of Ruby on Rails in Go—not a literal port, and not a loose collection of Go libraries.
+Tram is a **framework dub** of Ruby on Rails in idiomatic Go. Our ambition is to preserve the extraordinary productivity of Rails throughout the life of an application, from the first afternoon to the day someone inherits it fifteen years later.
 
-It translates 20 years of Rails's full-stack opinions ("Convention over Configuration", "The One Person Framework") into **idiomatic, compiled Go**. A Rails developer should immediately recognize the directory layout, CLI workflow, and mental model; a Go developer should recognize clean, readable, statically typed Go with no hidden runtime magic.
+Extend the **One Person Framework** to the next person, too. Keep the full-stack conventions that let one person build and ship an entire application. A Rails developer should recognize the layout, the CLI and the way the pieces fit together. A Go developer should recognize the code. Use Go’s types and compiler to catch mistakes early. Use its concurrency and tooling to keep more of the application in one executable. Let applications grow in traffic and in code without losing the simplicity that made them productive.
 
-Design Tram for a future where agents do most of the work of building and maintaining software. A fresh agent should be able to understand an app, change it and show a person what changed and how it was verified. Over time, teams should be able to move even large, long-lived Rails apps to Tram one feature at a time, preserving their data and behavior, with a way back at each step.
+Learn from the best examples of how Rails applications are built and the hardest lessons of how they age. When teams keep solving the same problem, ask what the framework could have done from the beginning to prevent it. Make the complexity that remains easy to find, understand and verify.
+
+Design for a future in which people direct the work and agents do much of the implementation. A new maintainer, human or agent, should be able to trace a request, change a rule and show how they know the change is correct.
+
+Give teams with large, long-lived Rails applications a path to the same advantages. They should be able to move one feature at a time, keep shipping and turn back safely. Preserve the data and behavior users depend on. Help the team retire old workarounds. Once a feature has moved, **the next change should be as straightforward as if the feature had started in Tram.**
 
 ### The Core Promise
 Build, test, and deploy a full-stack web application—database, migrations, background jobs, mailers, file storage, real-time UI updates, and auth—as a **single static binary** with sub-second dev reloads.
@@ -17,7 +21,9 @@ Build, test, and deploy a full-stack web application—database, migrations, bac
 
 ## 2. The Central Problem
 
-Almost every hard design decision in this project comes from one fact: **Rails decides late, Go decides early.**
+For each Rails convention, start with the work it saves the developer. What becomes difficult as the app grows? Which part could Go make simpler, cheaper or impossible to get wrong? Keep the convenience even when the implementation changes completely.
+
+One difference shapes many of those decisions. **Rails decides late, Go decides early.**
 
 Rails feels effortless because Ruby resolves things at runtime. Classes can be reopened from anywhere, so the framework adds methods to your model. Constants load by name. A model learns its columns by asking the database. There is no build step, so a half-finished app still boots, and `rails db:migrate` runs inside the same app it is about to change.
 
@@ -121,12 +127,13 @@ func TestCreateInvoice(t *testing.T) {
 
 ## 4. The Reference App (The Golden Path, Executable)
 
-The golden path is only real when it compiles. The repo carries one reference app: the blog from the acceptance benchmark (section 10). It is the vision in executable form.
+The blog from section 10 is the reference for ordinary application code. Keep the one-person experience visible even as we learn from larger applications.
 
 * **It exists before the generators do.** Its first version is written by hand, including every file the generators will later emit. Writing it by hand is how the questions in section 2 get answered: the compiler says where types must live and who can import whom, and walking the CLI steps shows what happens when the app is stale.
 * **The hand-written output is the generators' target.** A generator is done when it reproduces those files exactly from a clean repo.
 * **It builds and passes on every commit**, on SQLite and on PostgreSQL.
-* **Progress is measured in it.** Every piece of work ends with the reference app doing something it could not do before, or doing the same thing with less app code. Work that cannot be shown there is not finished.
+* **Show everyday work in the blog.** A change to the ordinary development experience lets the blog do something new or do the same thing with less app code.
+* **Test other promises where they can break.** For maintainability, scale, upgrades or adoption, use the smallest reproducible exercise that exposes the problem (section 13). Keep the blog passing. A new app should need no setup for infrastructure it does not use.
 * **It grows with the phases.** Phase 2 and Phase 3 features are added to the same app, not to new examples.
 
 If the reference app and this doc disagree about what app code looks like, one of them is wrong. Resolve it and log it; don't build on the disagreement.
@@ -211,7 +218,7 @@ To prevent architectural drift, explicitly reject:
 
 Build in vertical slices. Do not start Phase N+1 until Phase N passes its acceptance benchmark.
 
-The table lists what must exist by the end of each phase. It is not a work breakdown. Within a phase, cut the work so that each slice passes thinly through every row it needs and ends with the reference app visibly doing more. Do not finish one row in isolation and integrate at the end.
+The table sets the minimum for each phase. Each slice crosses the rows needed to deliver one visible outcome. Keep proving the phase journeys in the blog. Beyond those requirements, prioritize the hardest unproven promises in sections 1 and 13. Preventing a recurring problem in a mature app can matter more than matching another Rails feature.
 
 *Why:* subsystems built apart agree with their own tests and disagree with each other, and the disagreements show up last, when they cost the most. A thin slice through every row shows them first.
 
@@ -236,15 +243,25 @@ The table lists what must exist by the end of each phase. It is not a work break
 
 Most design questions are not answered in this doc, and are not meant to be. When one comes up:
 
-1. **Write the app code first.** In the reference app, write the code you want a user to write. Don't design internals until that reads right.
+1. **Write the app code first.** Show the desired code or command in the blog or the relevant exercise (section 4). For an existing app, describe the destination and the steps needed to get there separately.
 2. **Make it compile for real.** Trace every name in it to a package. The compiler will tell you things a design sketch won't (section 2, questions 1 to 3).
 3. **Walk the workflow from a clean repo.** Run the CLI steps a user would run, in order, and look at the state between each step. Does the app build? If not, does the next command still work? (section 2, question 4)
-4. **Name the guarantee before the mechanism.** Say what the user can rely on. Then check that it holds on SQLite and on PostgreSQL. A different mechanism per database is fine; different behaviour is not.
+4. **Name the guarantee before the mechanism.** Check database features on SQLite and PostgreSQL. For an additional adapter, check each operation it claims on that system too. Reading a source owned by another app proves only that read. Schema ownership, writes, jobs and recovery each need their own evidence.
 5. **Check it against every invariant, not only the nearest one.** Contradictions between two promises are where the real decisions hide.
 6. **If two valid designs remain, use the tie-breakers below, in order.**
 7. **Log it** in `DECISIONS.md`: the question, the options, the choice, and the part of this doc it follows from.
 
-A decision is cheap to change while only the reference app depends on it, and expensive once generators and parallel work depend on it. So make the structural decisions (where types live, who imports whom, what each command needs in order to run) early and on purpose, in the reference app, before work fans out.
+Make structural decisions in the example before generators and parallel work depend on them. Show where types live, who imports whom and what each command needs to run.
+
+### Learn from the life of an application
+
+Study how people build with Rails, how they change the result years later and what they have to operate. Use public Rails reference apps to judge the experience. Learn from published engineering accounts and from users who bring a concrete task, constraint or failure. Recreate the relevant behavior with public examples or invented data.
+
+One credible blocker is enough to investigate. Where it affects a design decision, answer the relevant questions in that decision.
+
+* What work should the developer get for free? Look for a convention, a compile-time check or a simpler way to run the app that removes the recurring problem.
+* Can someone working from the app alone find the rule, see its effects and test a change? Keep product rules in ordinary Go. Make the safe path the easiest one to discover.
+* What would a team choose if it started today? A lasting need can justify a default or optional adapter. When two systems must coexist, identify the temporary code, the last safe rollback point and how the team can remove it.
 
 ### Tie-Breakers
 
@@ -254,7 +271,7 @@ When two valid designs conflict, resolve in this exact priority order:
 2. **Compile-time safety** over dynamic brevity (catch typos in columns, routes, and templates at build time).
 3. **Conventions** over configuration flags (provide one obvious default; expose escape hatches only when real use cases demand them).
 4. **Go idioms** over Ruby syntax mimicry (preserve Rails's *concepts*, express them in natural Go).
-5. **Fast dev rebuilds** over micro-benchmark throughput (Go is already fast enough; never sacrifice compile speed for marginal runtime gains).
+5. **Fast dev rebuilds** over micro-benchmark throughput. A missed budget on a representative workload is a failed check. Tie-breakers apply only after both designs meet the agreed guarantees.
 
 ---
 
@@ -279,3 +296,17 @@ An executable check runs the reference blog on SQLite and PostgreSQL. An author 
 ## 12. Phase 3 acceptance in the blog
 
 An executable check runs the blog on SQLite and PostgreSQL. Two readers of the same post see a new reply exactly once without refreshing. Readers of other posts do not receive it. Repeated reads hit the cache, new replies and attachments appear immediately, and private controls and form tokens stay private. Verify both the in-memory and database caches. A container built from the generated Dockerfile runs the static binary on `scratch`, serves its assets and keeps posts and files across a restart.
+
+---
+
+## 13. The 15-Year-Old App
+
+Section 10 asks how quickly one person can start. This companion asks whether the next person can still ship a change with confidence. It applies equally to applications built in Tram and those moving from Rails. Grow the evidence one claim at a time. Keep the phase checks and release requirements above.
+
+* **Inherit it.** Give a fresh maintainer the app, its own tools and a feature request. Can they find the rule, change it and demonstrate the relevant failure and fix without the original author's explanation? Try this with people and with agents. Turn recurring points of confusion into checks of the app, tooling or documentation.
+* **Grow the codebase.** Repeat the same small change as unrelated features accumulate. Track what must be understood, regenerated, rebuilt and retested. Measure edit-to-response time separately from a cold build. Investigate unrelated files or packages that the change forces the maintainer to touch.
+* **Run it under pressure.** Exercise web requests and background work together. State the dataset, workload, environment and budgets before claiming capacity. Compare baseline, steady traffic, a burst and recovery from a failure. Check correctness, completed work, tail latency, queue delay and resource use. Examine how one busy customer affects others.
+* **Evolve it in place.** Upgrade with existing data and active work. Show which operations can return to the previous version safely and what happens to changes already accepted. Prove recovery.
+* **Join it from Rails.** Move a feature while the old app keeps shipping. Prove the handoff in both directions. Then complete the move on disposable data, remove the temporary path and make the next change. Compare that work with the same change in a feature built directly in Tram.
+
+Each claim needs evidence that would expose a regression. Label the limits of an experiment. A measured baseline gives us the next question. A promise requires a check that can fail.
