@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"syscall"
 
 	blogjobs "example.com/blog/app/jobs"
 	_ "example.com/blog/db/migrate"
@@ -67,6 +68,8 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("BLOG_CACHE must be memory or database")
 	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+	defer stop()
 	return jobs.Serve(ctx, os.Getenv("ADDR"), database, handler,
 		jobs.Cron(schedule, blogjobs.EditorDigest))
 }

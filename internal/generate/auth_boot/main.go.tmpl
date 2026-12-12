@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"syscall"
 
 	_ "APP/db/migrate"
 	"APP/db/setup"
@@ -41,5 +42,7 @@ func run(ctx context.Context, args []string) error {
 	if addAccount {
 		return auth.AddAccount(ctx, database, development)
 	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+	defer stop()
 	return jobs.Serve(ctx, os.Getenv("ADDR"), database, router.New(database))
 }

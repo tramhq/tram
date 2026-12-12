@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"slices"
 )
@@ -31,7 +32,13 @@ func deployedBlog(ctx context.Context, dir string, useBrowser bool) error {
 		if err != nil {
 			return err
 		}
-		defer func() { err = errors.Join(err, s.stop(), s.verifyStopped()) }()
+		defer func() {
+			// The SIGTERM check waits for the process itself.
+			if s.cmd.ProcessState == nil {
+				err = errors.Join(err, s.stop())
+			}
+			err = errors.Join(err, s.verifyStopped())
+		}()
 		author, token, err := signIn(ctx, s, binary, database, rand.Text())
 		if err != nil {
 			return err
@@ -65,7 +72,13 @@ func deployedBlog(ctx context.Context, dir string, useBrowser bool) error {
 			}
 			return browserComment(ctx, s, path+"/comments")
 		}
-		return compareArchive(ctx, s, binary, database)
+		if err := compareArchive(ctx, s, binary, database); err != nil {
+			return err
+		}
+		if runtime.GOOS == "linux" {
+			return replyDuringShutdown(ctx, s, binary, database, path)
+		}
+		return nil
 	})
 }
 

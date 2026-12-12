@@ -1,6 +1,8 @@
 package generate
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +67,57 @@ func TestAuthBoot(t *testing.T) {
 	next := newSeedPlan(plan.root)
 	if _, err := authBoot(next, "example.com/blog", false); err != nil || len(next.next) != 0 {
 		t.Fatalf("second plan %v, %v", next.next, err)
+	}
+}
+
+func TestAuthBootBeforeSIGTERM(t *testing.T) {
+	// Pin both 48abc44 originals without duplicating the templates.
+	previous := func(src, serve, digest, ending string) string {
+		t.Helper()
+		src = strings.ReplaceAll(src, "\r\n", "\n")
+		if !strings.Contains(src, "signal.NotifyContext(ctx, syscall.SIGTERM)\n\tdefer stop()\n\treturn "+serve) {
+			t.Fatalf("missing SIGTERM handling before %s", serve)
+		}
+		old := beforeSIGTERM(src)
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(old))) != digest {
+			t.Fatal("no longer reproduces main.go from 48abc44")
+		}
+		return lineEndings(old, ending)
+	}
+	for _, ending := range []string{"\n", "\r\n"} {
+		plan := bootPlan(t)
+		src, err := plan.root.ReadFile("main.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := previous(string(src), "app.Serve", "53292974f0c8bdf1ed301597d285b1c8b225d11ece5fc305118981a14fdfc2a4", ending)
+		if err := plan.root.WriteFile("main.go", []byte(old), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := authBoot(plan, "example.com/blog", false); err != nil {
+			t.Fatal(err)
+		}
+		auth := plan.next["main.go"]
+		if auth != lineEndings(strings.ReplaceAll(auth, "\r\n", "\n"), ending) {
+			t.Fatal("changed line endings during auth installation")
+		}
+		if _, err := plan.apply(t.Context(), "example.com/blog"); err != nil {
+			t.Fatal(err)
+		}
+		installed := previous(auth, "jobs.Serve", "cbfaa517f789d08e46eb198fd8084973d4cb26f6ced46267f4924f0bbc1d1821", ending)
+		if err := plan.root.WriteFile("main.go", []byte(installed), 0644); err != nil {
+			t.Fatal(err)
+		}
+		next := newSeedPlan(plan.root)
+		if _, err := authBoot(next, "example.com/blog", false); err != nil || len(next.next) != 0 {
+			t.Fatalf("second plan %v, %v", next.next, err)
+		}
+		for _, custom := range []string{old, installed} {
+			if err := plan.root.WriteFile("main.go", []byte(custom+"// mine"+ending), 0644); err != nil {
+				t.Fatal(err)
+			}
+			expectCustomStartup(t, plan.root, "main.go", "syscall.SIGTERM")
+		}
 	}
 }
 

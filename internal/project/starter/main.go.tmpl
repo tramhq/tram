@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"syscall"
 
 	_ "APP/db/migrate"
 	"APP/internal/router"
@@ -33,5 +34,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	defer database.Close()
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+	defer stop()
 	return app.Serve(ctx, os.Getenv("ADDR"), router.New(database))
 }
