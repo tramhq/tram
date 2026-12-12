@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"example.com/blog/app/controllers"
+	"example.com/blog/app/models"
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/view"
 )
@@ -37,6 +38,9 @@ func archive(ctx context.Context, args []string, stdout io.Writer) error {
 	page, err := controllers.ArchivePage(archiveContext{ctx, database}, date)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("archive: no posts for %s", args[0])
+	}
+	if errors.Is(err, models.ErrArchiveTime) {
+		return errors.New("archive: invalid created_at, expected a timestamp or UTC text in YYYY-MM-DD HH:MM:SS format with optional six-digit microseconds")
 	}
 	if err != nil {
 		return errors.New("archive: cannot read posts, check access to id, title and created_at")

@@ -218,7 +218,9 @@ CGO_ENABLED=0 go -C blog build -o blog .
 DATABASE_URL=blog/tram.sqlite3 ./blog/blog archive 2024-02
 ```
 
-The command prints the same HTML as `/archive/2024/02`, including links back to the site. It starts no server or workers and runs no migrations. It fails for an empty month. Use it only for a source where **every matching post is public** and `posts(id, title, created_at)` has the blog's meaning and types. It cannot infer another publication's rules. [D77](DECISIONS.md#d77-open-an-existing-database-for-one-read) explains the checks.
+The command prints the same HTML as `/archive/2024/02`, including links back to the site. It starts no server or workers and runs no migrations. It fails for an empty month. Use it only for a source where **every matching post is public** and `posts(id, title, created_at)` has the blog's meaning and types. It cannot infer another publication's rules. Check that the site serves `/posts/{id}` before using these links. [D77](DECISIONS.md#d77-open-an-existing-database-for-one-read) explains the checks.
+
+The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/archive.go) reads nearby dates to handle offsets. It prints no partial page on failure.
 
 ### Choose a migration target
 
