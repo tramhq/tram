@@ -88,7 +88,6 @@ jobs:
     permissions:
       actions: read
       contents: write
-      pull-requests: write
     env:
       BRANCH: openwiki/run-${{ github.run_id }}
     steps:
@@ -132,8 +131,12 @@ jobs:
       - name: Open the documentation pull request
         if: steps.branch.outputs.ready == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.OPENWIKI_PR_TOKEN }}
         run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::Set OPENWIKI_PR_TOKEN for automatic PRs. Use the comparison link in the summary for this run."
+            exit 0
+          fi
           url=$(gh api "repos/$GITHUB_REPOSITORY/pulls?base=main&head=tramhq:$BRANCH&state=open" --jq '.[0].html_url // empty')
           if [[ -z "$url" ]]; then
             url=$(gh api "repos/$GITHUB_REPOSITORY/pulls" --method POST --jq .html_url \
