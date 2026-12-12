@@ -35,6 +35,9 @@ func validateTables(tables map[string][]schema.Column, routes route.Map) error {
 			}
 		}
 	}
+	if err := schema.CheckModelNames(tables, nil); err != nil {
+		return fmt.Errorf("%w: %w", ErrModelFields, err)
+	}
 	if err := schema.CheckSelectors(tables, nil); err != nil {
 		return fmt.Errorf("%w: %w", ErrModelFields, err)
 	}

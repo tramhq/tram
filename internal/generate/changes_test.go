@@ -1,6 +1,8 @@
 package generate
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -238,5 +240,52 @@ func TestSelectorConflicts(t *testing.T) {
 	tables["posts"][3].Name = "word_count"
 	if err := validateTables(tables, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestModelNameConflicts(t *testing.T) {
+	id := schema.Column{Name: "id", Type: "integer", PrimaryKey: true}
+	for _, tc := range []struct{ first, second, name string }{
+		{"posts", "post_querys", "PostQuery"},
+		{"posts", "postss", "Posts"},
+		{"id_cards", "i_d_cards", "IDCard"},
+	} {
+		tables := map[string][]schema.Column{tc.first: {id}, tc.second: {id}}
+		if err := validateTables(tables, nil); err == nil || !strings.Contains(err.Error(), "models."+tc.name) {
+			t.Errorf("expected collision on %s, got %v", tc.name, err)
+		}
+	}
+	// A child collection is a method, so models.PostParams is free for posts.
+	tables := map[string][]schema.Column{
+		"posts":       {id},
+		"post_params": {id, {Name: "post_id", Type: "integer", References: "posts"}},
+	}
+	if err := validateTables(tables, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConflictingModelDump(t *testing.T) {
+	dir := copyBlog(t)
+	in, err := readInput(os.DirFS(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Tables["post_params"] = in.Tables["posts"]
+	data, err := json.Marshal(in.Tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "db/schema.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, generate := range []func(context.Context, string) error{Check, Run} {
+		err := generate(t.Context(), dir)
+		if err == nil || !strings.Contains(err.Error(), "post_params and posts conflict on models.PostParams") {
+			t.Errorf("expected conflicting declarations, got %v", err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app/models/post_param_gen.go")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected generated model: %v", err)
 	}
 }
