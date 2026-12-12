@@ -1,0 +1,25 @@
+{{ view Index(token string, draft models.Draft, message string) }}
+{{ layout layouts.Page("Review saved draft") }}
+<div class="story">
+  <section>
+    <h1>Review saved draft</h1>
+    {{ if message != "" }}
+      <div role="alert">{{ message }}</div>
+      <p>To keep unsaved edits, return to the original tab and save them there.</p>
+    {{ else }}
+      <p>This copy is private. Unsaved edits in the other tab won’t be included.</p>
+      <article>
+        <h2 style="white-space: pre-wrap">{{ draft.Title }}</h2>
+        <p>{{ draft.Body }}</p>
+      </article>
+      <form method="post" action="{{ routes.PublicationsPath() }}" autocomplete="off">
+        <input type="hidden" name="_csrf" value="{{ token }}">
+        <input type="hidden" name="draft_id" value="{{ draft.ID }}">
+        <input type="hidden" name="revision" value="{{ draft.Revision }}">
+        <p>Anyone will be able to read and download this post. Publishing clears your saved draft.</p>
+        <button>Publish saved draft</button>
+      </form>
+    {{ end }}
+  </section>
+  <a href="{{ routes.DraftsPath() }}">Open editor in this tab</a>
+</div>

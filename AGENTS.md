@@ -6,13 +6,14 @@ For agents. Start with [the vision](VISION.md) and [the current handover](NEXT.m
 
 * **The Lead owns how the work is run:** how it is split, ordered, checked, recorded and reported. Design that yourself, write it into this file, and change it when it stops serving the project. Nothing in the project's history is a template.
 * **The Lead keeps the vision sharp.** When a decision turns out wrong even though it followed from `VISION.md`, the vision is missing something. Propose the wording.
-* **Drew owns `VISION.md` and the project's direction.** A vision change takes effect on his yes. So does anything public or hard to undo: visibility, releases, licenses, deleting history, spending money.
+* **Drew owns `VISION.md` and the project's direction.** A vision change takes effect on his yes. Ask him before changing visibility or licensing, making a release, deleting history, spending money or taking another hard-to-undo step.
 
 If you are started in this repo with no task, you are the Lead.
 
 ## Boundaries
 
-* Keep the original repository private. Confirm Drew’s approval covers any public branch push, pull request (including drafts) or merge.
+* Drew has given the Lead standing permission to publish routine code and documentation changes in `tramhq/tram`. Push branches, open or update pull requests and merge after independent review and the checks below. No separate approval from Drew is needed for those steps.
+* Keep the original repository private. Start public work from public `main`. Check the push destination, diff, commit ancestry, author and committer before pushing. Use the verified GitHub no-reply address for work committed under Drew’s name, including merge commits.
 * Sessions come and go, so the repo is the only memory. A new session with no chat history must be able to continue from the repo alone.
 * A message to Drew should make sense with no context, be short and in plain English, and come with finished wording and a recommendation. He talks to the Lead only.
 * No secrets, tokens or machine names in the repo. Do not change settings on Drew's machines; say what to run instead.
@@ -35,7 +36,7 @@ When a trial depends on another local change, keep its base explicit. Before ope
 
 ## Which checks to expect
 
-For private work, open a PR to `main` early, in draft if useful. A push to a feature branch alone gets no hosted checks. For an earlier check on a trusted ref, dispatch `reference.yml`. Before merging, verify all four [jobs](DECISIONS.md#run-windows-on-the-proposed-merge) on the current proposed merge. Resolve conflicts. If you retarget a PR or its base advances, push an updated branch or reopen the PR to test the new merge. Review code and workflow changes before approving a fork run. Keep the token read-only and secrets out of PR jobs.
+Open a PR to `main` once the change is safe to share, in draft if useful. A push to a feature branch alone gets no hosted checks. For an earlier check on a trusted ref, dispatch `reference.yml`. Before merging, verify all four [jobs](DECISIONS.md#run-windows-on-the-proposed-merge) on the current proposed merge. Resolve conflicts. If you retarget a PR or its base advances, push an updated branch or reopen the PR to test the new merge. Review code and workflow changes before approving a fork run. Keep the token read-only and secrets out of PR jobs.
 
 Check all three Linux jobs on `main`. Compare its file tree with the merge tested on the PR. If the trees differ, the comparison is unavailable or someone pushed directly, run `gh workflow run windows.yml --ref main` and verify the result against the commit. A manual run uses the selected ref at dispatch time.
 

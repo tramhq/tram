@@ -25,7 +25,7 @@ After any download messages, Tram’s [generation check](#check-a-change-before-
 
 The framework and blog are separate Go modules. Running `go test ./...` at the repository root skips the blog. See [checks](#checks) for both modules, PostgreSQL and browser tests.
 
-The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to [save a private draft](#resume-a-private-draft), publish a post or [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
+The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to [save a private draft](#resume-a-private-draft), [publish the reviewed copy](#publish-the-saved-draft) or [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
 
 Starting from Rails? [Try a reversible chapter read](#moving-one-rails-feature) on SQLite and PostgreSQL, or [follow a Writebook link](#follow-one-writebook-link) through a switch and back. Rails keeps writing to the original database.
 
@@ -244,6 +244,16 @@ Sign in on [the posts page](http://127.0.0.1:3000/posts) and follow **My draft**
 Open **My draft** in two tabs. Save in one, then try to save in the other. The [editor](blog/app/views/drafts/index.html) shows the saved copy above your attempted edit. Compare them before saving again. Only an explicit save keeps your work. On a shared computer, close the other tabs and sign out. An open tab can still display what it already received.
 
 The [controller](blog/app/controllers/drafts.go) gets the author from the session. A [unique index](blog/db/migrate/2026121202_create_drafts.go) protects the first save. [Later saves](blog/app/models/draft.go) match both author and revision. See [D90](DECISIONS.md#d90-resume-a-private-draft) for the rollback tradeoff and [the two-binary check](#check-a-rollback-with-a-private-draft) to try it.
+
+### Publish the saved draft
+
+Save a title and body in **My draft**. Select **Review saved draft**. Keep the editor open. The new tab shows the saved copy. Choose **Publish saved draft** to make that text public and clear your saved draft. Readers can download the post as Markdown.
+
+Try opening two reviews. Publish from one and try again from the other. Only one post appears. Saving a change in the editor also invalidates an old review, even if you change the words back. Open a fresh review to publish the new copy.
+
+If you kept typing without saving, the original tab still has your edits. After publication, choose **Save draft** there, read the warning and save again to keep them as a new private draft. Close any other tabs before handing a shared computer to someone else.
+
+The [review form](blog/app/views/publications/index.html) submits a session token, a draft ID and a revision. [The action](blog/app/controllers/publications.go) checks the signed-in owner and uses [one transaction](blog/README.md#save-two-changes-together) to clear that revision and create the post. If creating the post fails, the draft survives. See [D91](DECISIONS.md#d91-publish-the-reviewed-revision-once) and [the browser check](internal/check/publications.go).
 
 ### Find an older post
 
@@ -689,7 +699,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `viewloop` | Edits the index HTML and times the full generation command, rebuild, restart and HTTP check. See [timing history](DEV_LOOP.md). |
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. |
-| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Go Back](internal/check/post_history.go) to check the blank forms. |
+| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Go Back](internal/check/post_history.go) to check the blank forms. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |

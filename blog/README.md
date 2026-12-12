@@ -75,9 +75,29 @@ For one private row per signed-in account, set the owner from the session and ch
 
 For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
 
-When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
+When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. For a resource named `pairs`, put `PairsController` and `PairParams` in the controllers package. A permitted `draft_id` field maps to `DraftID`. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
 
 When handing off a change, give the path to try, what a visitor can see or do, the files you edited, the checks you ran and anything still unverified.
+
+## Save two changes together
+
+Use `ctx.Transaction` in an action when two database writes must succeed together. Pass `tx` to both model calls. With a Post and a nested Comment, the action can save the first reply along with the post.
+
+```go
+err := ctx.Transaction(func(tx *app.Tx) error {
+    post, err := models.Posts().Create(tx, postParams)
+    if err != nil {
+        return err
+    }
+    _, err = post.Comments().Create(tx, commentParams)
+    return err
+})
+if err != nil {
+    return err
+}
+```
+
+Here `postParams` and `commentParams` contain the permitted values. If the action already declared `err`, use `err = ctx.Transaction(...)`. A returned error rolls back both writes. Send the response after the transaction finishes. See `go doc github.com/tramhq/tram/app.Context.Transaction`.
 
 ## Upgrade Tram
 

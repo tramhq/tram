@@ -22,6 +22,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 	posts := new(controllers.PostsController)
 	my_posts := new(controllers.MyPostsController)
 	drafts := new(controllers.DraftsController)
+	publications := new(controllers.PublicationsController)
 	archives := new(controllers.ArchivesController)
 	post_exports := new(controllers.PostExportsController)
 	comments := new(controllers.CommentsController)
@@ -73,6 +74,17 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Title:    form.Get("title"),
 			Body:     form.Get("body"),
 			Revision: formRevision,
+		})
+	})
+	handle("GET "+routes.PublicationsPattern, publications.Index)
+	handle("POST "+routes.PublicationsPattern, func(ctx *app.Context) error {
+		form, err := ctx.Form()
+		if err != nil {
+			return err
+		}
+		return publications.Create(ctx, controllers.PublicationParams{
+			DraftID:  form.Get("draft_id"),
+			Revision: form.Get("revision"),
 		})
 	})
 	showArchive := func(ctx *app.Context) error {

@@ -153,6 +153,11 @@ func authors(ctx context.Context, dir string) error {
 		if err := postHistory(ctx, s, binary, database, password); err != nil {
 			return err
 		}
+		if err := withBrowser(ctx, func(tab context.Context) error {
+			return publishDraft(tab, s, password)
+		}); err != nil {
+			return err
+		}
 		fmt.Println("Verified Chrome publishing, My posts, post ownership, two-tab title corrections, guest replies, form protection, session revocation and blank posts and replies after switching authors and going Back")
 		return nil
 	})
