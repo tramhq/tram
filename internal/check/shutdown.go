@@ -41,6 +41,14 @@ func finishReply(s *server, path, reply string) (err error) {
 	deadline := time.Now().Add(10 * time.Second)
 	addr := strings.TrimPrefix(s.url, "http://")
 	dialer := net.Dialer{Deadline: deadline}
+	// A browser may open a spare connection without sending a request.
+	// Dial it first so the listener accepts it before the form below.
+	spare, err := dialer.Dial("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer spare.Close()
+
 	conn, err := dialer.Dial("tcp", addr)
 	if err != nil {
 		return err
