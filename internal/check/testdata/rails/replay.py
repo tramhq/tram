@@ -12,7 +12,6 @@ from pathlib import Path
 import shutil
 import signal
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -21,10 +20,9 @@ import time
 
 sys.dont_write_bytecode = True
 import postgres
+from fixture import equal, library, prepare, snapshot
 
 HERE = Path(__file__).resolve().parent
-# ruby:3.4-bookworm
-RUBY = "ruby@sha256:8b4e620562223c4b0e97fc2b6c2ba4251c9f932c8c19c9f1c64056970188bd0c"
 FERRY = "/books/coast/chapters/ferry"
 EDIT = 'Rails revised this <em>literally</em> & kept "quotes".'
 CLUB = {"heading": "Club timetable", "text": "Private sailing at noon"}
@@ -33,45 +31,6 @@ WRITES = ("edit", "withdraw", "publish", "restrict", "reopen")
 SUFFIXES = ("", ".html", "/", ".html/")
 BOOKMARKS = tuple(FERRY + suffix for suffix in SUFFIXES)
 MISSING = {"status": 404, "type": "text/plain", "body": "Not found"}
-
-
-def equal(actual, expected, label):
-    if actual != expected:
-        raise SystemExit(f"{label} got {actual!r}, expected {expected!r}")
-
-
-def prepare():
-    if not os.getuid():
-        raise SystemExit("Run as a non-root user with local Docker access")
-    fixture.mkdir()
-    for name in ("Gemfile", "Gemfile.lock", "library.rb"):
-        shutil.copy(HERE/name, fixture)
-    shutil.copytree(HERE/"migrate", fixture/"migrate")
-    (fixture/"db").mkdir()
-    (fixture/"gems").mkdir()
-    print("Installing the locked bundle in a temporary directory...", flush=True)
-    subprocess.run([*docker, "-v", f"{fixture}:/library:ro", "-v", f"{fixture}/gems:/library/gems", RUBY,
-                    "bundle", "install", "--jobs=3", "--quiet"], check=True)
-
-
-@contextlib.contextmanager
-def library():
-    args = [*docker, "--network=none", "--pull=never", "-i",
-            "-v", f"{fixture}:/library:ro", "-v", f"{fixture}/db:/library/db",
-            RUBY, "bundle", "exec", "ruby", "library.rb"]
-    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
-        lock = threading.Lock()
-
-        def call(action, data=None):
-            with lock:
-                print(json.dumps([action, data]), file=process.stdin, flush=True)
-                return json.loads(process.stdout.readline())
-
-        try:
-            yield call
-        finally:
-            process.stdin.close()
-            equal(process.wait(timeout=10), 0, "Rails shutdown")
 
 
 def build():
@@ -210,19 +169,8 @@ def serve(binary):
     raise SystemExit("listener still accepts GET after shutdown")
 
 
-def snapshot():
-    if pg:
-        return pg.snapshot()
-    with contextlib.closing(sqlite3.connect(database.as_uri()+"?mode=ro", uri=True)) as db:
-        db.row_factory = sqlite3.Row
-        schema = [tuple(row) for row in db.execute("SELECT * FROM sqlite_schema ORDER BY name")]
-        tables = {name: [dict(row) for row in db.execute(f'SELECT * FROM "{name}" ORDER BY rowid')]
-                  for kind, name, *_ in schema if kind == "table"}
-        return {"schema": schema, **tables}
-
-
 def check_db(action):
-    actual = snapshot()
+    actual = snapshot(database, pg)
     if action in WRITES:
         ferry = planned["chapters"][0]
         equal(ferry["slug"], "ferry", "fixture order")
@@ -393,11 +341,6 @@ def stale_rule(live):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--postgres", action="store_true", help="start a disposable local PostgreSQL container")
 args = parser.parse_args()
-if not os.environ.get("DOCKER_HOST", "unix://").startswith("unix://"):
-    raise SystemExit("Use a local Docker socket")
-endpoint = subprocess.check_output(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], text=True)
-if not endpoint.startswith("unix://"):
-    raise SystemExit("Use a local Docker socket")
 if args.postgres:
     for name in list(os.environ):
         if name.startswith("PG"):
@@ -408,20 +351,15 @@ with tempfile.TemporaryDirectory(dir="/tmp") as temp, contextlib.ExitStack() as 
     fixture = work/"fixture"
     src = work/"reader"
     database = fixture/"db/library.sqlite3"
-    docker = ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
-              "-w", "/library", "-e", "HOME=/tmp", "-e", "BUNDLE_APP_CONFIG=/tmp", "-e", "BUNDLE_FROZEN=true",
-              "-e", "BUNDLE_PATH=/library/gems"]
-    prepare()
+    prepare(fixture, "library.rb", "migrate")
     build()
     pg = stack.enter_context(postgres.start(work)) if args.postgres else None
     reader_env = pg.reader_env if pg else dict(LIBRARY_DB=str(database))
-    if pg:
-        docker.extend(pg.rails_args)
-    with library() as rails, gateway() as front:
+    with library(fixture, pg, "library.rb") as rails, gateway() as front:
         rails("reset")
         if pg:
             pg.grant(src)
-        planned = snapshot()
+        planned = snapshot(database, pg)
         print(f"Bookmarks at http://127.0.0.1:{front.server_port}", flush=True)
         check("initial", "Rails")
         with socket.socket() as sock:
