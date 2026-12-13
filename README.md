@@ -545,11 +545,18 @@ Two workers process jobs in the same application. Each action must honor its con
 The [job test](blog/app/jobs/digest_test.go) can change a post after enqueueing and before running the job. It needs neither a clock delay nor a worker.
 
 ```go
+s := testdb.New(t)
 s.Enqueue(jobs.EditorDigest)
 s.AssertJobEnqueued(jobs.EditorDigest)
 s.PerformEnqueued(jobs.EditorDigest)
 s.AssertNoJobEnqueued()
 ```
+
+### Test a job without building the web pages
+
+From the repository root run `go -C blog test -count=1 ./app/jobs ./app/models ./app/mailers`. These tests can run while a controller or page is half written. They still need the models and migrations to compile. For a schema change, [regenerate](#check-a-change-before-testing-it) first.
+
+[The digest test](blog/app/jobs/digest_test.go) uses `s := testdb.New(t)`. This [small blog helper](blog/internal/testdb/session.go) runs Tram’s usual isolated migrations and supplies the test queue, mail and storage. Copy it into your app only when the distinction helps. Adjust the module paths and omit `setup.Systems...` and its import if the app has no system schemas. Use [the app’s `apptest.New(t)`](#test-with-named-records) to submit a form, sign in through the site or share named fixtures between browsers. See [D123](DECISIONS.md#d123-test-a-job-while-a-page-is-broken).
 
 ## Save and refresh
 

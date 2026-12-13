@@ -5,14 +5,15 @@ import (
 	"testing"
 
 	"example.com/blog/app/models"
-	"example.com/blog/apptest"
+	"example.com/blog/internal/testdb"
+	"github.com/tramhq/tram/apptest/authtest"
 	"github.com/tramhq/tram/db"
 )
 
 // Direct callers and associations must enforce the same rules as a form.
 func TestValidateBeforeCreate(t *testing.T) {
 	t.Parallel()
-	s := apptest.New(t)
+	s := testdb.New(t)
 	for _, params := range []models.PostParams{
 		{Title: " \t", Body: "Text"},
 		{Title: "Title", Body: "\n "},
@@ -44,7 +45,7 @@ func TestValidateBeforeCreate(t *testing.T) {
 
 func TestCreateText(t *testing.T) {
 	t.Parallel()
-	s := apptest.New(t)
+	s := testdb.New(t)
 	const want = db.Invalid("Text must be valid UTF-8 without null characters.")
 	for _, params := range []models.PostParams{
 		{Title: "a\x00b", Body: "Text"},
@@ -80,8 +81,8 @@ func TestCreateText(t *testing.T) {
 
 func TestDraftRevisionZeroMeansUnsaved(t *testing.T) {
 	t.Parallel()
-	s := apptest.New(t)
-	params := models.DraftParams{AuthorID: s.LoginAccount("first").ID, Body: "Opening line"}
+	s := testdb.New(t)
+	params := models.DraftParams{AuthorID: authtest.Account(s, "author@example.test").ID, Body: "Opening line"}
 	_, err := models.Drafts().Create(s, params)
 	var invalid db.Invalid
 	if !errors.As(err, &invalid) {

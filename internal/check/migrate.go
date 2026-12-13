@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 var generatedFiles = []string{
@@ -60,6 +61,22 @@ var _ = models.Post{}.RemovedTramColumn
 		return fmt.Errorf("expected a stale field compile error, got %v %s", err, &output)
 	}
 	fmt.Println("Confirmed app build fails on RemovedTramColumn")
+	packages := []string{"./app/jobs", "./app/models", "./app/mailers"}
+	if err := command(ctx, dir, append([]string{"go", "test", "-count=1"}, packages...)...).Run(); err != nil {
+		return fmt.Errorf("job, model and mailer tests with a stale controller: %w", err)
+	}
+	// A direct or indirect view import can still compile with a broken controller.
+	list := command(ctx, dir, append([]string{"go", "list", "-deps", "-test"}, packages...)...)
+	var deps strings.Builder
+	list.Stdout = &deps
+	if err := list.Run(); err != nil {
+		return fmt.Errorf("list job, model and mailer test dependencies: %w", err)
+	}
+	for dep := range strings.Lines(deps.String()) {
+		if strings.HasPrefix(dep, "example.com/blog/app/views/") {
+			return fmt.Errorf("job, model or mailer tests depend on %s", strings.TrimSpace(dep))
+		}
+	}
 	// Route tooling must be able to read its input in the same stale state.
 	if err := command(ctx, dir, "go", "build", "./config").Run(); err != nil {
 		return fmt.Errorf("route declaration depends on stale app: %w", err)

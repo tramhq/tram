@@ -1998,3 +1998,14 @@ From an empty directory to a saved browser reply took 2.9 seconds with the match
 | New app | — | — | 449 / 478 | 437 / 446 |
 
 From an empty directory to a saved browser reply took 2.819 seconds with the matching CLI already installed.
+
+## Testing a job without building the pages
+
+[Run jobs, models and mailers with a broken controller](DECISIONS.md#d123-test-a-job-while-a-page-is-broken). Measure ordinary edits in the working app. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 571 / 579 | 583 / 605 | 616 / 673 | 596 / 614 |
+| New app | — | — | 471 / 516 | 457 / 482 |
+
+From an empty directory to a saved browser reply took 2.937 seconds with the matching CLI already installed.
