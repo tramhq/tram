@@ -167,7 +167,16 @@ func TestScheduleEditBetweenSelectionAndClaim(t *testing.T) {
 	exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
 	must(t, old.tick(ctx))
 	var id int64
-	must(t, database.QueryRowContext(ctx, old.candidate, old.args...).Scan(&id))
+	if database.IsPostgres() {
+		tx, err := database.BeginTx(ctx, nil)
+		must(t, err)
+		defer tx.Rollback()
+		id, err = old.lockNext(ctx, tx)
+		must(t, err)
+		must(t, tx.Rollback())
+	} else {
+		must(t, database.QueryRowContext(ctx, old.candidate, old.args...).Scan(&id))
+	}
 
 	// Another process commits a schedule change before the old worker
 	// acquires the write lock. Replay its earlier selection deterministically.
@@ -175,6 +184,10 @@ func TestScheduleEditBetweenSelectionAndClaim(t *testing.T) {
 		return message("new").DeliverLater(tx)
 	})))
 	old.candidate = "SELECT j.id FROM _tram_jobs j WHERE j.id = $1"
+	if database.IsPostgres() {
+		old.candidate = `SELECT available_at, id, true FROM _tram_jobs
+			WHERE id = $1 AND (available_at, id) > ($2, $3) LIMIT $4 FOR UPDATE SKIP LOCKED`
+	}
 	old.args = []any{id}
 	if err := old.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("expected stale claim to be skipped, got %v", err)
@@ -185,5 +198,45 @@ func TestScheduleEditBetweenSelectionAndClaim(t *testing.T) {
 	must(t, edited.perform(ctx))
 	if integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject='new'") != 1 {
 		t.Fatal("edited handler did not receive the pending job")
+	}
+}
+
+func TestSkipLockedBatches(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	database := open(t, url)
+	if !database.IsPostgres() {
+		t.Skip("PostgreSQL row locks")
+	}
+	must(t, db.Migrate(ctx, "", Schema))
+	work := func(*app.Tx) error { return nil }
+	p := start(t, queue{database, mailQueue},
+		Cron("@daily", Define("a", work)), Cron("@daily", Define("b", work)))
+	// All times tie. Hold the first candidate, two full batches and part
+	// of a third. The next B has a smaller ID than the next A.
+	exec(t, database, `INSERT INTO _tram_jobs (queue, name, available_at)
+		SELECT 'smtp', CASE WHEN n % 2 = 1 THEN 'a' ELSE 'b' END, 1
+		FROM generate_series(1, 40) n ORDER BY n`)
+	holder, err := database.BeginTx(ctx, nil)
+	must(t, err)
+	defer holder.Rollback()
+	_, err = holder.ExecContext(ctx, "SELECT id FROM _tram_jobs WHERE id <= 35 FOR UPDATE")
+	must(t, err)
+	must(t, p.perform(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs WHERE id = 36") != 0 {
+		t.Fatal("skipped the first unlocked job after two full batches")
+	}
+
+	_, err = holder.ExecContext(ctx, "SELECT id FROM _tram_jobs WHERE id > 36 FOR UPDATE")
+	must(t, err)
+	if err := p.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("all remaining jobs locked, got %v", err)
+	}
+	must(t, holder.Rollback())
+	for range 39 {
+		must(t, p.perform(ctx))
+	}
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 {
+		t.Fatal("released jobs still pending")
 	}
 }

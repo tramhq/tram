@@ -12,6 +12,7 @@ import (
 const (
 	installed = "tram:jobs:mail:v1"
 	scheduled = "tram:jobs:cron:v1"
+	indexed   = "tram:jobs:cron:v2"
 )
 
 // Schema installs each queue and its ownership record in one transaction.
@@ -68,7 +69,14 @@ func Schema(ctx context.Context, database *db.Database) ([]string, error) {
 		)`); err != nil {
 		return nil, err
 	}
+	// Keep the queue-wide index for workers running the previous version.
+	if err := install(indexed, "CREATE INDEX _tram_jobs_by_name ON _tram_jobs (queue, name, available_at, id)"); err != nil {
+		return nil, err
+	}
 	if err := checkSchema(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := checkClaimIndex(ctx, tx, database.IsPostgres()); err != nil {
 		return nil, err
 	}
 	return []string{"_tram_mail", "_tram_jobs", "_tram_schedules"}, tx.Commit()
@@ -89,6 +97,48 @@ func checkSchema(ctx context.Context, database db.Executor) error {
 		if _, err := database.ExecContext(ctx, query); err != nil {
 			return fmt.Errorf("jobs: check installation: %w", err)
 		}
+	}
+	return nil
+}
+
+// A restore can bring back the migration record without the index. Running
+// migrations again cannot repair that, since the marker skips installation.
+// The seek also depends on the comparison rules for each key.
+func checkClaimIndex(ctx context.Context, database db.Executor, postgres bool) error {
+	index := `SELECT 1 FROM pragma_index_list('_tram_jobs') i
+		WHERE i.name = '_tram_jobs_by_name' AND i.partial = 0
+		AND (SELECT group_concat(name, ',' ORDER BY seqno)
+			FROM pragma_index_xinfo(i.name) WHERE "key"
+			HAVING count(*) = 4 AND max("desc") = 0
+			AND count(*) FILTER (WHERE upper(coll) = 'BINARY') = 4) = 'queue,name,available_at,id'`
+	if postgres {
+		index = `SELECT 1 FROM pg_catalog.pg_index i
+			JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+			JOIN pg_catalog.pg_am m ON m.oid = c.relam AND m.amname = 'btree'
+			WHERE i.indrelid = '_tram_jobs'::regclass AND c.relname = '_tram_jobs_by_name'
+			AND i.indisvalid AND i.indpred IS NULL AND i.indnatts = 4
+			AND cardinality(i.indoption) = 4 AND 0 = ALL(i.indoption)
+			AND (SELECT string_agg(a.attname, ',' ORDER BY k.pos)
+				FROM unnest(i.indkey, i.indcollation, i.indclass) WITH ORDINALITY k(num, coll, op, pos)
+				JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.num
+				JOIN pg_catalog.pg_opclass o ON o.oid = k.op AND o.opcdefault
+				WHERE k.coll = a.attcollation
+				HAVING count(*) = 4
+			) = 'queue,name,available_at,id'`
+	}
+	var recorded, found bool
+	query := "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version = $1), EXISTS (" + index + ")"
+	if err := database.QueryRowContext(ctx, query, indexed).Scan(&recorded, &found); err != nil {
+		return fmt.Errorf("jobs: check scheduled job index: %w", err)
+	}
+	if !recorded && !found {
+		return errors.New("jobs: missing scheduled job migration, run migrations with jobs.Schema before serving")
+	}
+	if !recorded {
+		return errors.New("jobs: _tram_jobs_by_name has no migration record, check the index and migration history against a trusted backup")
+	}
+	if !found {
+		return errors.New("jobs: migration recorded but _tram_jobs_by_name is missing or invalid, restore the index before serving")
 	}
 	return nil
 }

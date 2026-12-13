@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -188,6 +189,78 @@ func TestCompetingSchedulersAndWorkers(t *testing.T) {
 		race((*pool).perform)
 		if integer(t, database, "SELECT count(*) FROM effects") != i || integer(t, database, "SELECT count(*) FROM _tram_mail WHERE queue='smtp'") != i || integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 {
 			t.Fatal("expected one effect and one mail per occurrence")
+		}
+	}
+}
+
+func TestUpgradeScheduledClaims(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv(serve.DevMarkerEnv, "dev")
+	url := databaseURL(t)
+	must(t, db.Migrate(ctx, "", Schema))
+	database := open(t, url)
+	// Restore the previous schema with a pending retry.
+	exec(t, database, "DROP INDEX _tram_jobs_by_name")
+	exec(t, database, "DELETE FROM tram_migrations WHERE version = 'tram:jobs:cron:v2'")
+	exec(t, database, "INSERT INTO _tram_jobs (queue, name, attempts, available_at) VALUES ('smtp', 'digest', 3, 0)")
+	job := Define("digest", func(tx *app.Tx) error { return message("retried").DeliverLater(tx) })
+	// Stop at Listen without starting the server.
+	boot := func(schedules ...Schedule) error {
+		return Serve(ctx, "invalid", database, http.NotFoundHandler(), schedules...)
+	}
+	if _, ok := errors.AsType[*net.OpError](boot()); !ok {
+		t.Fatal("mail-only deployment failed before listening")
+	}
+	for _, s := range []Schedule{Cron("@daily", job), Drain(job)} {
+		if err := boot(s); err == nil || !strings.Contains(err.Error(), "jobs.Schema") {
+			t.Fatalf("expected migration diagnostic before listening, got %v", err)
+		}
+	}
+	// A conflicting object must fail the migration and roll back its marker.
+	exec(t, database, "CREATE INDEX _tram_jobs_by_name ON _tram_jobs (attempts)")
+	if err := db.Migrate(ctx, "", Schema); err == nil ||
+		integer(t, database, "SELECT count(*) FROM tram_migrations WHERE version = 'tram:jobs:cron:v2'") != 0 {
+		t.Fatal("adopted an unrelated index or kept a failed upgrade marker")
+	}
+	exec(t, database, "DROP INDEX _tram_jobs_by_name")
+	for range 2 {
+		must(t, db.Migrate(ctx, "", Schema))
+	}
+	if _, ok := errors.AsType[*net.OpError](boot(Drain(job))); !ok {
+		t.Fatal("upgraded worker failed before listening")
+	}
+	if integer(t, database, "SELECT attempts FROM _tram_jobs") != 3 {
+		t.Fatal("upgrade changed retry state")
+	}
+	must(t, start(t, queue{database, mailQueue}, Drain(job)).perform(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 ||
+		integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject = 'retried'") != 1 {
+		t.Fatal("upgrade lost a pending retry")
+	}
+
+	// A partial restore can leave the marker and even the index name.
+	replacements := []string{
+		"",
+		"_tram_mail (queue)",
+		"_tram_jobs (queue, name, id, available_at)",
+		"_tram_jobs (queue, name, available_at, id DESC)",
+	}
+	if database.IsPostgres() {
+		replacements = append(replacements,
+			`_tram_jobs (queue COLLATE "C", name, available_at, id)`,
+			"_tram_jobs (queue, name text_pattern_ops, available_at, id)")
+	} else {
+		replacements = append(replacements, "_tram_jobs (queue, name COLLATE NOCASE, available_at, id)")
+	}
+	for _, replacement := range replacements {
+		exec(t, database, "DROP INDEX IF EXISTS _tram_jobs_by_name")
+		if replacement != "" {
+			exec(t, database, "CREATE INDEX _tram_jobs_by_name ON "+replacement)
+		}
+		for _, err := range []error{boot(Drain(job)), db.Migrate(ctx, "", Schema)} {
+			if err == nil || !strings.Contains(err.Error(), "restore the index") {
+				t.Fatalf("index %q: expected restore diagnostic, got %v", replacement, err)
+			}
 		}
 	}
 }

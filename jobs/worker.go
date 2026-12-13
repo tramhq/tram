@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"math"
+	"slices"
 	"time"
 
 	"github.com/tramhq/tram/app"
@@ -51,7 +53,8 @@ func (p *pool) perform(parent context.Context) error {
 	}
 	defer tx.Rollback()
 	if p.database.IsPostgres() {
-		if err := tx.QueryRowContext(ctx, p.candidate+" FOR UPDATE OF j SKIP LOCKED", p.args...).Scan(&id); err != nil {
+		id, err = p.lockNext(ctx, tx)
+		if err != nil {
 			return err
 		}
 	}
@@ -81,6 +84,29 @@ func (p *pool) perform(parent context.Context) error {
 		return errors.Join(err, p.retry(parent, id, attempts))
 	}
 	return err
+}
+
+// Start before any generated ID and keep each worker's cursor private.
+func (p *pool) initialArgs() []any {
+	return slices.Concat(p.args, []any{int64(math.MinInt64), int64(0), 1})
+}
+
+// Look for one job first. After a collision, skip up to 16 locked runs
+// per round trip under the original deadline. The cursor advances only
+// when no row in the batch was available.
+func (p *pool) lockNext(ctx context.Context, tx *sql.Tx) (int64, error) {
+	args := p.initialArgs()
+	for {
+		var at, id int64
+		var locked bool
+		if err := tx.QueryRowContext(ctx, p.candidate, args...).Scan(&at, &id, &locked); err != nil {
+			return 0, err
+		}
+		if locked {
+			return id, nil
+		}
+		args = append(args[:len(p.args)], at, id, 16)
+	}
 }
 
 // On an ambiguous commit a successful job is gone. Never recreate it or

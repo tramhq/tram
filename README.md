@@ -538,7 +538,7 @@ BLOG_DIGEST_CRON='@every 10s' go tool tram dev
 
 Open the preview link, wait for the first interval and refresh. Look for the post and reply counts and the latest title. Stop the server and start it normally to return to the daily schedule.
 
-The [job](blog/app/jobs/digest.go) is a short transaction. [The app](blog/main.go) registers it with `jobs.Cron(schedule, blogjobs.EditorDigest)`. Use a five-field UTC cron expression or a descriptor such as `@every 10s`. Choose a stable job name and keep handlers with the same name compatible. The latest app to start with a changed schedule sets the next deadline. Run migrations before starting an upgraded binary.
+The [job](blog/app/jobs/digest.go) is a short transaction. [The app](blog/main.go) registers it with `jobs.Cron(schedule, blogjobs.EditorDigest)`. Use a five-field UTC cron expression or a descriptor such as `@every 10s`. Choose a stable job name and keep handlers with the same name compatible. The latest app to start with a changed schedule sets the next deadline. [Run migrations before starting an upgraded binary](#upgrade-a-worker-with-pending-jobs).
 
 Two workers process jobs in the same application. Each action must honor its context, use the supplied transaction and queue external work such as mail. Keep one scheduled run pending per name. Missed intervals during downtime collapse into one run. Calling `job.PerformLater(ctx)` explicitly adds a separate run. Removing a registration leaves its queued work pending.
 
@@ -557,6 +557,20 @@ s.AssertNoJobEnqueued()
 From the repository root run `go -C blog test -count=1 ./app/jobs ./app/models ./app/mailers`. These tests can run while a controller or page is half written. They still need the models and migrations to compile. For a schema change, [regenerate](#check-a-change-before-testing-it) first.
 
 [The digest test](blog/app/jobs/digest_test.go) uses `s := testdb.New(t)`. This [small blog helper](blog/internal/testdb/session.go) runs Tram’s usual isolated migrations and supplies the test queue, mail and storage. Copy it into your app only when the distinction helps. Adjust the module paths and omit `setup.Systems...` and its import if the app has no system schemas. Use [the app’s `apptest.New(t)`](#test-with-named-records) to submit a form, sign in through the site or share named fixtures between browsers. See [D123](DECISIONS.md#d123-test-a-job-while-a-page-is-broken).
+
+### Upgrade a worker with pending jobs
+
+For an app using `jobs.Cron` or `jobs.Drain`, [back up](#verify-a-backup) and stop writers, including workers. Run the new app’s migration with [`jobs.Schema`](jobs/schema.go) before serving. For the deployed blog run `./blog migrate` with the deployment database. Building the index can block writes. A mail-only app can still start with the previous queue schema.
+
+The migration records `tram:jobs:cron:v2` and builds `_tram_jobs_by_name` in one transaction. If interrupted, let it roll back and retry. If the record and the index disagree, keep scheduled workers stopped. Compare the database to a trusted backup and the [index definition](jobs/schema.go). Restore the correct index and history together before retrying. An index with different text comparison rules can be as expensive as a missing one. Keep the data and the earlier index when switching back to a compatible worker. Check whether that version would [restart a retired schedule](#retire-the-daily-digest).
+
+From the repository root run the following with `TRAM_TEST_POSTGRES_URL` unset for SQLite, then set to a [disposable PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v ./jobs -run '^TestJobsAcrossVersions$' -job-backlog
+```
+
+The [exercise](jobs/backlog_test.go) leaves 25,000 runs for a removed job and 25,000 for a changed schedule. Look for a lookup by job name on both the first claim and the idle poll. The current worker must finish four eligible runs and leave the older work untouched. The previous worker must resume with IDs 1 and 2. [D125](DECISIONS.md#d125-leave-another-versions-jobs-in-place) compares the plans and the cost on a small queue.
 
 ### Retire the daily digest
 
