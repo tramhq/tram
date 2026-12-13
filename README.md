@@ -181,9 +181,11 @@ python3 internal/check/testdata/rails/replay.py
 python3 internal/check/testdata/rails/replay.py --postgres
 ```
 
-The [Rails controller](internal/check/testdata/rails/library.rb) defines the starting behavior. The [reader](internal/check/testdata/rails/reader/main.go) has one [declared route](internal/check/testdata/rails/reader/config/routes.go), a [controller](internal/check/testdata/rails/reader/app/controllers/chapters.go), a [scoped read](internal/check/testdata/rails/reader/app/models/chapter.go) and [a typed HTML view](internal/check/testdata/rails/reader/app/views/chapters/show.html). The check visits the same 24 links before, during and after the switch. It follows links to books that stay on Rails. An editor changes, withdraws and republishes a chapter. The test switches back while both apps are live, stops Tram and checks the links again. It also proves it can detect one forgotten routing rule and a draft exposed by a faulty query.
+The [Rails controller](internal/check/testdata/rails/library.rb) defines the starting behavior. The [reader](internal/check/testdata/rails/reader/main.go) has [routes for chapters and books](internal/check/testdata/rails/reader/config/routes.go), a [chapter controller](internal/check/testdata/rails/reader/app/controllers/chapters.go), a [scoped read](internal/check/testdata/rails/reader/app/models/chapter.go) and [a typed HTML view](internal/check/testdata/rails/reader/app/views/chapters/show.html). The check visits the same 24 links before, during and after the switch. It follows links to books served by Rails during the switch. An editor changes, withdraws and republishes a chapter. The test switches back while both apps are live, stops Tram and checks the links again. It also proves it can detect one forgotten routing rule and a draft exposed by a faulty query.
 
 Now the publisher keeps the chapter published but restricts it to members. The old reader still compiles. On disposable data it returns the private edition on all four bookmarks. [Follow the change in access](internal/check/testdata/rails/README.md#when-rails-changes-who-can-read-a-chapter) to see when to hand the route back. With the updated reader, a guest gets 404 and Rails still serves the page to a member. Requests with cookies or an Authorization header stay with Rails.
+
+Now [remove the temporary switch](internal/check/testdata/rails/README.md#read-the-next-chapter-after-rails-stops). After Rails and the switch stop, guests open the same bookmarks and follow the book links at the original address. Try `/books/hills/chapters/ferry.html/`. Follow **Next chapter** to Summit. The link skips anything a guest cannot read. The reader still needs the publisher’s schema. Sign-in, editing and migrations stay with the publisher.
 
 The local [reader](#keep-an-existing-link) opens SQLite read-only or uses a PostgreSQL role with permission to read only books and chapters. Rails owns every write. On invented data, [a request assigned before the switch](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) got a 502 even as new visits succeeded. Wait for assigned requests to finish before stopping the old reader. This chapter check uses synthetic requests. The separate title check below hands off one write.
 
@@ -742,10 +744,11 @@ A resource can use a literal `Path` for its only action, `Show`. The blog links 
 {Name: "post_exports", Only: route.Show, Path: "/{year}/{month}/posts/{id}.md"},
 
 // Reader
+{Name: "books", Only: route.Show, Path: "/books/{book}"},
 {Name: "chapters", Only: route.Show, Path: "/books/{book}/chapters/{chapter}", HTMLAliases: true},
 ```
 
-Run `go tool tram generate` after changing a route. A plain Go build can still use the old routes until you regenerate. `Name` determines the controller and helper. The arguments are strings in path order. This controller can read a database that another app owns. It needs no Tram table for chapters or controller for books.
+Run `go tool tram generate` after changing a route. A plain Go build can still use the old routes until you regenerate. `Name` determines the controller and helper. The arguments are strings in path order. This controller can read a database that another app owns. The chapter action needs no Tram table for chapters. A separate [book action](internal/check/testdata/rails/reader/app/controllers/books.go) serves the linked title after the handoff.
 
 ```go
 func (*ChaptersController) Show(ctx *app.Context, book, chapter string) error

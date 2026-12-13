@@ -81,6 +81,7 @@ STDIN.each_line do |line|
     book = Book.create!(slug: "coast", title: "Coast & Sound")
     book.chapters.create!(slug: "ferry", title: "Fog & Ferries", body: 'At 6 < 7, the bell rings twice & the sign says "Board".', published: true)
     book.chapters.create!(slug: "storm", title: "PRIVATE draft", body: "Unreleased weather notes")
+    book.chapters.create!(slug: "bay", title: "Bay", body: "Low tide", published: true)
     hill = Book.create!(slug: "hills", title: "Hill Walks")
     hill.chapters.create!(slug: "summit", title: "Summit", body: "Only in Hill Walks", published: true)
     hill.chapters.create!(slug: "ferry", title: "Valley Ferry", body: "Across the valley", published: true)

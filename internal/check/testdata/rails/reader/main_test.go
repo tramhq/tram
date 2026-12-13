@@ -102,3 +102,59 @@ func TestChapterLinks(t *testing.T) {
 	check("coast", "ferry", "")
 	check("hills", "ferry", "Across the valley")
 }
+
+func TestNextChapter(t *testing.T) {
+	reader, source := apptest.NewReader(t)
+	source.Exec("CREATE TABLE books (id INTEGER, slug TEXT, title TEXT)")
+	source.Exec("CREATE TABLE chapters (book_id INTEGER, slug TEXT, title TEXT, body TEXT, published BOOLEAN, members_only BOOLEAN)")
+	source.Exec("INSERT INTO books VALUES (1, 'coast', 'Coast'), (2, 'hills', 'Hills')")
+	// A legacy copy may allow NULL even though the Rails fixture does not.
+	source.Exec(`INSERT INTO chapters VALUES
+		(1, 'zebra', 'Zebra', '', TRUE, FALSE),
+		(1, 'ferry', 'Ferry', '', TRUE, FALSE),
+		(2, 'fog', 'Fog', '', TRUE, FALSE),
+		(1, 'gale', 'Gale', '', FALSE, FALSE),
+		(1, 'high', 'High', '', TRUE, TRUE),
+		(1, 'ice.json', 'Ice', '', TRUE, FALSE),
+		(1, 'ice/sea', 'Sea', '', TRUE, FALSE),
+		(1, 'ice\sky', 'Sky', '', TRUE, FALSE),
+		(1, 'isle', NULL, '', TRUE, FALSE),
+		(1, 'jaws', 'Jaws', NULL, TRUE, FALSE),
+		(1, 'jetty', 'Jetty & <sea>', '', TRUE, FALSE)`)
+
+	const base = "/books/coast/chapters/"
+	for _, suffix := range []string{"", ".html", "/", ".html/"} {
+		page := reader.Get(base + "ferry" + suffix).AssertStatus(200)
+		page.AssertContains(`rel="next"`)
+		page.AssertContains(`href="/books/coast/chapters/jetty"`)
+		page.AssertContains(`Next chapter: Jetty &amp; &lt;sea&gt;`)
+		for _, hidden := range []string{"Fog", "Gale", "High", "Ice", "Sea", "Sky", "Jaws", "Zebra"} {
+			page.AssertNotContains(hidden)
+		}
+		reader.Get(base + "zebra" + suffix).AssertStatus(200).AssertNotContains(`rel="next"`)
+	}
+	reader.Get(base + "jetty").AssertStatus(200)
+	source.Exec("UPDATE chapters SET members_only = TRUE WHERE slug = 'jetty'")
+	reader.Get(base + "jetty.html/").AssertStatus(404).AssertBody("Not found")
+	page := reader.Get(base + "ferry")
+	page.AssertContains(`href="/books/coast/chapters/zebra"`)
+	page.AssertNotContains("Jetty")
+	source.Exec("UPDATE chapters SET published = FALSE WHERE slug = 'zebra'")
+	reader.Get(base + "zebra/").AssertStatus(404).AssertBody("Not found")
+	reader.Get(base + "ferry").AssertNotContains(`rel="next"`)
+}
+
+func TestBookLink(t *testing.T) {
+	reader, source := apptest.NewReader(t)
+	source.Exec("CREATE TABLE books (slug TEXT, title TEXT)")
+	source.Exec("INSERT INTO books VALUES ('coast', 'Coast & Sound')")
+	if path := routes.BookPath("coast"); path != "/books/coast" {
+		t.Fatalf("BookPath returned %q", path)
+	}
+	page := reader.Get("/books/coast").AssertStatus(200)
+	page.AssertHeader("Cache-Control", "no-store")
+	page.AssertContains("<title>Coast &amp; Sound</title>")
+	page.AssertContains("<h1>Coast &amp; Sound</h1>")
+	reader.Get("/books/missing").AssertStatus(404).AssertBody("Not found")
+	reader.Request("POST", "/books/coast").AssertStatus(405)
+}

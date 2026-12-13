@@ -46,21 +46,26 @@ def build():
     shutil.rmtree(src/"app/views/pages")
     shutil.copytree(HERE/"reader", src, dirs_exist_ok=True)
     for args in (["tool", "tram", "generate"], ["mod", "tidy"], ["tool", "tram", "test"],
-                 ["build", "-o", work/"server", "."]):
+                 ["build", "-o", work/"updated", "."]):
         subprocess.run(["go", *args], cwd=src, check=True)
 
-    # Reconstruct the earlier query only in the disposable app. Build both
-    # binaries before Rails starts and prove each missing predicate matters.
+    # Reconstruct the handoff before the first change in Tram, then the
+    # original reader before the publisher added membership.
     chapter_test()
     path = src/"app/models/chapter.go"
     current = path.read_text()
+    lookup = "\tif err == nil {\n\t\terr = c.findNext(ctx, bookID, chapter)\n\t}\n"
+    equal(current.count(lookup), 1, "next chapter lookup")
+    handoff = current.replace(lookup, "")
+    path.write_text(handoff)
+    subprocess.run(["go", "build", "-o", work/"server", "."], cwd=src, check=True)
     for predicate, slug in ((" AND c.published = TRUE", "storm"), (" AND c.members_only = FALSE", "ferry")):
-        equal(current.count(predicate), 1, "reader predicate "+predicate)
-        path.write_text(current.replace(predicate, ""))
+        equal(handoff.count(predicate), 1, "reader predicate "+predicate)
+        path.write_text(handoff.replace(predicate, ""))
         chapter_test(slug)
         if slug == "ferry":
             subprocess.run(["go", "build", "-o", work/"previous", "."], cwd=src, check=True)
-        path.write_text(current)
+    path.write_text(current)
 
 
 def chapter_test(slug=None):
@@ -254,16 +259,22 @@ def verify(response, path, expected, owner, headers=None, obsolete=False):
         equal(actual, pages("member")[path], "obsolete reader disclosure "+path)
         return actual
     equal(actual, old, "response "+path)
+    check_private(path, body, expected)
+    return actual
+
+
+def check_private(path, body, expected, restricted=False):
     # Parsed fields alone would miss private text elsewhere in a public page.
     forbidden = ["PRIVATE draft", "Unreleased weather notes"]
     if expected.get("heading") != CLUB["heading"]:
         forbidden.extend(CLUB.values())
+    if restricted:
+        forbidden.extend([FERRY, "/books/coast/chapters/storm"])
     samples = [body]
-    if actual["type"] == "text/html":
+    if expected["type"] == "text/html":
         samples.extend([unescape(body), PageText(body).text()])
     if any(marker in sample for marker in forbidden for sample in samples):
         raise SystemExit(f"Private content in response for {path}")
-    return actual
 
 
 def check(action, owner, direct=False):
@@ -287,6 +298,96 @@ def check(action, owner, direct=False):
         print(f"Four bookmarks: {owner} guest 404, Rails member 200, invalid cookie and Authorization 404.", flush=True)
     check_db("read")
     print("Direct" if direct else "Gateway", owner, action, "24 links, Rails books and database OK", flush=True)
+
+
+class ChapterPage(PageText):
+    def __init__(self, body):
+        self.fields = []
+        self.links = []
+        self.open = {}
+        super().__init__(body)
+        equal(self.open, {}, "unclosed elements")
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("title", "h1", "p", "a"):
+            if tag in self.open:
+                raise SystemExit("nested "+tag)
+            self.open[tag] = (len(self.parts), dict(attrs))
+
+    def handle_endtag(self, tag):
+        if tag in self.open:
+            start, attrs = self.open.pop(tag)
+            text = "".join(self.parts[start:])
+            if tag == "a":
+                self.links.append((attrs.get("rel"), text, attrs.get("href")))
+            else:
+                self.fields.append((tag, text))
+
+
+HILLS_FERRY = "/books/hills/chapters/ferry"
+SUMMIT = "/books/hills/chapters/summit"
+BAY = "/books/coast/chapters/bay"
+
+
+def document(path, page):
+    status, kind, body, app, cache = get(visitor_port, path)
+    equal((status, kind, app, cache),
+          (page["status"], page["type"]+"; charset=utf-8", "Tram", "no-store"), path)
+    check_private(path, body, page, restricted=True)
+    if status == 404:
+        equal(body, "Not found", path)
+        return
+    return ChapterPage(body)
+
+
+def standalone(path, page, following=False):
+    html = document(path, page)
+    if html is None:
+        return
+    equal(html.fields, [("title", page["title"]), ("h1", page["heading"]), ("p", page["text"])], path)
+    links = [(None, page["link"], page["href"])]
+    if following:
+        if html.links == links:
+            raise SystemExit("missing next chapter on "+path)
+        links.append(("next", "Next chapter: Summit", SUMMIT))
+    equal(html.links, links, "anchors "+path)
+    _, title, href = html.links[0]
+    book = document(href, {"status": 200, "type": "text/html"})
+    equal(book.fields, [("title", title), ("h1", title)], href)
+    equal(book.links, [], "anchors "+href)
+    if following:
+        return html.links[1][2]
+
+
+def retired():
+    chapters = pages("restricted")
+    # The only later chapters in this book are restricted or unpublished.
+    for suffix in SUFFIXES:
+        chapters[BAY + suffix] = {"status": 200, "type": "text/html", "title": "Bay | Coast & Sound",
+                                  "heading": "Bay", "text": "Low tide",
+                                  "link": "Coast & Sound", "href": "/books/coast"}
+    with serve("server"):
+        for path, page in chapters.items():
+            standalone(path, page)
+        try:
+            standalone(HILLS_FERRY, chapters[HILLS_FERRY], following=True)
+        except SystemExit as error:
+            equal(str(error), "missing next chapter on "+HILLS_FERRY, "earlier reader")
+        else:
+            raise SystemExit("expected the earlier reader to lack the next chapter")
+    check_db("handoff")
+    print(f"Rails and gateway stopped. Tram kept 24 bookmarks, Bay and book links at http://127.0.0.1:{visitor_port}"
+          " but lacked the next link.", flush=True)
+
+    with serve("updated"):
+        ferry_links = {HILLS_FERRY + suffix for suffix in SUFFIXES}
+        for path, page in chapters.items():
+            following = path in ferry_links
+            href = standalone(path, page, following)
+            if following:
+                standalone(href, chapters[SUMMIT])
+    check_db("next chapter")
+    print("Tram kept 24 bookmarks, linked Valley Ferry to Summit and ended at Summit and Bay.", flush=True)
 
 
 def overlap(drain):
@@ -347,7 +448,7 @@ if args.postgres:
         if name.startswith("PG"):
             del os.environ[name]
 
-with tempfile.TemporaryDirectory(dir="/tmp") as temp, contextlib.ExitStack() as stack:
+with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
     work = Path(temp)
     fixture = work/"fixture"
     src = work/"reader"
@@ -361,7 +462,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as temp, contextlib.ExitStack() as 
         if pg:
             pg.grant(src)
         planned = snapshot(database, pg)
-        print(f"Bookmarks at http://127.0.0.1:{front.server_port}", flush=True)
+        visitor_port = front.server_port
+        print(f"Bookmarks at http://127.0.0.1:{visitor_port}", flush=True)
         check("initial", "Rails")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -395,3 +497,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as temp, contextlib.ExitStack() as 
             front.moved = set()
             check("restricted", "Rails")
         check("restricted", "Rails")
+    equal(front.socket.fileno(), -1, "gateway closed")
+    # Reuse the visitor address for both standalone binaries.
+    port = visitor_port
+    del front, rails
+    retired()
