@@ -1872,3 +1872,43 @@ All 30 regular saves passed on the first run. The empty-directory benchmark reac
 | --- | --- | --- | --- | --- |
 | Blog | 570 / 571 | 572 / 611 | 592 / 601 | 604 / 612 |
 | New app | — | — | 468 / 492 | 441 / 459 |
+
+## Compiling the generated router
+
+**Build comparison.** [A 1,013 ms save](#checking-both-headings-together) spent 951 ms in `go build`. Try the same controller edit on a disposable app with 128 scaffolded resources plus the starter Pages route. Compare four ways of registering those routes. Keep the same actions, root redirect and route order. Use Go 1.27.5 on WSL2 with 16 logical CPUs. Warm each version. For each build give the Posts heading a unique value. Build to a new filename with `CGO_ENABLED=0 go build -ldflags="-s -w" -o "$binary" .`.
+
+Each series tried all six orders of three versions, one build per version in each order. Times cover the Go command alone, in milliseconds. Run three additional builds of each version with an action graph to see the compiler and linker separately. The last three columns show the medians of those separate traces.
+
+| Series | Registration | Build median (range) | Controllers | Router | Link |
+| --- | --- | --- | --- | --- | --- |
+| 1 | One function | 925 (921–958) | 242 | 233 | 282 |
+| 1 | Function per resource | 846 (841–860) | 241 | 151 | 277 |
+| 1 | Per resource with shared adapters | 865 (856–869) | 242 | 174 | 281 |
+| 2 | One function | 932 (922–944) | 243 | 234 | 281 |
+| 2 | Function per resource | 846 (837–874) | 245 | 153 | 281 |
+| 2 | Per resource inside controllers | 837 (830–845) | 366 | 24 | 297 |
+
+The first change added 11,658 bytes of generated Go and 28,672 bytes to the stripped binary on this fixture. Sharing adapters for IDs and forms saved some source but cost time in the router. Moving all the wiring into the controllers package left a forwarding call in the router and carried much of that cost into the controllers. See [D116](DECISIONS.md#d116-register-each-resource-in-its-own-function) for the choice. These numbers exclude the watcher, generation, starting the app and seeing the changed response.
+
+### Live saves after splitting the router
+
+Use the same [growth check](README.md#time-the-same-edit-as-an-app-grows) on WSL2. Each cell gives median / worst milliseconds across five warm saves to the changed page at the same address. The [earlier 1,013 ms repair](#checking-both-headings-together) prompted this comparison. All 100 saves passed in two runs. At 128 resources the controller saves took 872 / 880 / 912 / 887 / 868 ms, then 890 / 906 / 884 / 871 / 866 ms. The last save in each group repaired the failed build. Each page kept both edits.
+
+| Resources | Controller | View | Controller repeat | View repeat |
+| --- | --- | --- | --- | --- |
+| 1 | 446 / 454 | 422 / 433 | 436 / 444 | 427 / 432 |
+| 8 | 459 / 471 | 450 / 465 | 456 / 476 | 456 / 462 |
+| 32 | 540 / 548 | 508 / 523 | 549 / 556 | 505 / 508 |
+| 64 | 674 / 707 | 598 / 601 | 672 / 675 | 581 / 611 |
+| 128 | 880 / 912 | 733 / 741 | 884 / 906 | 734 / 740 |
+
+The larger fixture showed a clearer difference than the smaller ones. The two earlier medians at 128 were 973 and 952 ms. At one resource they were 436 and 427 ms. These are local comparisons. There is no guarantee for every app of a given size.
+
+The schema change still affected two of 1,428 files at 128 resources. Migration took 646 ms, the first test took 2,788 ms, and the same test again took 776 ms. Running the exercise a second time gave 655, 2,890 and 764 ms. Unchanged generation took 108 and 107 ms. The new layout still compiles the whole router package.
+
+All 30 regular saves passed on the first run. The empty-directory benchmark reached a saved browser reply in 2.806 seconds. Each cell gives median / worst milliseconds across five edits.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 571 / 584 | 581 / 594 | 613 / 633 | 599 / 612 |
+| New app | — | — | 452 / 464 | 442 / 448 |

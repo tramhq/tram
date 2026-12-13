@@ -8,15 +8,11 @@
 | Inherited app | [Resume a draft](README.md#resume-a-private-draft), [filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging) and [test two people signed in](README.md#keep-two-people-signed-in). |
 | Operations | [Inspect migrations](README.md#inspect-migrations-before-applying-them), [stop during a reply](README.md#stop-a-linux-service) and [restore uploads](README.md#match-each-attachment-to-its-post). Switch back with [a draft](README.md#check-a-rollback-with-a-private-draft) or [a save and queued replies](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Keep old addresses](README.md#choose-a-public-url-for-a-collection). [Read existing data](README.md#start-a-reader) without migrating. [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Growth | [Time a controller and view edit](README.md#time-the-same-edit-as-an-app-grows) with up to 128 resources. [One save took 1,013 ms](DEV_LOOP.md#checking-both-headings-together). The first test after migration still takes nearly three seconds. |
-| Next | [Give large apps more room under one second](#try-next). Then [keep replying while mail is stuck](#operate-the-blog). |
+| Growth | [Time a controller and view edit](README.md#time-the-same-edit-as-an-app-grows) with up to 128 resources. [Two runs passed all 100 saves](DEV_LOOP.md#live-saves-after-splitting-the-router) after [splitting router registration](DECISIONS.md#d116-register-each-resource-in-its-own-function). The first test after migration still takes nearly three seconds. |
+| Next | [Keep replying while mail is stuck](#try-next). Check another author’s post with one database connection. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
-
-Run `go run ./internal/check growth` by itself with a warm cache. The last miss spent 951 ms in `go build` and 17 ms in generation. Compare the [generated router](blog/internal/router/router_gen.go) with one registration function per resource. Keep the route order and permitted fields. Check the result on small apps too.
-
-## Operate the blog
 
 Run `go -C blog tool tram generate --check` and [check a rollback with saved posts and queued replies](README.md#check-a-rollback-with-saved-posts-and-queued-replies). That check drains ready mail. What happens when a worker stops in the middle of one delivery?
 

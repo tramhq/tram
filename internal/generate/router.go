@@ -76,33 +76,46 @@ func New(database *db.Database) http.Handler {
 
 func draw(handle func(string, func(*app.Context) error)) {
 `, in.Module+"/routes")
-	for _, r := range in.Routes {
-		fmt.Fprintf(&src, "%s := new(controllers.%sController)\n", controllerVar(r), exported(r.Name))
-	}
+	var functions strings.Builder
+	var current string
 	for _, e := range endpoints(in.Routes) {
-		r := e.resource
-		switch {
-		case e.action == "Redirect":
+		if e.action == "Redirect" {
 			fmt.Fprintf(&src, `handle("GET /{$}", func(ctx *app.Context) error {
 	return ctx.Redirect(routes.%sPath())
 })
 `, e.pattern)
+			continue
+		}
+		r := e.resource
+		if r.Name != current {
+			// Endpoints are grouped by resource. Its first pattern already
+			// has a unique Go name, even when controller names coincide.
+			if current != "" {
+				functions.WriteString("}\n")
+			}
+			current = r.Name
+			fmt.Fprintf(&src, "draw%s(handle)\n", e.pattern)
+			fmt.Fprintf(&functions, "\nfunc draw%s(handle func(string, func(*app.Context) error)) {\n", e.pattern)
+			fmt.Fprintf(&functions, "%s := new(controllers.%sController)\n", controllerVar(r), exported(r.Name))
+		}
+		switch {
 		case e.action == "Index" && r.Under == "":
-			fmt.Fprintf(&src, "handle(\"GET \"+routes.%sPattern, %s.Index)\n", e.pattern, controllerVar(r))
+			fmt.Fprintf(&functions, "handle(\"GET \"+routes.%sPattern, %s.Index)\n", e.pattern, controllerVar(r))
 		case r.Path != "":
-			showAction(&src, r, e.pattern)
+			showAction(&functions, r, e.pattern)
 		case e.action == "Create":
 			fields, err := permittedFields(in, r)
 			if err != nil {
 				return err
 			}
-			action(&src, r, e.method, e.pattern, e.action, fields)
+			action(&functions, r, e.method, e.pattern, e.action, fields)
 		default:
-			action(&src, r, e.method, e.pattern, e.action, nil)
+			action(&functions, r, e.method, e.pattern, e.action, nil)
 		}
 	}
 	src.WriteString("}\n")
-	out["internal/router/router_gen.go"] = src.String()
+	functions.WriteString("}\n")
+	out["internal/router/router_gen.go"] = src.String() + functions.String()
 	return nil
 }
 
