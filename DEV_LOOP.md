@@ -1763,3 +1763,12 @@ The [rollback exercise](DECISIONS.md#d113-keep-saves-and-pending-replies-across-
 | --- | --- | --- | --- | --- |
 | Blog | 660 / 755 | 747 / 823 | 693 / 748 | 680 / 704 |
 | New app | — | — | 498 / 766 | 484 / 509 |
+
+## Testing two browsers in one app
+
+With the [generated browser helper](DECISIONS.md#d114-keep-two-people-signed-in-to-one-test-app) on WSL2 and Go 1.27.5, all 30 warm saves passed on the first run. Each cell gives median / worst milliseconds across five saves. The empty-directory benchmark reached a saved browser reply in 2.874 seconds.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 569 / 577 | 578 / 606 | 608 / 611 | 595 / 603 |
+| New app | — | — | 450 / 477 | 450 / 457 |

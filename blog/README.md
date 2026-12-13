@@ -42,6 +42,21 @@ For an example of `if`, `else` and `for` in a view, run `go doc github.com/tramh
 
 Edit source files. Tram owns `db/schema.json` and files ending in `_gen.go`. For a route or view change, run `go tool tram generate`. For a schema change, add a migration in [db/migrate](db/migrate/) and run `go tool tram db:migrate`. Both commands work while the controller is broken. Review the generated diff with your changes.
 
+## Test two people in one app
+
+In a controller test, import your app’s `apptest` package. Each `apptest.New(t)` creates an isolated app. Use `NewBrowser()` to share its data, fixtures, cache, jobs, mail and uploads. Each new browser starts signed out. With generated sign-in, try this in a test.
+
+```go
+author := apptest.New(t)
+author.As(author.LoginAccount("first"))
+reader := author.NewBrowser()
+reader.As(reader.LoginAccount("other"))
+```
+
+Make requests in turn with `author.Get(path)` and `reader.Post(path, form)`. Each browser keeps its own cookies. Calling `As` again switches that browser’s account.
+
+After `As`, `Post` supplies the browser’s current token unless you set `_csrf`, so use `FormToken()` only to read a hidden `_csrf` field. `AssertEmailEnqueued(want)` checks that the app queued one matching message and no others.
+
 ## Recover from a migration error
 
 Check which version failed. If the command rejected a field before recording its version, correct that migration and rerun `go tool tram db:migrate`. For example, a required title uses `t.String("title").Null(false)`. For deployment, rebuild before retrying `./server migrate`. Earlier successful versions stay applied.

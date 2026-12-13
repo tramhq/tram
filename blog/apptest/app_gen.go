@@ -42,6 +42,13 @@ func New(t *testing.T) *Session {
 	}}
 }
 
+// NewBrowser opens a signed-out browser on the same test app.
+// Use the browsers in turn. They share fixtures, data and test fakes.
+func (s *Session) NewBrowser() *Session {
+	s.fixtures.t.Helper()
+	return &Session{Session: s.Session.NewBrowser(), fixtures: s.fixtures}
+}
+
 func NewReader(t *testing.T) (*apptest.Reader, *apptest.Source) {
 	t.Helper()
 	return apptest.NewReader(t, router.New)

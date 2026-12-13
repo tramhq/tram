@@ -11,15 +11,19 @@
 | Rails | [Keep existing addresses](README.md#choose-a-public-url-for-a-collection) when public URLs and Go names differ. [Build a separate reader](README.md#start-a-reader) without migrations. [Give a chapter back to Rails](README.md#moving-one-rails-feature) and [return a title correction with its change history](README.md#hand-one-correction-back-to-rails) with one writer at a time. |
 | Linux | [Stop the service during a reply](README.md#stop-a-linux-service), even with [a spare connection](DECISIONS.md#d106-stop-with-an-unused-connection-open). Check older apps for a SIGTERM handler. [Trace live edits](DECISIONS.md#trace-a-running-build) separately from the regular timing check. Some [WSL2 edits](DEV_LOOP.md#following-a-running-build) still take over a second. |
 | Read an app | [Ask the pinned CLI](README.md#get-help-from-the-apps-version-of-tram) what you can inspect. [Find an action](README.md#find-the-action-behind-a-url) from a URL or [a controller log](DECISIONS.md#d103-diagnose-an-action-without-logging-its-inputs), even when a controller no longer compiles. |
-| Inherited app | [Filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging) to discussions still open for replies. One maintainer did it with the app, its guide and a pinned dependency. |
-| Next | [Test two people using the same post](#what-gets-harder-as-the-app-grows). Keep the reader signed in while the author closes replies. |
+| Inherited app | [Filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging) or [test two people in one app](README.md#keep-two-people-signed-in). A maintainer used the app guide to keep the author and reader signed in with separate browsers. |
+| Next | [Grow a generated app](#try-next). Can you change a post heading and add reading time without touching unrelated features? |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
 **Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. Verify [four Linux jobs](AGENTS.md#which-checks-to-expect) on the proposed merge and on `main`. Check both the race detector and Phase 3. Every measured Linux save, including on WSL2, must reach HTTP in under one second.
 
-**Try next.** Run `go -C blog tool tram generate --check` and `go -C blog test -count=1 ./app/controllers -run '^TestCloseAndReopenReplies$'`. Keep the author and reader signed in separately. Check that a late submission returns the draft, saves nothing and queues no mail. Try again after reopening. Keep both browsers on one isolated database and the same test fakes.
+## Try next
+
+Run `go -C blog tool tram generate --check`. In a [fresh app](README.md#start-from-an-empty-directory), run `go tool tram generate scaffold Post title:string body:text` and `go tool tram db:migrate`. Change the heading in `app/controllers/posts.go` and check it on the page. Add [reading minutes](blog/db/migrate/2026121105_add_reading_minutes.go) with a migration.
+
+Repeat with 8 and 32 resources. Compare files, the warm edit loop and `go test -count=1 -run '^TestCreatePost$' ./app/controllers`. A lost heading, an unrelated change, an unexpected column type or a Linux save taking a second or longer would each fail the trial.
 
 ## Which app goes where
 
@@ -35,7 +39,7 @@ Keep the framework and CLI in one Go module in `tramhq/tram`. Keep [the blog](bl
 
 Keep the [15-Minute App](VISION.md#10-v1-acceptance-benchmark-the-15-minute-app) running alongside these [exercises](VISION.md#13-the-15-year-old-app). Record what failed, what passed and which decision follows.
 
-* **Build and inherit.** The [existing test](blog/app/controllers/reply_settings_test.go) signs the author out before a guest posts. In a separate trial a maintainer wrote 125 lines to keep two people signed in. The second browser needed its own cookies and form tokens and missed the test fakes. Try the same change through the [app’s test package](blog/apptest/) before changing a generator.
+* **Build and inherit.** [A second browser](DECISIONS.md#d114-keep-two-people-signed-in-to-one-test-app) let a new maintainer test a late reply in one file. They needed the dependency to check how many emails count as a match. The app guide now explains it.
 * **Grow the codebase.** Repeat a one-line controller edit and a schema change in progressively larger generated apps. Compare the edit loop, generation, focused tests and unrelated file changes. Preserve the [blog’s Linux budget](DEV_LOOP.md).
 * **Operate.** Mix reads and replies with a backlog of notifications on a fixed database connection budget. Check quiet accounts during a burst, interrupt a worker and measure the recovery. Use [the existing jobs](jobs/serve.go) before designing new infrastructure.
 * **Adopt.** Extend the [Rails exercises](internal/check/testdata/rails/) through the first product change after retiring temporary code. Compare the same change in a feature built directly in Tram. Test an additional source only against a concrete adopter task. Record which reads, writes and failures the exercise covers.

@@ -53,6 +53,7 @@ func TestUpload(t *testing.T) {
 		t.Fatal("session changed the caller's form")
 	}
 	first.AssertStored(a)
+	first.NewBrowser().AssertStored(a)
 	info, b, err := a.Read(first)
 	if err != nil || info.Name != "notes.txt" || string(b) != "On the trail.\n" {
 		t.Fatalf("unexpected attachment %v, %v", info, err)
