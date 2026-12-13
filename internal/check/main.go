@@ -76,7 +76,9 @@ func run() error {
 		case "growth":
 			err = growth(ctx)
 		case "pressure":
-			err = inBlog(ctx, pressure)
+			err = inBlog(ctx, pressure("TestReplyPressure"))
+		case "burst":
+			err = inBlog(ctx, pressure("TestMailBurst"))
 		case "notifications":
 			err = inBlog(ctx, notifications)
 		case "authors":

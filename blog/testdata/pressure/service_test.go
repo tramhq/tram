@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -65,11 +66,19 @@ func seed(t *testing.T) string {
 
 // The worker and the routed blog share one pool. Read observations through
 // that same pool, recording any waits during inspection separately.
+type comment struct {
+	ID   int64
+	Body string
+}
+
 type snapshot struct {
+	Comments          map[string][]comment
 	Before, After     sql.DBStats
 	Replies, Pending  map[string]int
 	Attempt, Due, Now int64
 	OtherClaims       int
+	HeapBytes         uint64
+	Goroutines        int
 }
 
 func TestService(t *testing.T) {
@@ -96,11 +105,11 @@ func TestService(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("/", cache.WithStore(app.WithStorage(router.New(d), storage.Local{Root: "storage"}), cache.Memory()))
 	mux.HandleFunc("/inspect", func(w http.ResponseWriter, r *http.Request) {
-		s := snapshot{Before: d.Stats(), Replies: map[string]int{}, Pending: map[string]int{}}
+		s := snapshot{Comments: map[string][]comment{}, Before: d.Stats(), Replies: map[string]int{}, Pending: map[string]int{}}
 		rows, err := d.QueryContext(r.Context(), `
-			SELECT false, p.title, c.body, '', '', '', 0, 0, `+now+` FROM comments c LEFT JOIN posts p ON p.id=c.post_id
+			SELECT false, p.title, c.body, '', '', '', 0, 0, `+now+`, c.id AS reply_id FROM comments c LEFT JOIN posts p ON p.id=c.post_id
 			UNION ALL
-			SELECT true, queue, body, sender, recipient, subject, attempts, available_at, `+now+` FROM _tram_mail`)
+			SELECT true, queue, body, sender, recipient, subject, attempts, available_at, `+now+`, 0 FROM _tram_mail ORDER BY reply_id`)
 		if err != nil {
 			http.Error(w, "cannot read replies and queue", 500)
 			return
@@ -109,13 +118,14 @@ func TestService(t *testing.T) {
 		for rows.Next() {
 			var mail bool
 			var key, body, from, to, subject string
-			var attempts, due int64
-			if err := rows.Scan(&mail, &key, &body, &from, &to, &subject, &attempts, &due, &s.Now); err != nil {
+			var attempts, due, id int64
+			if err := rows.Scan(&mail, &key, &body, &from, &to, &subject, &attempts, &due, &s.Now, &id); err != nil {
 				http.Error(w, "cannot read replies and queue", 500)
 				return
 			}
 			if !mail {
 				s.Replies[key+"\n\n"+body]++
+				s.Comments[key] = append(s.Comments[key], comment{id, body})
 				continue
 			}
 			if key != "smtp" || from != sender || to != recipient || subject != notification {
@@ -135,6 +145,9 @@ func TestService(t *testing.T) {
 			return
 		}
 		s.After = d.Stats()
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		s.HeapBytes, s.Goroutines = mem.HeapAlloc, runtime.NumGoroutine()
 		json.NewEncoder(w).Encode(s)
 	})
 	checkDB(t, "serve blog", jobs.Serve(ctx, "127.0.0.1:0", d, mux))
@@ -157,6 +170,7 @@ func start(t *testing.T, dsn, receiver string) (string, func()) {
 		if cmd.ProcessState == nil {
 			in.Close()
 			check(t, cmd.Wait())
+			t.Logf("service CPU including startup and shutdown=%s", cmd.ProcessState.UserTime()+cmd.ProcessState.SystemTime())
 		}
 	})
 	check(t, json.NewEncoder(in).Encode(dsn))
