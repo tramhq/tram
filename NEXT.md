@@ -4,21 +4,21 @@
 
 | Where we are | What a developer can show |
 | --- | --- |
-| New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
+| New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Keep a deleted story’s link and form from reaching another story](DECISIONS.md#d135-keep-a-saved-address-with-one-record). [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job](README.md#test-a-job-without-building-the-web-pages) or [export](README.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
 | Growth | [Grow from one to 128 resources](DEV_LOOP.md#growing-with-a-versioned-dump). All 50 saves passed. At 128 the worst took 893 ms. The first test after migration took 2.78 s. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [run two mail workers](README.md#time-a-quiet-editors-mail), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Keep a saved link from showing a different story](#try-next) after a delete. |
+| Next | [Keep saved links working on an installed site](#try-next) through a table rebuild. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$' -v
+go -C blog test -count=1 ./db/setup -run '^TestAttachmentPreventsPostDeletion$' -v
 ```
 
-[This generated shop](internal/project/scaffold_test.go) already tests public links. Save a customer URL. Delete the customer during maintenance, confirm a 404 and create another customer. Does the old link stay missing? A maintainer tried this with a new announcement. The old link showed the second story on SQLite. Try the [one-line table option](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared) on a fresh app. Check [installed tables](DECISIONS.md#d121-keep-older-links-valid-on-an-existing-table) separately. Other tables already refer to the blog’s posts.
+The [existing check](blog/db/setup/attachments_test.go) protects a post with a file. Now save a link to a different post, remove that post during maintenance and publish another. On SQLite an old tab put its reply on the replacement story. Can we [upgrade the posts table](README.md#keep-older-links-valid-after-deletes) with replies, bookmarks and files already present? Force an interruption, retry and verify the original records with the old app too.
 
 ## Which app goes where
 

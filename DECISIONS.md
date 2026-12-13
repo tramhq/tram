@@ -9,7 +9,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | Question | Read first |
 | --- | --- |
 | Can I change the views? | [Required feel](#d30-views-are-written-as-html-escaped-by-default) · [compiler choice](#d36-compiled-html-views) · [conditions](#d76-give-a-view-one-condition-for-two-outcomes) |
-| What does the app own? | [Regeneration](#d34-regeneration-inputs-and-ownership) · [stale builds](#d42-migrate-regenerate-and-test-from-the-app-root) · [scaffolds](#d45-seed-editable-resources-before-migration) · [Go filenames](#d120-keep-scaffold-files-in-the-go-build) |
+| What does the app own? | [Regeneration](#d34-regeneration-inputs-and-ownership) · [stale builds](#d42-migrate-regenerate-and-test-from-the-app-root) · [scaffolds](#d45-seed-editable-resources-before-migration) · [saved addresses](#d135-keep-a-saved-address-with-one-record) · [Go filenames](#d120-keep-scaffold-files-in-the-go-build) |
 | Which action handles a request? | [CLI help](#d102-find-the-right-command-in-a-broken-app) · [generated registrations](#d116-register-each-resource-in-its-own-function) · [error logs](#d103-diagnose-an-action-without-logging-its-inputs) · [pending routes](#d97-read-the-routes-of-a-broken-app) · [path helpers](#d2-path-helpers-and-router-wiring-are-separate-packages) · [public URLs](#d109-choose-a-public-path-without-renaming-the-model) · [bookmarks](#d69-give-an-existing-bookmark-a-typed-route) |
 | Where does data access live? | [Model field order](#d131-keep-field-meanings-across-branches) · [Queries](#d31-the-query-surface) · [validation](#d40-validate-create-parameters-in-the-model-package) · [transactions](#d54-pass-the-transaction-to-the-same-model-methods) · [row locks](#d133-keep-guest-replies-out-of-the-post-history) · [amounts](#d80-scaffold-an-invoice-with-an-amount-in-cents) |
 | How do I change a table or recover a migration? | [Merged migrations](#d130-keep-a-fresh-install-in-step-with-an-upgrade) · [Add a column](#d119-add-a-column-after-the-migrations-the-app-registered) · [Keep IDs](#d121-keep-older-links-valid-on-an-existing-table) · [Status](#d111-inspect-migration-status-in-a-broken-app) · [History checks](#d126-use-the-checked-migration-history) · [SQLite path](#d110-open-the-selected-sqlite-file) · [older build](#d107-stop-an-older-build-before-it-migrates) · [rollback with queued replies](#d113-keep-saves-and-pending-replies-across-a-rollback) · [existing data](#protect-the-existing-database-on-first-migration) · [rejected fields](#d92-retry-a-rejected-migration) · [model names](#d93-reserve-generated-package-names-before-recording-a-new-table) |
@@ -2195,3 +2195,24 @@ Move the [query](blog/app/models/monthly/month.go) into a sibling package. Keep 
 **Check the assembled app.** The count trial passed the app suite on both engines but failed [the deployed comparison](internal/check/archive.go). The web page and export disagreed. A second layout took a 3,812-byte page to 7,203 bytes, still returned 200 and passed the old tests. Keep the original HTML. [Compare the bytes inside the app](blog/app/controllers/archives_test.go) as well. Changing only the export title or adding a space only on the site failed there. Keep the independent checks of heading, links, escaping and dates.
 
 [Run the checks](README.md#test-the-export-during-an-unrelated-edit). The reader still needs valid public data and [the same source format](#d99-read-rails-timestamps-in-the-monthly-archive). There is one binary and no new setting, generator rule or startup step. Follows from sections 1, 2, 5, 9 and 13.
+
+## D135. Keep a saved address with one record
+
+**Extends [D105](#d105-keep-older-links-stable-after-a-list-is-cleared).** A maintainer followed the app’s guide to scaffold announcements. After a maintenance delete the old link returned 404, then 200 for the next announcement on SQLite. The first extra knowledge needed was how to reserve the old ID. A second trial left a form open. Posting an order meant for the first customer returned 303 and delivered it to the next one.
+
+Put the choice in the [new scaffold migration](internal/generate/seed/migration.tmpl), including nested resources. It is visible and editable before the migration runs.
+
+```go
+return m.CreateTable("articles", func(t *db.Table) {
+    t.NoIDReuse()
+    t.String("title").Null(false)
+    t.Text("body").Null(false)
+    t.Timestamps()
+})
+```
+
+[Rails](https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/sqlite3_adapter.rb#L123) also uses [SQLite’s counter](https://www.sqlite.org/autoinc.html) for its default integer key. PostgreSQL already uses an identity sequence. Keep the existing integer URLs and types. A second public identifier would require another column, lookup and route convention. A new default on `CreateTable` would change the replay of old migrations while leaving existing installations alone.
+
+**Cost.** In a disposable SQLite 3.54.1 file with one connection and 4,096-byte pages, enable WAL, turn off automatic checkpoints, create just the scaffolded articles table with a title, then truncate the WAL with a checkpoint. Insert 128 rows with title `one` using individual statements. With one commit per row the WAL grew from 131 frames in the old design to 259 with the counter. Committing every 16 rows gave 11 and 19 frames. One transaction gave four and five. The shared `sqlite_sequence` table took one more page in this example. This measures log writes for that fixture. It says nothing about request latency.
+
+**Upgrade.** [Test a generated shop](README.md#keep-older-links-valid-after-deletes) on both databases. Check saved GET and POST requests, the replacement’s orders, the next nested ID and the original migration files after generation. In a separate trial a new replies table kept its own IDs but the replacement article still received a reply meant for its predecessor on SQLite. Check the parent before adding a reference. Use [a forward migration](#d121-keep-older-links-valid-on-an-existing-table) where possible. Regeneration leaves existing migrations alone. A missing new table needs `go tool tram db:migrate`, then `go tool tram generate --check` and `go tool tram test`. The column dump cannot tell which table reserves IDs. The guarantee assumes generated IDs, committed records and retained sequence state. Follows from sections 4, 5, 6 and 13.
