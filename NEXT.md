@@ -11,14 +11,15 @@
 | Rails | [Keep existing addresses](README.md#choose-a-public-url-for-a-collection) when public URLs and Go names differ. [Build a separate reader](README.md#start-a-reader) without migrations. [Give a chapter back to Rails](README.md#moving-one-rails-feature) and [return a title correction with its change history](README.md#hand-one-correction-back-to-rails) with one writer at a time. |
 | Linux | [Stop the service during a reply](README.md#stop-a-linux-service), even with [a spare connection](DECISIONS.md#d106-stop-with-an-unused-connection-open). Check older apps for a SIGTERM handler. [Trace live edits](DECISIONS.md#trace-a-running-build) separately from the regular timing check. Some [WSL2 edits](DEV_LOOP.md#following-a-running-build) still take over a second. |
 | Read an app | [Ask the pinned CLI](README.md#get-help-from-the-apps-version-of-tram) what you can inspect. [Find an action](README.md#find-the-action-behind-a-url) from a URL or [a controller log](DECISIONS.md#d103-diagnose-an-action-without-logging-its-inputs), even when a controller no longer compiles. |
-| Next | Give a fresh maintainer [the saved-post request](#what-gets-harder-as-the-app-grows) and an independent copy of the blog. Then check a rollback with saves and queued replies. |
+| Inherited app | [Filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging) to discussions still open for replies. One maintainer did it with the app, its guide and a pinned dependency. |
+| Next | [Switch back with work waiting](#what-gets-harder-as-the-app-grows). Keep a private save and deliver replies accepted on both versions. |
 | Before [public release](VISION.md#4-the-reference-app-the-golden-path-executable) | Still unproved with a release candidate. Install, deploy and upgrade a separate app between real distributed versions. Verify access, links and data, including attachments, before and after restoring a backup. Drew approves the release. |
 
 **For Drew.** Bring a developer’s need or an app file that feels awkward. The Lead owns planning, engineering, review and GitHub. The Lead can publish and merge routine changes after review and checks. Drew decides direction, vision changes, releases, spending and other hard-to-undo steps. There is no second backlog to maintain.
 
 **Checks.** [Review a change](AGENTS.md#how-i-review-a-change) against the user’s goal. Verify [four Linux jobs](AGENTS.md#which-checks-to-expect) on the proposed merge and on `main`. Check both the race detector and Phase 3. Every measured Linux save, including on WSL2, must reach HTTP in under one second.
 
-**Try next.** Run `go -C blog tool tram generate --check`. Copy the blog to its own module outside the checkout. Pin the framework at a public commit and drop the local replacement. Check that the app’s guide, tests and pinned tool work before handing it over. Keep the original copy to reproduce the failure.
+**Try next.** Run `go -C blog tool tram generate --check`. Compare `git diff 06dae55..HEAD -- blog/db/migrate` with [the private draft exercise](README.md#check-a-rollback-with-a-private-draft). Build [the last blog before saves](https://github.com/tramhq/tram/commit/06dae55138e2b3be5b33bd708c0b0802952d64ae) and the current app separately. Use disposable data. Run one server at a time and keep older migration commands away from the upgraded database.
 
 ## Which app goes where
 
@@ -32,12 +33,10 @@ Keep the framework and CLI in one Go module in `tramhq/tram`. Keep [the blog](bl
 
 ## What gets harder as the app grows?
 
-Start with **“Let me filter my saved posts to the ones I can still reply to.”** Give the maintainer exactly that request and an app that runs on its pinned dependency without a framework checkout. Keep the checks below with the reviewer. Record the first step that required outside knowledge.
+Keep the [15-Minute App](VISION.md#10-v1-acceptance-benchmark-the-15-minute-app) running alongside these [exercises](VISION.md#13-the-15-year-old-app). Record what failed, what passed and which decision follows.
 
-These [exercises](VISION.md#13-the-15-year-old-app) are plans. Keep the [15-Minute App](VISION.md#10-v1-acceptance-benchmark-the-15-minute-app) running alongside them. Record what failed, what passed and which decision follows.
-
-* **Build and inherit.** Test the [saved list](DECISIONS.md#d104-keep-a-private-reading-list) after someone closes replies on a saved post. Check title search, save order and privacy across two pages and two accounts. Try the [existing Go filter](blog/app/models/post_page.go) before extending [the query API](DECISIONS.md#d31-the-query-surface).
-* **Upgrade.** Repeat the [rollback trial](DECISIONS.md#d107-stop-an-older-build-before-it-migrates) on SQLite and PostgreSQL with mail queued. Save a post on the new version, switch back on a disposable copy and upgrade again. Check the save and count deliveries at each step.
+* **Upgrade.** Repeat the [rollback trial](DECISIONS.md#d107-stop-an-older-build-before-it-migrates) on SQLite and PostgreSQL with mail queued. Accept a reply before the upgrade, another after saving privately and a third during rollback. On return, verify the reader and the three messages. Make a missing or duplicate message fail the check.
+* **Build and inherit.** Can a maintainer [test a late reply](blog/app/controllers/reply_settings_test.go) with the author and reader signed in at the same time? The [saved list](DECISIONS.md#d112-filter-saved-posts-before-paging) needed only ordinary Go. Its independent test needed extra setup for a second browser sharing the same data.
 * **Grow the codebase.** Repeat a one-line controller edit and a schema change in progressively larger generated apps. Compare the edit loop, generation, focused tests and unrelated file changes. Preserve the [blog’s Linux budget](DEV_LOOP.md).
 * **Operate.** Mix reads and replies with a backlog of notifications on a fixed database connection budget. Check quiet accounts during a burst, interrupt a worker and measure the recovery. Use [the existing jobs](jobs/serve.go) before designing new infrastructure.
 * **Adopt.** Extend the [Rails exercises](internal/check/testdata/rails/) through the first product change after retiring temporary code. Compare the same change in a feature built directly in Tram. Test an additional source only against a concrete adopter task. Record which reads, writes and failures the exercise covers.

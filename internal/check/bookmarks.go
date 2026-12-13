@@ -62,6 +62,43 @@ func savedPosts(tab context.Context, s *server, password, email, next string) er
 	if err := change("Save for later", authorEmail, 1); err != nil {
 		return err
 	}
+	follow := func(label, href string) error {
+		link := chromedp.CSS(`a[href="` + href + `"]`)
+		visible, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+			const link = document.querySelector(%q)
+			return !!link?.getClientRects().length && link.innerText === %q
+		})()`, link, label)))
+		if err != nil || !visible {
+			return browserFailure(tab, "missing saved posts link: "+label)
+		}
+		return submitForm(tab, label, "input[name=q]", chromedp.Click(link))
+	}
+	const open = "/bookmarks?replies=open"
+	if err := follow("Show only posts open for replies", open); err != nil {
+		return err
+	}
+	if err := submitForm(tab, "searching saved posts open for replies", "input[name=q]",
+		chromedp.SendKeys(chromedp.CSS("input[name=q]"), searchTerm),
+		chromedp.Click(chromedp.CSS("form[role=search] button"))); err != nil {
+		return err
+	}
+	filtered, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+		const query = new URLSearchParams(location.search)
+		return location.pathname === "/bookmarks" && query.get("replies") === "open" &&
+			query.get("q") === %q && document.querySelector("article h2 a")?.innerText === %q
+	})()`, searchTerm, title)))
+	if err != nil || !filtered {
+		return browserFailure(tab, "expected the saved title and open replies filter after searching")
+	}
+	if err := follow("Clear search", open); err != nil {
+		return err
+	}
+	if err := follow("Show all saved posts", "/bookmarks"); err != nil {
+		return err
+	}
+	if err := list(authorEmail, 1); err != nil {
+		return err
+	}
 	if err := chromedp.Do(tab, chromedp.SendKeys(chromedp.CSS("input[name=q]"), "unfinished")); err != nil {
 		return browserFailure(tab, "starting a private search")
 	}

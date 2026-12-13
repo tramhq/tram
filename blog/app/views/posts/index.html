@@ -9,20 +9,28 @@
     {{ if data.SavedOnly }}
       {{ render Account(data) }}
       <p>Only you can see this list. Most recently saved first.</p>
+      {{ if data.OpenRepliesOnly }}
+        <p>Showing posts open for replies. <a href="{{ data.SavedPath }}">Show all saved posts</a></p>
+      {{ else }}
+        <p><a href="{{ data.OpenRepliesPath }}">Show only posts open for replies</a></p>
+      {{ end }}
     {{ end }}
     <form class="title-search" role="search" aria-labelledby="search-label" method="get" action="{{ data.SearchPath }}">
       <label id="search-label" for="title-query">Search titles (case-sensitive)</label>
       <input id="title-query" type="search" name="q" value="{{ data.Search }}" autocomplete="off">
+      {{ if data.OpenRepliesOnly }}
+        <input type="hidden" name="replies" value="open">
+      {{ end }}
       <button>Search</button>
       {{ if data.Search != "" }}
-        <a href="{{ data.SearchPath }}">Clear search</a>
+        <a href="{{ data.ClearSearchPath }}">Clear search</a>
       {{ end }}
     </form>
     {{ if data.LatestPath != "" }}
       <p><a href="{{ data.LatestPath }}">Latest posts</a></p>
     {{ end }}
     {{ if len(data.Posts) == 0 && data.LatestPath == "" }}
-      {{ if data.Search != "" }}
+      {{ if data.Search != "" || data.OpenRepliesOnly }}
         <p>No matching posts.</p>
       {{ else }}
         {{ if data.SavedOnly }}
