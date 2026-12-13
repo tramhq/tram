@@ -369,11 +369,11 @@ From an app that owns its schema, point the app’s pinned tool at an **existing
 DATABASE_URL=tram.sqlite3 go tool tram db:status
 ```
 
-For a database from just before the reading list was added, the updated tool ends its report with these two lines.
+On a copy from just before the [post ID upgrade](#keep-older-links-valid-after-deletes), look for these adjacent versions.
 
 ```text
-applied "2026121203_add_replies_closed"
-pending "2026121204_create_bookmarks"
+applied "2026121302_index_comments_by_post"
+pending "2026121303_keep_post_ids"
 ```
 
 Pending versions are normal. The command lists the app’s registered migrations in order. If the app [lacks an applied version](#when-a-build-lacks-an-applied-migration), the history is invalid, or the database is missing, it stops with an error. Check the target and build before doing anything else. A successful check alone cannot tell you whether it is the right database.
@@ -402,14 +402,26 @@ A visitor follows a link to a deleted story. Another visitor still has its reply
 
 New [scaffolds](internal/generate/seed/migration.tmpl) use [`t.NoIDReuse()`](DECISIONS.md#d135-keep-a-saved-address-with-one-record). Use the same line on a new table you write by hand. In the repository, try `go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'`. The [generated shop](internal/project/scaffold_test.go) must return 404 for both a saved address and an old order form after the next customer is added.
 
-Check each existing table separately. Adding replies with a new scaffold leaves the parent table unchanged. For an existing Tram table add a version like [the blog’s migration](blog/db/migrate/2026121301_keep_comment_ids.go). Do this before publishing links. It cannot recover SQLite IDs deleted in the past.
+Check each existing table separately. Adding replies with a new scaffold leaves the parent table unchanged. For an existing Tram table, add a migration with its own version like [comments](blog/db/migrate/2026121301_keep_comment_ids.go) or [posts](blog/db/migrate/2026121303_keep_post_ids.go).
 
-1. Back up the database. Stop writers and try the migration on a restored copy. [Inspect its status](#inspect-migrations-before-applying-them) before and after.
-2. On SQLite allow room for another copy of the table, indexes and journal. The rebuild needs foreign keys enabled and no other table pointing to this one. For a refused definition or a dependent view, leave the original intact and plan a migration for that schema. Keep enforcement on.
+```go
+db.Migration("2026121303_keep_post_ids", func(m *db.Migrator) error {
+    return m.NoIDReuse("posts")
+})
+```
+
+**Earlier deletes matter.** SQLite starts from the largest surviving ID. In a trial, deleting post 2 before migrating meant the next author still published at `/posts/2`. Deleting it after migrating gave the next story ID 3. [Check previously issued addresses](#when-the-backup-is-older-than-the-live-site) before relying on them.
+
+1. Stop writers. [Back up the database and stored files together](#verify-a-backup). Rehearse on a restored copy. [Inspect its status](#inspect-migrations-before-applying-them) before and after.
+2. On SQLite allow space for a copy, new indexes and the journal. Leave foreign keys on. During the rebuild SQLite checks references at commit. For a parent like posts, each incoming key must name `id` explicitly, use one ordinary `INTEGER` or `BIGINT` column and have `NO ACTION` on update. Deletes can use `NO ACTION` or `RESTRICT`. A self-reference or a delete that can change other rows stops the upgrade. For a refused schema, leave the original intact and review that relationship before proceeding.
 3. On PostgreSQL keep the default identity settings. If a larger sequence cache was intentional, review that choice before proceeding. After returning to `CACHE 1`, reconnect every writer to discard old reservations.
-4. Verify existing rows, constraints and trigger effects. On the disposable copy only, clear the list and create another record. Its ID should exceed the previous maximum. [Test the blog](blog/app/models/comment_test.go) with `go -C blog test -count=1 ./app/models -run '^TestClearDiscussion$'`.
+4. Verify the original rows, indexes, trigger effects and [file contents](#match-each-attachment-to-its-post). On the copy only, delete an unreferenced post with the highest ID and publish another. The saved link and a reply meant for the old story should both get a 404.
 
-There are no new fields to regenerate. Explicit IDs, sequence resets and older backups can invalidate links. See [D121](DECISIONS.md#d121-keep-older-links-valid-on-an-existing-table) for the limits.
+Try the [rollback and retry](db/parent_ids_test.go) with `go test -count=1 ./db -run 'Test(Upgrade|Unsafe)ParentIDs'` on SQLite. [Check a stale form](blog/app/controllers/posts_test.go) on both databases with `go -C blog test -count=1 ./app/controllers -run '^TestDeletedPostLink$'`. [Clear a discussion](blog/app/models/comment_test.go) with `go -C blog test -count=1 ./app/models -run '^TestClearDiscussion$'`.
+
+Measure a rebuild on SQLite with `go test -run '^$' -bench '^BenchmarkUpgradeParentIDs$' -benchtime=1x ./db`. The timed part includes the migration and commit for 1,000 and 10,000 posts with two replies and one bookmark each. The fixture uses just keys and checks the joins and counter after each run. Measure with your own row sizes, indexes and files before scheduling downtime.
+
+There are no new fields to regenerate. Explicit IDs, sequence resets and older backups can invalidate links. See [D121](DECISIONS.md#d121-keep-older-links-valid-on-an-existing-table) and [D136](DECISIONS.md#d136-upgrade-a-parent-with-replies-and-files) for evidence and limits.
 
 ### Recover after a failed migration
 
