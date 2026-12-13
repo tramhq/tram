@@ -112,6 +112,22 @@ When a form has no table, set `Form: true` in the route. List the accepted body 
 
 When handing off a change, give the path to try, what a visitor can see or do, the files you edited, the checks you ran and anything still unverified.
 
+### Check a rejected form
+
+In the Article scaffold above, add this case beside the create test. Use the same app imports and add `net/http`.
+
+```go
+func TestArticleNeedsTitle(t *testing.T) {
+    s := apptest.New(t)
+    form := apptest.Form{"title": " ", "body": "Keep my draft"}
+    page := s.Post(routes.ArticlesPath(), form).AssertStatus(http.StatusUnprocessableEntity)
+    page.AssertContains("Title is required.")
+    page.AssertContains("Keep my draft")
+}
+```
+
+Keep the response **returned by** `AssertStatus`. A content check on the original response expects HTTP 200. See `go doc github.com/tramhq/tram/apptest.Response`.
+
 ## Add a column
 
 Try this in a development app with a scaffolded Post whose `posts` table appears in `db/schema.json` without `reading_minutes`. Use the exact table name.

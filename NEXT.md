@@ -4,27 +4,26 @@
 
 | Where we are | What a developer can show |
 | --- | --- |
-| New app | [Create a blog](README.md#start-from-an-empty-directory) with Go. The app pins its own CLI. [Check a scaffold Go skipped](README.md#find-a-scaffold-that-go-skipped). [Follow a request](README.md#find-the-action-behind-a-url) even if a controller won’t compile. |
+| New app | [Create a blog](README.md#start-from-an-empty-directory) with Go. The app pins its own CLI. [Check a rejected form](blog/README.md#check-a-rejected-form). [Check a scaffold Go skipped](README.md#find-a-scaffold-that-go-skipped). [Follow a request](README.md#find-the-action-behind-a-url) even if a controller won’t compile. |
 | Inherited app | [Add a column](README.md#add-a-column-without-rebuilding-the-app), [resume a draft](README.md#resume-a-private-draft), [filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging) and [test two people signed in](README.md#keep-two-people-signed-in). |
 | Operations | [Inspect migrations](README.md#inspect-migrations-before-applying-them), [restore uploads](README.md#match-each-attachment-to-its-post) and [switch back with saved posts and queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). [Keep replying while mail is stuck](README.md#keep-replying-while-mail-is-stuck) with one database connection. |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
 | Growth | [Time a controller and view edit](README.md#time-the-same-edit-as-an-app-grows) with up to 128 resources. [Two runs passed all 100 saves](DEV_LOOP.md#live-saves-after-splitting-the-router) after [splitting router registration](DECISIONS.md#d116-register-each-resource-in-its-own-function). The first test after migration still takes nearly three seconds. |
-| Next | [Keep a checkbox usable](#try-next) and verify what appears after a rejected form. |
+| Next | [Keep a long discussion readable](#try-next) while more replies arrive. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-In a new app scaffold a post with a title, migrate, then add a flag.
+[Run the reference blog](README.md#run-the-reference-blog) on disposable data. Create an open post, visit it in two windows and start a draft. From a shell, substitute the post’s local address if needed.
 
 ```sh
-go tool tram generate scaffold Post title:string
-go tool tram db:migrate
-go tool tram generate migration add posts spoilers:boolean
+post=http://127.0.0.1:3000/posts/1
+for i in $(seq 1 26); do
+  curl -fsS --data-urlencode "body=Reply $i" "$post/comments" -o /dev/null || break
+done
 ```
 
-[Add a checkbox](blog/README.md#add-a-feature) and submit with a blank title. Keep the box beside its label on a narrow page, keep it checked after the error and verify the rejected form in a controller test. [Two maintainers](DECISIONS.md#d120-keep-scaffold-files-in-the-go-build) had to fix the starter’s input style.
-
-Then try the blog with a quiet post and a long discussion. Measure a cold read, follow earlier replies while someone posts and check how much a live reader receives. The [current query](blog/app/models/reply.go) reads the entire thread.
+Today a live update sends the [entire discussion](blog/app/models/reply.go). Show replies 2–26 in order and keep reply 1 reachable without losing the draft. Check the next live update while the earlier link has focus. With a much larger discussion elsewhere, measure the database work for a quiet post. A page of 25 can still scan thousands of unrelated rows.
 
 ## Which app goes where
 

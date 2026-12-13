@@ -42,6 +42,9 @@ func journalHistory(ctx context.Context, s *server, binary, database, post, pass
 		if err := signIn(authorEmail, password); err != nil {
 			return err
 		}
+		if err := checkJournalFields(tab); err != nil {
+			return err
+		}
 		const body = chromedp.CSS("textarea[name=body]")
 		if err := chromedp.Do(tab,
 			chromedp.SendKeys(chromedp.CSS("input[name=title]"), "Unsent title"),
@@ -94,4 +97,35 @@ func journalHistory(ctx context.Context, s *server, binary, database, post, pass
 		return err
 	}
 	return verifyJournal(ctx, s, post)
+}
+
+// Try an ordinary edit to the starter form without changing the installed app.
+func checkJournalFields(tab context.Context) error {
+	ok, err := chromedp.Run(tab, chromedp.Evaluate[bool](`(() => {
+		const title = document.querySelector("input[name=title]");
+		function fits(type) {
+			const label = document.createElement("label");
+			const box = document.createElement("input");
+			box.type = type;
+			label.append(box, " Warn readers about spoilers before they open this post");
+			title.form.append(label);
+			const bounds = label.getBoundingClientRect();
+			const rect = box.getBoundingClientRect();
+			const text = document.createRange();
+			text.selectNodeContents(label.lastChild);
+			const first = text.getClientRects()[0];
+			box.style.all = "revert";
+			const native = box.getBoundingClientRect();
+			label.remove();
+			return rect.width === native.width && rect.height === native.height &&
+				rect.left >= Math.max(0, bounds.left) && rect.right <= Math.min(innerWidth, bounds.right) &&
+				rect.right <= first.left && rect.top < first.bottom && rect.bottom > first.top;
+		}
+		return title.offsetWidth === title.parentElement.offsetWidth &&
+			fits("checkbox") && fits("radio");
+	})()`))
+	if err != nil || !ok {
+		return browserFailure(tab, "expected a full-width journal title and native checkboxes and radio buttons beside their labels")
+	}
+	return nil
 }
