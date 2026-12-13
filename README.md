@@ -300,7 +300,7 @@ defer library.Close()
 
 A missing source fails. [Test the read on a disposable schema](#test-a-read-from-another-app). Supply a literal SQLite filename or a PostgreSQL URL naming the database. SQLite opens an existing file read-only. It may need [supporting files](https://www.sqlite.org/wal.html#read_only_databases) in the directory. On PostgreSQL, give the account only the reads it needs. Each new connection defaults to read-only transactions, but SQL can change that setting. Enforce visibility in the [query](internal/check/testdata/rails/reader/app/models/chapter.go). A database grant to read a table can include unpublished rows.
 
-To try the [blog command](blog/archive.go), pick a UTC month with a post in a local blog. From the repository root, adjust the date and filename as needed.
+To try the [blog command](blog/internal/archive/export.go), pick a UTC month with a post in a local blog. From the repository root, adjust the date and filename as needed.
 
 ```sh
 CGO_ENABLED=0 go -C blog build -o blog .
@@ -309,7 +309,7 @@ DATABASE_URL=blog/tram.sqlite3 ./blog/blog archive 2024-02
 
 The command prints the same HTML as `/archive/2024/02`, including links back to the site. It starts no server or workers and runs no migrations. It fails for an empty month. Use it only for a source where **every matching post is public** and `posts(id, title, created_at)` has the blog's meaning and types. It cannot infer another publication's rules. Check that the site serves `/posts/{id}` before using these links. [D77](DECISIONS.md#d77-open-an-existing-database-for-one-read) explains the checks.
 
-The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/archive.go) reads nearby dates to handle offsets. It prints no partial page on failure.
+The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/monthly/month.go) reads nearby dates to handle offsets. It prints no partial page on failure.
 
 ### Select the right SQLite file
 
@@ -618,6 +618,18 @@ s.AssertNoJobEnqueued()
 From the repository root run `go -C blog test -count=1 ./app/jobs ./app/models ./app/mailers`. These tests can run while a controller or page is half written. They still need the models and migrations to compile. For a schema change, [regenerate](#check-a-change-before-testing-it) first.
 
 [The digest test](blog/app/jobs/digest_test.go) uses `s := testdb.New(t)`. This [small blog helper](blog/internal/testdb/session.go) runs Tram’s usual isolated migrations and supplies the test queue, mail and storage. Copy it into your app only when the distinction helps. Adjust the module paths and omit `setup.Systems...` and its import if the app has no system schemas. Use [the app’s `apptest.New(t)`](#test-with-named-records) to submit a form, sign in through the site or share named fixtures between browsers. See [D123](DECISIONS.md#d123-test-a-job-while-a-page-is-broken).
+
+### Test the export during an unrelated edit
+
+From the repository root run the command tests against a small SQLite snapshot with the old public columns.
+
+```sh
+go -C blog test -count=1 ./internal/archive
+```
+
+[These tests](blog/internal/archive/export_test.go) read actual rows and render the archive layout. They can still run with a broken bookmark model, controller and migration. In the other direction `go -C blog test ./app/jobs ./app/models ./app/mailers` still works with the [monthly query](blog/app/models/monthly/month.go) unfinished. [Both paths](DECISIONS.md#d134-test-the-monthly-export-in-isolation) use the same post summary. A broken summary still affects both.
+
+After repairing the edits, run `go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchive$'` to compare the HTML sent by the web route with the export. Run `go run ./internal/check cgo` to check the actual command in the deployed binary. Keep [the generation checks](#checks) too.
 
 ### Upgrade a worker with pending jobs
 

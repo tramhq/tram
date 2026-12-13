@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"example.com/blog/app/models"
+	"example.com/blog/internal/testdb"
 	"github.com/tramhq/tram/apptest"
 )
 
@@ -19,7 +20,7 @@ func TestReplyPageRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	ctx := &summaryRead{Context: t.Context(), Executor: tx}
+	ctx := &testdb.Read{Context: t.Context(), Executor: tx}
 
 	post := func(title string) models.Post {
 		t.Helper()
@@ -70,7 +71,7 @@ func TestReplyPageRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, want := ctx.rowCount(t, []string{"id", "body", "created_at"}), min(count, 26); got != want {
+		if got, want := ctx.RowCount(t, []string{"id", "body", "created_at"}), min(count, 26); got != want {
 			t.Fatalf("%s before %d returned %d rows, want %d", p.Title, before, got, want)
 		}
 		if len(page.Items) != min(count, 25) || page.NextBefore != next {
@@ -83,39 +84,10 @@ func TestReplyPageRead(t *testing.T) {
 		}
 		if *replySkew {
 			t.Logf("%s before %d", p.Title, before)
-			ctx.explain(t, database.IsPostgres())
+			ctx.Explain(t, database.IsPostgres())
 		}
 	}
 	check(quiet, 0, 1, 2, "")
 	check(busy, 0, latest, old+25, strconv.Itoa(latest))
 	check(busy, latest, earlier, old, strconv.Itoa(earlier))
-}
-
-func (r *summaryRead) explain(t *testing.T, postgres bool) {
-	t.Helper()
-	prefix := "EXPLAIN QUERY PLAN "
-	if postgres {
-		prefix = "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) "
-	}
-	rows, err := r.Executor.QueryContext(r, prefix+r.query, r.args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var line string
-		if postgres {
-			err = rows.Scan(&line)
-		} else {
-			var id, parent, unused int
-			err = rows.Scan(&id, &parent, &unused, &line)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Log(line)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
 }

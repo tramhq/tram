@@ -3,14 +3,13 @@
 package archives
 
 import (
-	"example.com/blog/app/models"
 	"example.com/blog/app/views/layouts"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/view"
 )
 
 //line show.html:1
-func Show(title string, posts []models.PostSummary) view.HTML {
+func Show(title string, posts Entries) view.HTML {
 	var data0 view.Data
 //line show.html:4
 	data0.Text(view.Text(routes.PostsPath()))

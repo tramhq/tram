@@ -14,6 +14,7 @@ import (
 	blogjobs "example.com/blog/app/jobs"
 	_ "example.com/blog/db/migrate"
 	"example.com/blog/db/setup"
+	"example.com/blog/internal/archive"
 	"example.com/blog/internal/router"
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/auth"
@@ -35,7 +36,7 @@ func run(ctx context.Context, args []string) error {
 		return checkAttachments(ctx, os.Stdout, args[1:]...)
 	}
 	if len(args) > 0 && args[0] == "archive" {
-		return archive(ctx, args[1:], os.Stdout)
+		return archive.Run(ctx, args[1:], os.Stdout)
 	}
 	if slices.Equal(args, []string{"digest:remaining"}) {
 		return digestRemaining(ctx, os.Stdout)

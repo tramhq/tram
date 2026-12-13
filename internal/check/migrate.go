@@ -63,21 +63,8 @@ var _ = models.Post{}.RemovedTramColumn
 		return fmt.Errorf("expected a stale field compile error, got %v %s", err, &output)
 	}
 	fmt.Println("Confirmed app build fails on RemovedTramColumn")
-	packages := []string{"./app/jobs", "./app/models", "./app/mailers"}
-	if err := command(ctx, dir, append([]string{"go", "test", "-count=1"}, packages...)...).Run(); err != nil {
-		return fmt.Errorf("job, model and mailer tests with a stale controller: %w", err)
-	}
-	// A direct or indirect view import can still compile with a broken controller.
-	list := command(ctx, dir, append([]string{"go", "list", "-deps", "-test"}, packages...)...)
-	var deps strings.Builder
-	list.Stdout = &deps
-	if err := list.Run(); err != nil {
-		return fmt.Errorf("list job, model and mailer test dependencies: %w", err)
-	}
-	for dep := range strings.Lines(deps.String()) {
-		if strings.HasPrefix(dep, "example.com/blog/app/views/") {
-			return fmt.Errorf("job, model or mailer tests depend on %s", strings.TrimSpace(dep))
-		}
+	if err := checkIsolatedTests(ctx, dir); err != nil {
+		return err
 	}
 	// Route tooling must be able to read its input in the same stale state.
 	if err := command(ctx, dir, "go", "build", "./config").Run(); err != nil {
@@ -176,6 +163,64 @@ var _ = models.Post{}.RemovedTramColumn
 		return err
 	}
 	return checkRefusal(ctx, dir, tram, filepath.Join(dir, "blog.exe"))
+}
+
+// Keep the stale controller throughout both tests. The disposable app is
+// discarded on failure. Remove each extra fault before testing its dependents.
+func checkIsolatedTests(ctx context.Context, dir string) error {
+	month, err := breakPackage(ctx, dir, "app/models/monthly", "unfinishedMonthQuery")
+	if err != nil {
+		return err
+	}
+	packages := []string{"./app/jobs", "./app/models", "./app/mailers"}
+	if err := command(ctx, dir, append([]string{"go", "test", "-count=1"}, packages...)...).Run(); err != nil {
+		return fmt.Errorf("job, model and mailer tests with a stale controller and monthly query: %w", err)
+	}
+	// A direct or indirect view import can still compile with a broken controller.
+	list := command(ctx, dir, append([]string{"go", "list", "-deps", "-test"}, packages...)...)
+	var deps strings.Builder
+	list.Stdout = &deps
+	if err := list.Run(); err != nil {
+		return fmt.Errorf("list job, model and mailer test dependencies: %w", err)
+	}
+	for dep := range strings.Lines(deps.String()) {
+		if strings.HasPrefix(dep, "example.com/blog/app/views/") {
+			return fmt.Errorf("job, model or mailer tests depend on %s", strings.TrimSpace(dep))
+		}
+	}
+	if err := os.Remove(month); err != nil {
+		return err
+	}
+
+	bookmark, err := breakPackage(ctx, dir, "app/models", "unfinishedBookmark")
+	if err != nil {
+		return err
+	}
+	migration, err := breakPackage(ctx, dir, "db/migrate", "unfinishedMigration")
+	if err != nil {
+		return err
+	}
+	examples := []string{"TestArchiveCommand", "TestArchiveErrors", "TestArchiveRenderError", "TestArchiveRailsSQLite"}
+	if err := requireExamples(ctx, dir, examples, "./internal/archive"); err != nil {
+		return fmt.Errorf("archive tests with a stale controller, model and migration: %w", err)
+	}
+	fmt.Println("Verified archive tests with a stale controller, model and migration")
+	return errors.Join(os.Remove(bookmark), os.Remove(migration))
+}
+
+func breakPackage(ctx context.Context, dir, pkg, name string) (string, error) {
+	path := filepath.Join(dir, pkg, "stale.go")
+	src := fmt.Sprintf("package %s\nvar _ = %s\n", filepath.Base(pkg), name)
+	if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+		return "", err
+	}
+	cmd := command(ctx, dir, "go", "build", "./"+pkg)
+	var output bytes.Buffer
+	cmd.Stderr = &output
+	if err := cmd.Run(); err == nil || !strings.Contains(output.String(), "undefined: "+name) {
+		return "", fmt.Errorf("expected %s to fail on %s, got %v %s", pkg, name, err, &output)
+	}
+	return path, nil
 }
 
 // Keep the broken controller. Only the HTML changed in the submission.
