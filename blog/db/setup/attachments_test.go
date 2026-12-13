@@ -31,7 +31,7 @@ func TestAttachmentPreventsPostDeletion(t *testing.T) {
 		"attachment": apptest.File("../../app/controllers/testdata/notes.txt"),
 	}).AssertRedirect(routes.PostPath(post.ID))
 
-	// A maintenance delete of the highest ID lets SQLite reuse it on the next insert.
+	// A maintenance delete must not orphan the stored file.
 	const remove = "DELETE FROM posts WHERE id = $1"
 	if _, err := s.DB().ExecContext(s, remove, post.ID); !foreignKeyViolation(err) {
 		t.Errorf("deleting attached post %d should violate a foreign key, got %v", post.ID, err)

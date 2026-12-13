@@ -2207,3 +2207,14 @@ From an empty directory to a saved browser reply took 3.660 seconds with the mat
 | New app | — | — | 440 / 447 | 440 / 445 |
 
 From an empty directory to a saved browser reply took 3.706 seconds with the matching CLI already installed.
+
+## Upgrading a table with replies and files
+
+[Keep an old post URL from accepting a new reply](DECISIONS.md#d136-upgrade-a-parent-with-replies-and-files). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 532 / 551 | 567 / 578 | 549 / 567 | 581 / 594 |
+| New app | — | — | 442 / 458 | 433 / 445 |
+
+From an empty directory to a saved browser reply took 3.585 seconds with the matching CLI already installed.
