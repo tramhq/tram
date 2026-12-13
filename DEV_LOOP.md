@@ -2218,3 +2218,14 @@ From an empty directory to a saved browser reply took 3.706 seconds with the mat
 | New app | — | — | 442 / 458 | 433 / 445 |
 
 From an empty directory to a saved browser reply took 3.585 seconds with the matching CLI already installed.
+
+## Opening a busy monthly archive
+
+[Page the website and export the whole month](DECISIONS.md#d137-page-the-website-and-export-the-whole-month). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 552 / 558 | 607 / 617 | 575 / 580 | 622 / 632 |
+| New app | — | — | 452 / 470 | 488 / 516 |
+
+From an empty directory to a saved browser reply took 3.944 seconds with the matching CLI already installed.

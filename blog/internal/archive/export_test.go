@@ -34,7 +34,7 @@ func TestArchiveCommand(t *testing.T) {
 		t.Helper()
 		want, err := archives.Show("February 2024", []published.Summary{{
 			ID: 83, Title: title, CreatedAt: time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC),
-		}}).Content()
+		}}, "").Content()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,6 +140,20 @@ func TestArchiveRailsSQLite(t *testing.T) {
 		t.Fatalf("expected January ending at %v, got %v, %v", last, posts, err)
 	}
 
+	// The offline command must keep reading past the first web page.
+	for range 21 {
+		if _, err := source.ExecContext(ctx, "INSERT INTO posts (title, created_at) VALUES ('New', '2018-01-10 12:00:00')"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output.Reset()
+	if err := Run(ctx, []string{"2018-01"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(output.String(), "<article>") != 24 || strings.Contains(output.String(), "Older posts") {
+		t.Fatal("expected the complete month without pagination")
+	}
+
 	// A bad date after valid rows must fail the entire read.
 	for _, bad := range []string{
 		"2018-01-32 00:00:00",
@@ -165,7 +179,7 @@ func TestArchiveRailsSQLite(t *testing.T) {
 	if err := Run(ctx, []string{"2018-01"}, &output); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(output.String(), "Opening") || strings.Count(output.String(), "<article>") != 2 {
+	if strings.Contains(output.String(), "Opening") || strings.Count(output.String(), "<article>") != 23 {
 		t.Fatal("retry did not reflect the corrected February date")
 	}
 }

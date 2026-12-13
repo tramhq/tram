@@ -2,7 +2,11 @@ package controllers
 
 import (
 	"database/sql"
+	"net/http"
+	"strconv"
+	"strings"
 
+	"example.com/blog/app/models/monthly"
 	"example.com/blog/internal/archive"
 	"github.com/tramhq/tram/app"
 )
@@ -14,9 +18,35 @@ func (c *ArchivesController) Show(ctx *app.Context, year, month string) error {
 	if !ok {
 		return sql.ErrNoRows
 	}
-	page, err := archive.Page(ctx, date)
+	before, ok := archiveBefore(ctx)
+	if !ok {
+		return ctx.TextStatus(http.StatusBadRequest, "Invalid page")
+	}
+
+	var page monthly.Page
+	err := ctx.Transaction(func(tx *app.Tx) error {
+		var err error
+		page, err = monthly.ReadPage(tx, date, before)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	return ctx.HTML(page)
+	if len(page.Posts) == 0 {
+		return sql.ErrNoRows
+	}
+	return ctx.HTML(archive.Render(date, page))
+}
+
+func archiveBefore(ctx *app.Context) (*int64, bool) {
+	query, err := ctx.Query()
+	if err != nil || len(query["before"]) > 1 {
+		return nil, false
+	}
+	if !query.Has("before") {
+		return nil, true
+	}
+	raw := query.Get("before")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	return &id, err == nil && !strings.HasPrefix(raw, "+")
 }

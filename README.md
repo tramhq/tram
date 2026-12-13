@@ -307,9 +307,22 @@ CGO_ENABLED=0 go -C blog build -o blog .
 DATABASE_URL=blog/tram.sqlite3 ./blog/blog archive 2024-02
 ```
 
-The command prints the same HTML as `/archive/2024/02`, including links back to the site. It starts no server or workers and runs no migrations. It fails for an empty month. Use it only for a source where **every matching post is public** and `posts(id, title, created_at)` has the blog's meaning and types. It cannot infer another publication's rules. Check that the site serves `/posts/{id}` before using these links. [D77](DECISIONS.md#d77-open-an-existing-database-for-one-read) explains the checks.
+The command prints the whole month with links back to the site. For up to 20 valid posts its HTML matches `/archive/2024/02`. The [web page](#open-a-busy-monthly-archive) has an older link when there are more. It starts no server or workers and runs no migrations. It fails for an empty month. Use it only for a source where **every matching post is public** and `posts(id, title, created_at)` has the blog's meaning and types. It cannot infer another publication's rules. Use unique signed 64-bit IDs and check that the site serves `/posts/{id}` before using these links. The reference blog’s own detail routes require positive IDs. [D77](DECISIONS.md#d77-open-an-existing-database-for-one-read) explains the checks.
 
-The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/monthly/month.go) reads nearby dates to handle offsets. It prints no partial page on failure.
+The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/monthly/month.go) reads nearby dates to handle offsets. A date, read or render error leaves standard output empty. A failed write can leave a partial file.
+
+### Open a busy monthly archive
+
+Click a publication date in the post list. With 21 stories in that UTC month, expect 20 links in descending ID order and **Older posts**. Open the first page in a second tab. Publish another story and follow the older link from the original tab. It should still lead to the 21st story. An empty page gives 404. A repeated or malformed `before` gives 400. Reordering IDs, changing publication dates or removing posts can change what you find between visits.
+
+Run the [page tests](blog/app/controllers/archives_test.go) and [compare two page reads](blog/app/models/monthly/month_test.go) on SQLite. Repeat with `TRAM_TEST_POSTGRES_URL` pointing to a [dedicated test database](#checks).
+
+```sh
+go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchive'
+go -C blog test -count=1 ./app/models/monthly -run '^TestArchiveRead$' -v -archive-skew
+```
+
+The second command adds 25,000 stories on March 1 and 375,000 in April behind a 42-story February. PostgreSQL returns up to 21 summaries. SQLite checks dates one at a time, stops after finding a 21st match and reads up to 20 summaries. Replaying the first SQLite query in full shows how many candidate dates it can return. Check both plans. [A short page can still take a long scan](DECISIONS.md#d137-page-the-website-and-export-the-whole-month).
 
 ### Select the right SQLite file
 
@@ -645,7 +658,7 @@ go -C blog test -count=1 ./internal/archive
 
 [These tests](blog/internal/archive/export_test.go) read actual rows and render the archive layout. They can still run with a broken bookmark model, controller and migration. In the other direction `go -C blog test ./app/jobs ./app/models ./app/mailers` still works with the [monthly query](blog/app/models/monthly/month.go) unfinished. [Both paths](DECISIONS.md#d134-test-the-monthly-export-in-isolation) use the same post summary. A broken summary still affects both.
 
-After repairing the edits, run `go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchive$'` to compare the HTML sent by the web route with the export. Run `go run ./internal/check cgo` to check the actual command in the deployed binary. Keep [the generation checks](#checks) too.
+After repairing the edits, run `go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchive$'` to compare a small month’s HTML on the web with the export. Run `go run ./internal/check cgo` to check the actual command in the deployed binary. Keep [the generation checks](#checks) too.
 
 ### Upgrade a worker with pending jobs
 

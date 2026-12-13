@@ -9,7 +9,7 @@ import (
 )
 
 //line show.html:1
-func Show(title string, posts Entries) view.HTML {
+func Show(title string, posts Entries, older string) view.HTML {
 	var data0 view.Data
 //line show.html:4
 	data0.Text(view.Text(routes.PostsPath()))
@@ -29,6 +29,14 @@ func Show(title string, posts Entries) view.HTML {
 		data1.Text(view.Text(p.Title))
 		add1(data1)
 	}
+	add2 := data0.Group()
+//line show.html:12
+	if older != "" {
+		var data1 view.Data
+//line show.html:13
+		data1.Text(view.Text(older))
+		add2(data1)
+	}
 //line show.html:2
 	return layouts.Page(title, templateShow.Render(data0))
 }
@@ -42,6 +50,8 @@ var templateShow = view.MustParse("show.html", `<div class="story">
         <time datetime="{{index . 0}}">{{index . 1}}</time>
         <h2><a href="{{index . 2}}">{{index . 3}}</a></h2>
       </article>
+    {{end}}{{range index . 3}}
+      <p><a href="{{index . 0}}">Older posts</a></p>
     {{end}}
   </section>
 </div>

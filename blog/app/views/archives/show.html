@@ -1,4 +1,4 @@
-{{ view Show(title string, posts Entries) }}
+{{ view Show(title string, posts Entries, older string) }}
 {{ layout layouts.Page(title) }}
 <div class="story">
   <a href="{{ routes.PostsPath() }}">← All posts</a>
@@ -9,6 +9,8 @@
         <time datetime="{{ p.PublishedDate() }}">{{ p.Published() }}</time>
         <h2><a href="{{ routes.PostPath(p.ID) }}">{{ p.Title }}</a></h2>
       </article>
+    {{ end }}{{ if older != "" }}
+      <p><a href="{{ older }}">Older posts</a></p>
     {{ end }}
   </section>
 </div>
