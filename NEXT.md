@@ -6,27 +6,23 @@
 | --- | --- |
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with Go. The app pins its own CLI. [Follow a request](README.md#find-the-action-behind-a-url) even if a controller won’t compile. |
 | Inherited app | [Resume a draft](README.md#resume-a-private-draft), [filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging) and [test two people signed in](README.md#keep-two-people-signed-in). |
-| Operations | [Inspect migrations](README.md#inspect-migrations-before-applying-them), [stop during a reply](README.md#stop-a-linux-service) and [restore uploads](README.md#match-each-attachment-to-its-post). Switch back with [a draft](README.md#check-a-rollback-with-a-private-draft) or [a save and queued replies](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
+| Operations | [Inspect migrations](README.md#inspect-migrations-before-applying-them), [restore uploads](README.md#match-each-attachment-to-its-post) and [switch back with saved posts and queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). [Keep replying while mail is stuck](README.md#keep-replying-while-mail-is-stuck) with one database connection. |
 | Rails | [Keep old addresses](README.md#choose-a-public-url-for-a-collection). [Read existing data](README.md#start-a-reader) without migrating. [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
 | Growth | [Time a controller and view edit](README.md#time-the-same-edit-as-an-app-grows) with up to 128 resources. [Two runs passed all 100 saves](DEV_LOOP.md#live-saves-after-splitting-the-router) after [splitting router registration](DECISIONS.md#d116-register-each-resource-in-its-own-function). The first test after migration still takes nearly three seconds. |
-| Next | [Keep replying while mail is stuck](#try-next). Check another author’s post with one database connection. |
+| Next | [Retire the guest chapter handoff](#try-next) and add a link to the next chapter a guest can read. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Run `go -C blog tool tram generate --check` and [check a rollback with saved posts and queued replies](README.md#check-a-rollback-with-saved-posts-and-queued-replies). That check drains ready mail. What happens when a worker stops in the middle of one delivery?
+Run `python3 internal/check/testdata/rails/replay.py` and repeat with `--postgres`. [The publisher](internal/check/testdata/rails/library.rb) restricts a chapter while the old reader is still running. Before turning off the temporary switch, send the links back to Rails and replace the reader. Then close Rails and the switch. Can a guest still use the same bookmarks and follow the links on the page?
 
-Use two authors and one post each. Give [the web app and mail worker](jobs/serve.go) one shared database connection. While local SMTP holds a delivery for the busy post, add several more replies and read and reply to the quiet post. Stop the process before the receiver accepts the first message. After restart, look for ready mail from both posts while the first message is still reserved. Check it arrives after the reservation expires. Compare baseline, steady traffic, burst and recovery on both databases. Count accepted replies and deliveries by post and body.
+Add “Next chapter” in slug order within each book. Skip anything a guest cannot open. Try the same change in an app built directly in Tram. Compare what the next maintainer needs to learn, edit and test.
 
 ## Which app goes where
 
 * Keep the [blog](blog/) in its own module beside the framework and CLI. Change the app, generator and check together. For a [maintainer trial](AGENTS.md#how-i-run-tram), give a fresh reader the app, [its guide](blog/README.md), a feature request and the pinned dependency.
 * Rehearse [upgrades](README.md#upgrade-an-installed-app) locally with synthetic data. Drew decides on a new repository, hosting, spending and public access.
 * For Rails, [replay 24 chapter links](internal/check/testdata/rails/) on both databases. [Try one real Writebook route](README.md#follow-one-writebook-link) with synthetic data. Leave [unsupported reads](DECISIONS.md#let-the-original-app-keep-a-link-when-the-title-changes) with Rails.
-
-## What gets harder as the app grows?
-
-Keep the [15-Minute App](VISION.md#10-v1-acceptance-benchmark-the-15-minute-app) running alongside the [15-Year-Old App](VISION.md#13-the-15-year-old-app). For Rails, retire a temporary handoff and compare the next product change with the same change in a new Tram app.
 
 ## Evidence and open choices
 

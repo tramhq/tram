@@ -1912,3 +1912,12 @@ All 30 regular saves passed on the first run. The empty-directory benchmark reac
 | --- | --- | --- | --- | --- |
 | Blog | 571 / 584 | 581 / 594 | 613 / 633 | 599 / 612 |
 | New app | — | — | 452 / 464 | 442 / 448 |
+
+## Replying during a mail delay
+
+Run `go run ./internal/check devloop viewloop watchloop` and then `go run ./internal/check benchmark` separately with the matching CLI. These WSL2 runs used Go 1.27.5, SQLite and a warm build cache. All 30 saves passed on the first run. The empty-directory benchmark reached a saved browser reply in 2.768 seconds. Each cell gives median / worst milliseconds for five saves. The [blocked delivery check](DECISIONS.md#d117-keep-replies-and-ready-mail-moving) ran separately.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 573 / 581 | 581 / 590 | 595 / 614 | 600 / 620 |
+| New app | — | — | 441 / 466 | 445 / 458 |
