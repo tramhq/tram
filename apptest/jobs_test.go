@@ -58,6 +58,9 @@ func TestFailedJobLeavesOnlyOriginalWork(t *testing.T) {
 	failure := errors.New("job failed")
 	next := jobs.Define("next", func(*app.Tx) error { return nil })
 	job := jobs.Define("first", func(tx *app.Tx) error {
+		if pg, err := tx.IsPostgres(); err != nil || pg != s.database.IsPostgres() {
+			t.Fatalf("job database: postgres=%v, err=%v", pg, err)
+		}
 		if err := next.PerformLater(tx); err != nil {
 			return err
 		}

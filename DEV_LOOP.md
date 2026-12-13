@@ -2174,3 +2174,14 @@ From an empty directory to a saved browser reply took 3.560 seconds with the mat
 | New app | — | — | 445 / 456 | 432 / 444 |
 
 From an empty directory to a saved browser reply took 3.762 seconds with the matching CLI already installed.
+
+## Keeping replies out of the post history
+
+[Read the post under a lock](DECISIONS.md#d133-keep-guest-replies-out-of-the-post-history). Run the [single-connection restart trial](README.md#keep-replying-while-mail-is-stuck) separately. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 573 / 590 | 570 / 580 | 600 / 631 | 595 / 600 |
+| New app | — | — | 439 / 452 | 445 / 448 |
+
+From an empty directory to a saved browser reply took 3.703 seconds with the matching CLI already installed.

@@ -29,7 +29,9 @@ func (c *ReplySettingsController) Create(ctx *app.Context, postID int64) error {
 	if err != nil {
 		return err
 	}
-	if err := post.SetRepliesClosed(ctx, closed); err != nil {
+	if err := ctx.Transaction(func(tx *app.Tx) error {
+		return post.SetRepliesClosed(tx, closed)
+	}); err != nil {
 		return err
 	}
 	return ctx.Redirect(routes.PostPath(postID))

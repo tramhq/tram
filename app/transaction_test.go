@@ -12,6 +12,7 @@ import (
 
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/apptest"
+	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/mail"
 )
 
@@ -86,13 +87,19 @@ func TestCanceledTransaction(t *testing.T) {
 func TestRequestCannotEscapeTransaction(t *testing.T) {
 	t.Parallel()
 	database := apptest.NewDatabase(t)
+	database.SetMaxOpenConns(1)
 	if _, err := database.ExecContext(t.Context(), "CREATE TABLE changes (n INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
 	message := mail.Message{From: "blog@example.test", To: "editor@example.test", Subject: "Hello"}
 	r := app.NewRouter(database)
 	r.Handle("POST /", func(c *app.Context) error {
+		rejectBeginTx(t, c.Context, database, "Context.Transaction")
 		err := c.Transaction(func(tx *app.Tx) error {
+			rejectBeginTx(t, c, database, "Context.Transaction")
+			child, cancel := context.WithCancel(tx.Context)
+			defer cancel()
+			rejectBeginTx(t, child, database, "transaction already active, use tx")
 			if err := c.Transaction(func(*app.Tx) error {
 				t.Fatal("nested transaction ran")
 				return nil
@@ -142,5 +149,60 @@ func TestMailOnlyQueueRejectsJobs(t *testing.T) {
 	app.WithMailQueue(r, failingQueue{}).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("request failed with %d", w.Code)
+	}
+}
+
+func rejectBeginTx(t *testing.T, parent context.Context, database *db.Database, hint string) {
+	t.Helper()
+	// Bound any regression that tries to acquire the only connection.
+	ctx, cancel := context.WithTimeout(parent, time.Second)
+	defer cancel()
+	waits := database.Stats().WaitCount
+	owner, err := app.BeginTx(ctx, database, nil)
+	if owner != nil {
+		owner.Rollback()
+		t.Fatal("opened an independent transaction")
+	}
+	if err == nil || !strings.Contains(err.Error(), hint) || database.Stats().WaitCount != waits {
+		t.Fatalf("want %q before waiting for a connection, got %v", hint, err)
+	}
+}
+
+func TestTransactionOwner(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	database := apptest.NewDatabase(t)
+	database.SetMaxOpenConns(1)
+	owner, err := app.BeginTx(ctx, database, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Rollback()
+	tx := owner.Tx()
+	rejectBeginTx(t, tx, database, "transaction already active, use tx")
+	if pg, err := tx.IsPostgres(); err != nil || pg != database.IsPostgres() {
+		t.Fatalf("postgres=%v, err=%v", pg, err)
+	}
+	if err := owner.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.DB().ExecContext(ctx, "SELECT 1"); !errors.Is(err, sql.ErrTxDone) {
+		t.Fatalf("query after commit: %v", err)
+	}
+	if err := owner.Rollback(); !errors.Is(err, sql.ErrTxDone) {
+		t.Fatalf("rollback after commit: %v", err)
+	}
+	raw, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Rollback()
+	adapted := app.NewTx(ctx, raw, nil)
+	rejectBeginTx(t, adapted.Context, database, "transaction already active, use tx")
+	if _, err := adapted.IsPostgres(); err == nil || !strings.Contains(err.Error(), "app.BeginTx") {
+		t.Fatalf("raw transaction: %v", err)
+	}
+	if _, err := adapted.DB().ExecContext(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
 	}
 }

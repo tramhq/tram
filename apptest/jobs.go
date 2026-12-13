@@ -102,13 +102,13 @@ func (s *Session) performEnqueued(job jobs.Job) error {
 }
 
 func (s *Session) jobTransaction(work func(*app.Tx) error) error {
-	tx, err := s.database.BeginTx(s, nil)
+	transaction, err := app.BeginTx(s, s.database, s.queue)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	if err := work(app.NewTx(s, tx, s.queue)); err != nil {
+	defer transaction.Rollback()
+	if err := work(transaction.Tx()); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return transaction.Commit()
 }

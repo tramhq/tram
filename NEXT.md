@@ -5,20 +5,20 @@
 | Where we are | What a developer can show |
 | --- | --- |
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
-| Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models) and [test a job while a page is broken](README.md#test-a-job-without-building-the-web-pages). |
+| Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job while a page is broken](README.md#test-a-job-without-building-the-web-pages). |
 | Growth | [Grow from one to 128 resources](DEV_LOOP.md#growing-with-a-versioned-dump). All 50 saves passed. At 128 the worst took 893 ms. The first test after migration took 2.78 s. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [run two mail workers](README.md#time-a-quiet-editors-mail), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Post a reply](#try-next) without adding a post edit to the author’s history. |
+| Next | [Test the archive export](#try-next) during an unrelated model edit. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go -C blog test -count=1 ./app/models -run '^TestReplyHoldsPostUntilCommit$'
+go -C blog test -count=1 -run '^TestArchiveRailsSQLite$' .
 ```
 
-[The contention test](blog/app/models/reply_settings_test.go) should pass on both engines. Now add an audit trigger to a disposable posts table. Submit a guest reply. Expect one new comment, one notification and no post edit. [The lock](blog/app/models/reply_settings.go) currently updates the post to its existing value. In a trial, an audit recorded an edit and a trigger suppressing redundant updates made a real post return 404. Keep the author’s ability to close replies without losing a reader’s draft.
+[The export test](blog/archive_test.go) should check the real HTML from an old database. On a disposable copy leave an unfinished function call in [saved posts](blog/app/models/bookmark.go). Now the archive test cannot run. Can a maintainer change and test the export despite that error? Keep one deployable binary and [check the published result](internal/check/archive.go) against the web page.
 
 ## Which app goes where
 
