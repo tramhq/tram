@@ -2086,3 +2086,32 @@ From an empty directory to a saved browser reply took 2.805 seconds with the mat
 | New app | — | — | 429 / 443 | 428 / 469 |
 
 From an empty directory to a saved browser reply took 6.841 seconds with the matching CLI already installed.
+
+## Saving during a build
+
+On [main after the migration change](https://github.com/tramhq/tram/commit/ccadb26ca5726b7fedc05f6f9f48012a5378c72e), the [first reference job](https://github.com/tramhq/tram/actions/runs/49151438188/job/151199006018) stopped in the SQLite checks. `TestWatch` reported “controller edit served a stale view” at `internal/dev/dev_test.go:195` after 3.59 s. Later steps did not run. The failure concerned page contents. The [unchanged repeat](https://github.com/tramhq/tram/actions/runs/49151438188/job/151200965724) passed. The four blog edit sets recorded median / worst times of 662 / 685, 607 / 625, 707 / 737 and 669 / 694 ms. See [the overlap check](DECISIONS.md#keep-overlapping-saves-out-of-a-running-app). The failed job did not record the order of individual file reads.
+
+On WSL2 with Go 1.27.5 and SQLite, run `go run ./internal/check growth` on its own. The first prototype rewrote every file in the build overlay on every save. All 50 saves passed. The slowest view edit at 128 resources took 950 ms. A separate profile put writing the copies with corrected view paths at 47–49 ms. Reusing unchanged files brought preparation to about 1.2 ms on a warm pass. Reading the inputs after compilation took another 9 ms.
+
+Each save column shows median / worst milliseconds over five changes to that heading. The final two columns give the first focused test after adding a column and its unchanged repeat on the revised watcher, in milliseconds. All 50 saves on the revised watcher passed on the first run.
+
+| Resources | Prototype controller | Prototype view | Controller | View | After migration | Unchanged repeat |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 429 / 445 | 469 / 475 | 429 / 445 | 427 / 445 | 652 | 467 |
+| 8 | 457 / 485 | 494 / 503 | 457 / 469 | 451 / 452 | 741 | 476 |
+| 32 | 553 / 562 | 578 / 583 | 549 / 559 | 502 / 508 | 1,109 | 509 |
+| 64 | 699 / 726 | 717 / 732 | 657 / 673 | 588 / 615 | 1,628 | 588 |
+| 128 | 920 / 927 | 942 / 950 | 886 / 893 | 741 / 748 | 2,762 | 766 |
+
+An intermediate version reusing private files at 128 resources measured 876 / 909 ms for the controller and 755 / 763 ms for the view. That run preceded the final check of generation inputs. Every size in both full runs read back 4,294,967,303 after the migration.
+
+## Serving a settled edit
+
+[Watch existing files through a second edit](DECISIONS.md#keep-overlapping-saves-out-of-a-running-app). The live tests include the time to prepare Go’s build overlay. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 583 / 587 | 572 / 601 | 608 / 615 | 599 / 605 |
+| New app | — | — | 444 / 453 | 429 / 452 |
+
+From an empty directory to a saved browser reply took 3.666 seconds with the matching CLI already installed.

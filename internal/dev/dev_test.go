@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -272,7 +271,7 @@ func TestInputs(t *testing.T) {
 	root := t.TempDir()
 	read := func() snapshot {
 		t.Helper()
-		got, err := inputs(t.Context(), root)
+		got, err := inputs(t.Context(), root, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,7 +307,7 @@ func TestInputs(t *testing.T) {
 		save(name, "a")
 		before := read()
 		save(name, "b")
-		if maps.Equal(before, read()) {
+		if before.sameContents(read()) {
 			t.Errorf("missed same-size edit to %s with unchanged timestamp", name)
 		}
 	}
@@ -564,4 +563,83 @@ func TestFirstBuildWait(t *testing.T) {
 			t.Fatalf("shutdown got %d after %v", page.Code, time.Since(start))
 		}
 	})
+}
+
+func TestGenerationDuringSave(t *testing.T) {
+	parent := t.TempDir()
+	if err := project.New(t.Context(), parent, "starter"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "starter")
+	sources, err := inputs(t.Context(), dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env builder
+	const view = "app/views/pages/index.html"
+	generated := filepath.Join(dir, "app/views/pages/index_gen.go")
+	original, err := os.ReadFile(generated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second file declaring Index can appear only during generation.
+	// Do not leave a duplicate declaration behind after the editor undoes it.
+	duplicate := filepath.Join(dir, "app/views/pages/duplicate.html")
+	if err := os.WriteFile(duplicate, sources[view].data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := env.generate(t.Context(), dir, sources)
+	if err := os.Remove(duplicate); err != nil {
+		t.Fatal(err)
+	}
+	if result != errSuperseded || sources.superseded(t.Context(), dir) {
+		t.Fatalf("added and removed view: %v", result)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app/views/pages/duplicate_gen.go")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected generated view: %v", err)
+	}
+
+	// The final filesystem check cannot see an intermediate version
+	// when an editor puts back the original file, including its identity.
+	for _, name := range []string{"go.mod", "db/schema.json", "config/routes.go", view} {
+		file := sources[name]
+		delete(sources, name)
+		if err := env.generate(t.Context(), dir, sources); err != errSuperseded {
+			t.Fatalf("new source %s: %v", name, err)
+		}
+		sources[name] = file
+		path := filepath.Join(dir, name)
+		if err := os.Rename(path, path+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(string(sources[name].data)+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result := env.generate(t.Context(), dir, sources)
+		if err := os.Rename(path+".old", path); err != nil {
+			t.Fatal(err)
+		}
+		if result != errSuperseded || sources.superseded(t.Context(), dir) {
+			t.Fatalf("save and undo of %s: %v", name, result)
+		}
+	}
+	if data, err := os.ReadFile(generated); err != nil || !bytes.Equal(data, original) {
+		t.Fatalf("overlapping save changed the generated page: %v", err)
+	}
+	path := filepath.Join(dir, view)
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.generate(t.Context(), dir, sources); err != errSuperseded {
+		t.Fatalf("missing view: %v", err)
+	}
+	if err := os.Rename(path+".old", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.generate(t.Context(), dir, sources); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(generated); err != nil || !bytes.Equal(data, original) {
+		t.Fatalf("did not restore the generated page: %v", err)
+	}
 }

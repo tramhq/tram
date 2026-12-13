@@ -3,22 +3,78 @@ package dev
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
-type snapshot map[string][sha256.Size]byte
+type sourceFile struct {
+	hash [sha256.Size]byte
+	info fs.FileInfo
+	data []byte
+}
+
+type snapshot map[string]sourceFile
+
+func (s snapshot) sameContents(other snapshot) bool {
+	return maps.EqualFunc(s, other, func(a, b sourceFile) bool { return a.hash == b.hash })
+}
+
+var errSuperseded = errors.New("sources changed during build")
+
+// Go reads the live tree. A save followed by an undo can leave a binary
+// built from the intermediate version. Check identity and modification time
+// too, but only around builds, so touching a file never triggers a reload.
+func (s snapshot) superseded(ctx context.Context, dir string) bool {
+	current, err := inputs(ctx, dir, true)
+	return err != nil || !maps.EqualFunc(s, current, func(a, b sourceFile) bool {
+		return a.hash == b.hash && a.info.ModTime().Equal(b.info.ModTime()) && os.SameFile(a.info, b.info)
+	})
+}
+
+func ignoredEntry(name string) bool {
+	return strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules"
+}
+
+func watchedFile(name string) bool {
+	view, _ := path.Match("app/views/*/*.html", name)
+	code := strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && !strings.HasSuffix(name, "_gen.go")
+	return code || view || name == "db/schema.json" || name == "go.mod" || name == "go.sum"
+}
+
+// Generation can read through a link that WalkDir never follows. Only
+// resettle an unexpected read if the next poll can actually see that path.
+func addedSource(dir, name string) bool {
+	if !watchedFile(name) {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if ignoredEntry(part) {
+			return false
+		}
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
+}
 
 // Compare names and contents. An editor may replace a file without changing
 // its timestamp or size. Never wake up on our own generated outputs.
-func inputs(ctx context.Context, dir string) (snapshot, error) {
+func inputs(ctx context.Context, dir string, recordInfo bool) (snapshot, error) {
 	source := os.DirFS(dir)
 	files := make(snapshot)
 	err := fs.WalkDir(source, ".", func(name string, entry fs.DirEntry, err error) error {
@@ -32,7 +88,7 @@ func inputs(ctx context.Context, dir string) (snapshot, error) {
 		if name == "var/storage" && entry.IsDir() {
 			return fs.SkipDir
 		}
-		if name != "." && (strings.HasPrefix(entry.Name(), ".") || entry.Name() == "vendor" || entry.Name() == "node_modules") {
+		if name != "." && ignoredEntry(entry.Name()) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -41,14 +97,20 @@ func inputs(ctx context.Context, dir string) (snapshot, error) {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		view, _ := path.Match("app/views/*/*.html", name)
-		code := strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && !strings.HasSuffix(name, "_gen.go")
-		if code || view || name == "db/schema.json" || name == "go.mod" || name == "go.sum" {
+		if watchedFile(name) {
 			data, err := fs.ReadFile(source, name)
 			if err != nil {
 				return err
 			}
-			files[name] = sha256.Sum256(data)
+			file := sourceFile{hash: sha256.Sum256(data)}
+			if recordInfo {
+				file.data = data
+				file.info, err = entry.Info()
+				if err != nil {
+					return err
+				}
+			}
+			files[name] = file
 		}
 		return nil
 	})
@@ -58,16 +120,16 @@ func inputs(ctx context.Context, dir string) (snapshot, error) {
 // A poll can land between truncating a file and writing its new contents.
 // Require two matching reads before building a change, even an empty file.
 func settledInputs(ctx context.Context, dir string, last snapshot) (snapshot, error) {
-	now, err := inputs(ctx, dir)
-	for err == nil && (last == nil || !maps.Equal(last, now)) {
+	now, err := inputs(ctx, dir, false)
+	for err == nil && (last == nil || !last.sameContents(now)) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(5 * time.Millisecond):
 		}
 		previous := now
-		now, err = inputs(ctx, dir)
-		if maps.Equal(previous, now) {
+		now, err = inputs(ctx, dir, true)
+		if previous.sameContents(now) {
 			break
 		}
 	}
@@ -78,6 +140,7 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer)
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	var env builder
+	defer os.RemoveAll(filepath.Join(work, ".src"))
 	var last snapshot
 	var readError string
 	var previewShown bool
@@ -97,11 +160,17 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer)
 				fmt.Fprintln(log, "tram dev: reading sources:", err)
 			}
 			last = nil
-		} else if last == nil || !maps.Equal(last, now) {
+		} else if last == nil || !last.sameContents(now) {
 			// Remember the inputs *before* generation and compilation. An edit
 			// during the build will cause another pass, even on failure.
 			last, readError = now, ""
-			next, err := env.build(ctx, dir, work, proxy.public, log, &removals)
+			next, err := env.build(ctx, dir, work, proxy.public, log, &removals, now)
+			if err == errSuperseded {
+				// Settle again even after an undo. The first GET keeps waiting
+				// and a running app stays in place until a build finishes.
+				last = nil
+				continue
+			}
 			if err != nil {
 				if ctx.Err() == nil {
 					fmt.Fprintln(log, "tram dev:", err, "(waiting for an edit)")

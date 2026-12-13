@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/format"
 	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"path"
@@ -47,16 +48,46 @@ func Check(ctx context.Context, dir string) error {
 type Session struct {
 	compiled  map[viewKey]string
 	formatted map[string][]byte
+	outputs   map[string][]byte
 }
+
+// Outputs yields read-only generated sources from the last successful pass.
+func (s *Session) Outputs() iter.Seq2[string, []byte] { return maps.All(s.outputs) }
 
 type viewKey struct{ module, name, source string }
 
-type pass struct{ previous, next Session }
+type pass struct {
+	previous, next Session
+	verify         func(string, []byte) error
+}
+
+type verifiedSources struct {
+	fs.ReadLinkFS
+	verify func(string, []byte) error
+}
+
+func (src verifiedSources) ReadFile(name string) ([]byte, error) {
+	data, err := fs.ReadFile(src.ReadLinkFS, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := src.verify(name, data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
 
 func (s *Session) Run(ctx context.Context, dir string) error {
-	p := pass{previous: *s, next: Session{
+	return s.RunSources(ctx, dir, nil)
+}
+
+// RunSources lets the watcher verify each source against the settled edit
+// before its bytes are used to generate code.
+func (s *Session) RunSources(ctx context.Context, dir string, verify func(string, []byte) error) error {
+	p := pass{previous: *s, verify: verify, next: Session{
 		compiled:  make(map[viewKey]string),
 		formatted: make(map[string][]byte),
+		outputs:   make(map[string][]byte),
 	}}
 	if err := p.run(ctx, dir, false); err != nil {
 		return err
@@ -74,7 +105,12 @@ func (p pass) run(ctx context.Context, dir string, check bool) error {
 		return err
 	}
 	defer root.Close()
-	in, err := readInput(root.FS())
+	src := root.FS()
+	if p.verify != nil {
+		// Preserve Lstat for link checks. Preflight and writes still use root.
+		src = verifiedSources{src.(fs.ReadLinkFS), p.verify}
+	}
+	in, err := readInput(src)
 	if err != nil {
 		return err
 	}
@@ -185,6 +221,7 @@ func (p pass) preflight(ctx context.Context, src fs.FS, out files) ([]change, er
 		}
 		if p.next.formatted != nil {
 			p.next.formatted[raw] = data
+			p.next.outputs[name] = data
 		}
 		old, err := readGenerated(src, name)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {

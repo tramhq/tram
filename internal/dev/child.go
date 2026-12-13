@@ -2,8 +2,10 @@ package dev
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -43,13 +45,46 @@ func (c *child) stop() {
 
 type builder struct {
 	BuildEnv
-	generation generate.Session
+	generation     generate.Session
+	overlayFiles   map[string][]byte
+	checkedOverlay bool
+	userOverlay    bool
 }
 
-func (env *builder) build(ctx context.Context, dir, work string, public net.Addr, log io.Writer, removals *sync.WaitGroup) (*child, error) {
+// Generation reads the app itself for directory and ownership checks.
+// Even if a save is undone by the time Go finishes, a different version
+// must not have supplied the bytes for a generated view, model or route.
+func (env *builder) generate(ctx context.Context, dir string, sources snapshot) error {
+	views := make(map[string]bool)
+	for name := range sources {
+		if strings.HasSuffix(name, ".html") {
+			views[name] = true
+		}
+	}
+	err := env.generation.RunSources(ctx, dir, func(name string, data []byte) error {
+		file, ok := sources[name]
+		if ok && !bytes.Equal(file.data, data) || !ok && addedSource(dir, name) {
+			return errSuperseded
+		}
+		delete(views, name)
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errSuperseded) || sources.superseded(ctx, dir) {
+			return errSuperseded
+		}
+		return fmt.Errorf("generate: %w", err)
+	}
+	if len(views) != 0 {
+		return errSuperseded
+	}
+	return nil
+}
+
+func (env *builder) build(ctx context.Context, dir, work string, public net.Addr, log io.Writer, removals *sync.WaitGroup, sources snapshot) (*child, error) {
 	start := time.Now()
-	if err := env.generation.Run(ctx, dir); err != nil {
-		return nil, fmt.Errorf("generate: %w", err)
+	if err := env.generate(ctx, dir, sources); err != nil {
+		return nil, err
 	}
 	generated := time.Now()
 	// Windows cannot replace a running executable. Each build keeps its
@@ -70,7 +105,7 @@ func (env *builder) build(ctx context.Context, dir, work string, public net.Addr
 		})
 	}
 	binary := filepath.Join(scratch, "app.exe")
-	cmd := exec.CommandContext(ctx, "go", "build", "-ldflags=-s -w", "-o", binary, ".")
+	cmd := exec.CommandContext(ctx, "go", "build", "-ldflags=-s -w", "-o", binary)
 	trace := os.Getenv("_TRAM_DEV_TIMINGS") == "trace"
 	if trace {
 		cmd.Args = slices.Insert(cmd.Args, 2, "-debug-actiongraph="+binary+".json")
@@ -78,8 +113,12 @@ func (env *builder) build(ctx context.Context, dir, work string, public net.Addr
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0")
 	env.Apply(ctx, cmd)
-	cmd.Stdout, cmd.Stderr = log, log
-	if err := cmd.Run(); err != nil {
+	err = env.compile(ctx, cmd, work, sources, log)
+	if sources.superseded(ctx, dir) {
+		remove()
+		return nil, errSuperseded
+	}
+	if err != nil {
 		remove()
 		return nil, fmt.Errorf("go build: %w", err)
 	}
