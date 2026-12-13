@@ -1,0 +1,5 @@
+{{ view MaintenanceStream(message string) }}
+<turbo-stream action="remove" targets="#comments form [role=alert]"></turbo-stream>
+<turbo-stream action="before" targets="#comments form button">
+  <template><div role="alert">{{ message }}</div></template>
+</turbo-stream>

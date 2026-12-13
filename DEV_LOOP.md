@@ -2064,3 +2064,14 @@ The [live check](DECISIONS.md#d128-open-the-first-page-when-the-address-appears)
 | New app | — | — | 448 / 466 | 440 / 446 |
 
 From an empty directory to a saved browser reply took 2.833 seconds with the matching CLI already installed.
+
+## Keeping a reply through maintenance
+
+[Maintenance mode](DECISIONS.md#d129-keep-an-unsent-reply-during-maintenance) adds two views to the blog. The first full check caught both names missing from the regeneration list. All 13 exercises passed after adding them. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 578 / 621 | 571 / 581 | 602 / 610 | 593 / 618 |
+| New app | — | — | 440 / 452 | 446 / 451 |
+
+From an empty directory to a saved browser reply took 2.805 seconds with the matching CLI already installed.

@@ -25,6 +25,8 @@ var generatedFiles = []string{
 	"app/views/partials/replies_gen.go",
 	"app/views/archives/show_gen.go",
 	"app/views/comments/index_gen.go",
+	"app/views/comments/maintenance_gen.go",
+	"app/views/comments/maintenance_stream_gen.go",
 	"app/views/corrections/index_gen.go",
 	"app/views/drafts/index_gen.go",
 	"app/views/posts/account_gen.go",

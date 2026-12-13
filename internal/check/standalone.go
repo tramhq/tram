@@ -70,7 +70,19 @@ func deployedBlog(ctx context.Context, dir string, useBrowser bool) error {
 			if err := browserComment(ctx, s, path); err != nil {
 				return err
 			}
-			return browserComment(ctx, s, path+"/comments")
+			if err := browserComment(ctx, s, path+"/comments"); err != nil {
+				return err
+			}
+			if runtime.GOOS != "linux" {
+				return nil
+			}
+			story, err := author.post(ctx, "/posts", url.Values{
+				"_csrf": {token}, "title": {"Morning edition"}, "body": {"Local news"},
+			})
+			if err != nil {
+				return err
+			}
+			return browserMaintenance(ctx, s, binary, database, story)
 		}
 		if err := compareArchive(ctx, s, binary, database); err != nil {
 			return err
