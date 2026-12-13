@@ -2229,3 +2229,5 @@ From an empty directory to a saved browser reply took 3.585 seconds with the mat
 | New app | — | — | 452 / 470 | 488 / 516 |
 
 From an empty directory to a saved browser reply took 3.944 seconds with the matching CLI already installed.
+
+**[Handover rehearsal](AGENTS.md#how-i-run-tram).** With only the working instructions changed, the same checks passed on the first run. Median / worst milliseconds in the same order were 551 / 566, 612 / 665, 585 / 590, 613 / 623 for the blog and 459 / 478 and 452 / 456 for a new app. From an empty directory to a saved browser reply took 3.823 seconds.
