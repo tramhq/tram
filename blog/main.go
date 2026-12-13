@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -35,13 +36,16 @@ func run(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "archive" {
 		return archive(ctx, args[1:], os.Stdout)
 	}
+	if slices.Equal(args, []string{"digest:remaining"}) {
+		return digestRemaining(ctx, os.Stdout)
+	}
 	if slices.Equal(args, []string{"migrate"}) {
 		return db.Migrate(ctx, "", setup.Systems...)
 	}
 	development := slices.Equal(args, []string{"author:add", "--dev"})
 	addAuthor := development || slices.Equal(args, []string{"author:add"})
 	if len(args) != 0 && !addAuthor {
-		return fmt.Errorf("usage: blog [migrate | author:add [--dev] | archive YYYY-MM | attachments:check]")
+		return fmt.Errorf("usage: blog [migrate | author:add [--dev] | archive YYYY-MM | attachments:check | digest:remaining]")
 	}
 	database, err := db.Open(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
@@ -50,10 +54,6 @@ func run(ctx context.Context, args []string) error {
 	defer database.Close()
 	if addAuthor {
 		return auth.AddAccount(ctx, database, development)
-	}
-	schedule := os.Getenv("BLOG_DIGEST_CRON")
-	if schedule == "" {
-		schedule = "0 8 * * *"
 	}
 	store, err := attachmentStore(os.LookupEnv, "var/storage")
 	if err != nil {
@@ -71,5 +71,29 @@ func run(ctx context.Context, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stop()
 	return jobs.Serve(ctx, os.Getenv("ADDR"), database, handler,
-		jobs.Cron(schedule, blogjobs.EditorDigest))
+		digestSchedule(os.Getenv("BLOG_DIGEST_CRON")))
+}
+
+func digestSchedule(expression string) jobs.Schedule {
+	if expression == "drain" {
+		return jobs.Drain(blogjobs.EditorDigest)
+	}
+	if expression == "" {
+		expression = "0 8 * * *"
+	}
+	return jobs.Cron(expression, blogjobs.EditorDigest)
+}
+
+func digestRemaining(ctx context.Context, stdout io.Writer) error {
+	database, err := db.OpenReader(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return fmt.Errorf("digest:remaining: DATABASE_URL: %w", err)
+	}
+	defer database.Close()
+	n, err := blogjobs.EditorDigest.Remaining(ctx, database)
+	if err != nil {
+		return fmt.Errorf("digest:remaining: check database access and that the deployment is running with BLOG_DIGEST_CRON=drain")
+	}
+	_, err = fmt.Fprintf(stdout, "%s deployment jobs remaining: %d\n", blogjobs.EditorDigest.Name(), n)
+	return err
 }

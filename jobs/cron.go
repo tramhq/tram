@@ -13,16 +13,30 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-// Schedule associates one recurring expression with a job.
+// Schedule registers a recurring or draining job.
 type Schedule struct {
 	expression string
 	job        Job
+	draining   bool
 }
 
 // Cron registers a five-field UTC schedule or descriptor such as "@every 2s".
 // Serve validates schedules together before starting any workers.
 func Cron(expression string, job Job) Schedule {
-	return Schedule{strings.TrimSpace(expression), job}
+	return Schedule{expression: strings.TrimSpace(expression), job: job}
+}
+
+// Use a value outside the cron grammar so the existing expression checks
+// also fence workers that installed an earlier schedule.
+const drainExpression = "drain"
+
+// Drain keeps processing committed runs and retries while rejecting new
+// PerformLater calls and scheduling no new occurrences. Before switching,
+// stop all producers for this job and let their open transactions finish.
+// Starting Cron for the same name again resumes scheduling. Queued mail
+// continues independently.
+func Drain(job Job) Schedule {
+	return Schedule{expression: drainExpression, job: job, draining: true}
 }
 
 type entry struct {
@@ -76,11 +90,15 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 		if _, ok := p.entries[s.job.name]; ok {
 			return nil, errors.New("jobs: duplicate job name")
 		}
-		clock, err := parse(s.expression)
-		if err != nil {
-			return nil, err
+		e := entry{Schedule: s}
+		if !s.draining {
+			clock, err := parse(s.expression)
+			if err != nil {
+				return nil, err
+			}
+			e.clock = clock
 		}
-		p.entries[s.job.name] = entry{s, clock}
+		p.entries[s.job.name] = e
 		p.args = append(p.args, s.job.name, s.expression)
 		params = append(params, fmt.Sprintf("($%d,$%d)", len(p.args)-1, len(p.args)))
 	}
@@ -96,6 +114,9 @@ func (p *pool) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
 	e, ok := p.entries[name]
 	if !ok {
 		return errors.New("jobs: register this job with jobs.Serve before enqueueing it")
+	}
+	if e.draining {
+		return errors.New("jobs: cannot enqueue a draining job")
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO _tram_jobs (queue, name, available_at)
 		SELECT queue, name, `+p.now()+` FROM _tram_schedules
@@ -126,11 +147,14 @@ func (p *pool) install(ctx context.Context) error {
 	// Acquire rows in the same order on simultaneous boots.
 	for _, name := range slices.Sorted(maps.Keys(p.entries)) {
 		e := p.entries[name]
-		next := e.clock.Next(time.Unix(now, 0).UTC())
+		var next int64
+		if !e.draining {
+			next = e.clock.Next(time.Unix(now, 0).UTC()).Unix()
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO _tram_schedules (queue, name, expression, next_at)
 			VALUES ($1, $2, $3, $4) ON CONFLICT (queue, name)
 			DO UPDATE SET expression = excluded.expression, next_at = excluded.next_at
-			WHERE _tram_schedules.expression <> excluded.expression`, p.name, name, e.expression, next.Unix()); err != nil {
+			WHERE _tram_schedules.expression <> excluded.expression`, p.name, name, e.expression, next); err != nil {
 			return err
 		}
 	}
@@ -139,6 +163,9 @@ func (p *pool) install(ctx context.Context) error {
 
 func (p *pool) tick(ctx context.Context) error {
 	for name, e := range p.entries {
+		if e.draining {
+			continue
+		}
 		var due, now int64
 		err := p.database.QueryRowContext(ctx, "SELECT next_at, "+p.now()+` FROM _tram_schedules
 			WHERE queue = $1 AND name = $2 AND expression = $3`, p.name, name, e.expression).Scan(&due, &now)

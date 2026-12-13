@@ -558,6 +558,19 @@ From the repository root run `go -C blog test -count=1 ./app/jobs ./app/models .
 
 [The digest test](blog/app/jobs/digest_test.go) uses `s := testdb.New(t)`. This [small blog helper](blog/internal/testdb/session.go) runs Tram’s usual isolated migrations and supplies the test queue, mail and storage. Copy it into your app only when the distinction helps. Adjust the module paths and omit `setup.Systems...` and its import if the app has no system schemas. Use [the app’s `apptest.New(t)`](#test-with-named-records) to submit a form, sign in through the site or share named fixtures between browsers. See [D123](DECISIONS.md#d123-test-a-job-while-a-page-is-broken).
 
+### Retire the daily digest
+
+An editor wants the existing deliveries to finish without any more daily runs. Deleting the schedule from the app leaves pending jobs behind. Keep the [handler](blog/app/jobs/digest.go) and replace the clock registration with `jobs.Drain(blogjobs.EditorDigest)`. The [blog](blog/main.go) has that choice built in.
+
+1. Keep the same database, job name and handler. Stop every old scheduler and producer, including background workers. Wait for their open transactions to commit or roll back. Disable automatic restarts of the old build. An uncommitted PostgreSQL enqueue can still arrive after a zero count.
+2. Start the new deployment with `BLOG_DIGEST_CRON=drain ./blog`. Use the usual deployment environment, including the database and mail settings. Leave this setting on through restarts. The worker finishes accepted runs and retries failures. It rejects calls to enqueue another digest. Reply notifications continue.
+3. In another shell set `DATABASE_URL` explicitly to the same primary database and run `./blog digest:remaining`. A delayed retry counts even while no job is ready. The command succeeds whenever it can read the count. Wait for `editor_digest deployment jobs remaining: 0` before removing the handler.
+4. With producers still stopped and the count at zero, the next app version can remove the registration, handler and temporary check. Keep the mail worker running. A committed digest can still be waiting for delivery.
+
+The command reads the saved deployment state. It cannot tell you if a worker is running. It excludes the development preview and the mail queue. It fails if the job has no stored drain registration. If the count stays above zero, check the worker and fix any failing handler or dependency. Preserve the queued work and retry with the same name.
+
+Starting a version with `jobs.Cron` for that name resumes recurrence. In the blog, starting without `BLOG_DIGEST_CRON=drain` restores the daily schedule. Plan for this before switching binaries. Run `go run ./internal/check scheduled` from the repository root to [rehearse retirement](internal/check/scheduled.go) with synthetic work on both [configured databases](#checks). See [D124](DECISIONS.md#d124-retire-a-schedule-after-the-last-accepted-run).
+
 ## Save and refresh
 
 Leave `go tool tram dev` running. Change “New post” in [the index view](blog/app/views/posts/index.html), save and refresh the posts page. Change “Posts” in [the controller](blog/app/controllers/posts.go) to change the page title. The address stays the same.

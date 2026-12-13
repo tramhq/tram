@@ -19,7 +19,7 @@ func TestInvalidSchedulesFailBeforeServing(t *testing.T) {
 	database := open(t, databaseURL(t))
 	work := func(*app.Tx) error { return nil }
 	job := Define("editor_digest", work)
-	for _, expr := range []string{"", "private-info", "TZ=UTC", "CRON_TZ=UTC 0 8 * * *", "@every -1s", "@every 0s", "@every 1.5s", "0 0 31 2 *",
+	for _, expr := range []string{"", "drain", "private-info", "TZ=UTC", "CRON_TZ=UTC 0 8 * * *", "@every -1s", "@every 0s", "@every 1.5s", "0 0 31 2 *",
 		"*-10 * * * *", "*-bogus 8 * * *", "5,,30 * * * *", "0 0 , 2 MON", "0 8 *-* * *"} {
 		err := Serve(t.Context(), "invalid", database, http.NotFoundHandler(), Cron(expr, job))
 		if err == nil || !strings.Contains(err.Error(), "cron") || strings.Contains(err.Error(), "private-info") {
@@ -32,6 +32,9 @@ func TestInvalidSchedulesFailBeforeServing(t *testing.T) {
 		{Cron("@every 2s", Define("digest", nil))},
 		{Cron("@every 2s", Define("bad name", work))},
 		{Cron("@every 2s", job), Cron("@daily", job)},
+		{Drain(Job{})},
+		{Drain(job), Drain(job)},
+		{Cron("@daily", job), Drain(job)},
 	} {
 		if _, err := q.register(schedules); err == nil {
 			t.Fatal("accepted missing, invalid or duplicate job")

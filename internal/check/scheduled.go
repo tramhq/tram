@@ -3,21 +3,24 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"html"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/internal/testsmtp"
 )
 
 // Give the digest different totals and a latest title distinct from the post
 // that received the reply. Only the first process receives HTTP requests.
 func scheduled(ctx context.Context, dir string) error {
-	return withDeployment(ctx, dir, func(binary, database string) (err error) {
+	if err := withDeployment(ctx, dir, func(binary, database string) (err error) {
 		reply, title := "Reply "+rand.Text(), "Second edition & "+rand.Text()
 		if err := publishActivity(ctx, binary, database, reply, title); err != nil {
 			return fmt.Errorf("publishing before restart: %w", err)
@@ -35,7 +38,125 @@ func scheduled(ctx context.Context, dir string) error {
 		}
 		defer func() { err = errors.Join(err, s.stop(), s.verifyStopped()) }()
 		return receiveActivity(ctx, inbox, reply, title)
+	}); err != nil {
+		return err
+	}
+
+	// A final tick may already be in flight. Give the same binary a fresh
+	// database so a late delivery cannot stand in for a drained job.
+	binary := deployedBinary(dir)
+	image, err := os.ReadFile(binary)
+	if err != nil {
+		return err
+	}
+	return databases(ctx, filepath.Dir(binary), func(database string) error {
+		j := journal{binary, database, filepath.Dir(binary), sha256.Sum256(image)}
+		cmd := command(ctx, j.cwd, binary, "migrate")
+		cmd.Env = append(cmd.Env, "DATABASE_URL="+database)
+		if err := cmd.Run(); err != nil {
+			return err
+		}
+		return j.drainDigest(ctx)
 	})
+}
+
+func (j journal) drainDigest(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	reply := "Before retirement " + rand.Text()
+	if _, err := queueReply(ctx, j.binary, j.database, reply); err != nil {
+		return err
+	}
+	d, err := db.Open(ctx, j.database)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	// Simulate an accepted PerformLater and a scheduled run in backoff.
+	if _, err := d.ExecContext(ctx, `INSERT INTO _tram_jobs (queue, name, scheduled, attempts, available_at) VALUES
+		('smtp', 'editor_digest', false, 0, 0), ('smtp', 'editor_digest', true, 1, $1)`, time.Now().Add(time.Hour).Unix()); err != nil {
+		return err
+	}
+	const drain = "BLOG_DIGEST_CRON=drain"
+	remaining := func(want int) error {
+		cmd := command(ctx, j.cwd, j.binary, "digest:remaining")
+		cmd.Env = append(cmd.Env, "DATABASE_URL="+j.database, drain, "ADDR=invalid")
+		var out strings.Builder
+		cmd.Stdout = &out
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("digest:remaining: %w", err)
+		}
+		if out.String() != fmt.Sprintf("editor_digest deployment jobs remaining: %d\n", want) {
+			return fmt.Errorf("digest:remaining: expected %d pending jobs", want)
+		}
+		return nil
+	}
+	if err := j.run(ctx, delivery, func(_ *server, inbox *testsmtp.Recorder) error {
+		if err := drainedDigest(ctx, inbox, reply); err != nil {
+			return err
+		}
+		return remaining(1)
+	}, drain); err != nil {
+		return fmt.Errorf("draining independent digest: %w", err)
+	}
+
+	// Make the retry due while stopped. It must still count before restart.
+	if _, err := d.ExecContext(ctx, "UPDATE _tram_jobs SET available_at = 0 WHERE scheduled"); err != nil {
+		return err
+	}
+	if err := remaining(1); err != nil {
+		return err
+	}
+	if err := j.run(ctx, delivery, func(_ *server, inbox *testsmtp.Recorder) error {
+		if err := drainedDigest(ctx, inbox, ""); err != nil {
+			return err
+		}
+		// An outstanding scheduled job could hide a stray tick by coalescing.
+		// Force the deadline only after the retry has delivered. Allow a poll
+		// each for the scheduler, job worker and SMTP worker.
+		if _, err := d.ExecContext(ctx, "UPDATE _tram_schedules SET next_at = 0"); err != nil {
+			return err
+		}
+		for range 3 {
+			if err := noMoreMail(ctx, inbox); err != nil {
+				return err
+			}
+		}
+		return remaining(0)
+	}, drain); err != nil {
+		return fmt.Errorf("draining scheduled retry: %w", err)
+	}
+	fmt.Println("Verified queued reply, independent digest and scheduled retry across drain restarts")
+	return nil
+}
+
+func drainedDigest(ctx context.Context, inbox *testsmtp.Recorder, reply string) error {
+	gotReply, gotDigest := reply == "", false
+	for !gotReply || !gotDigest {
+		msg, err := inbox.Next(ctx)
+		if err != nil {
+			return fmt.Errorf("waiting for mail (reply satisfied: %t, digest received: %t): %w", gotReply, gotDigest, err)
+		}
+		subject, body, err := readMessage(msg, notifyEditor)
+		if err != nil {
+			return err
+		}
+		switch {
+		case subject == notifySubject && !gotReply:
+			if err := checkReply(body, reply); err != nil {
+				return err
+			}
+			gotReply = true
+		case subject == "Tram Journal activity" && !gotDigest:
+			if strings.TrimSpace(body) != "Posts: 1\nReplies: 1\n\nLatest post: "+postTitle {
+				return errors.New("expected digest of the saved post and reply")
+			}
+			gotDigest = true
+		default:
+			return errors.New("unexpected or duplicate mail during drain")
+		}
+	}
+	return noMoreMail(ctx, inbox)
 }
 
 func publishActivity(ctx context.Context, binary, database, reply, title string) (err error) {

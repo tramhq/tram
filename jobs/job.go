@@ -2,10 +2,12 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"go/token"
 
 	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
 )
 
 // Job identifies a short transaction by a stable name stored in the queue.
@@ -49,4 +51,23 @@ func (j Job) PerformLater(ctx Context) error {
 		return err
 	}
 	return ctx.EnqueueJob(j.name)
+}
+
+// Remaining counts only committed deployment runs, including delayed retries.
+// Stop all producers and finish their transactions before installing Drain.
+// Read the primary before removing the handler. The last stored schedule must
+// be Drain, even if no worker is running. Preview work and mail are separate.
+func (j Job) Remaining(ctx context.Context, database *db.Database) (int64, error) {
+	if err := j.Validate(); err != nil {
+		return 0, err
+	}
+	var n int64
+	err := database.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM _tram_jobs WHERE queue = $1 AND name = $2)
+		FROM _tram_schedules WHERE queue = $1 AND name = $2 AND expression = $3`,
+		mailQueue, j.name, drainExpression).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, errors.New("jobs: deployment must be draining this job before checking remaining runs")
+	}
+	return n, err
 }
