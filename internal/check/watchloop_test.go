@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,5 +34,47 @@ func TestSlowLiveSave(t *testing.T) {
 		if !strings.Contains(got, test.want) || strings.Contains(got, "private") {
 			t.Errorf("got %q, want %q", got, test.want)
 		}
+	}
+}
+
+func TestViewSaveLosesControllerEdit(t *testing.T) {
+	dir := t.TempDir()
+	for _, target := range []edit{controllerEdit, viewEdit} {
+		path := filepath.Join(dir, target.file)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(target.source), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log := filepath.Join(dir, "dev.log")
+	if err := os.WriteFile(log, []byte("posts.go:1: undefined: missingTramHeading\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Serve each edit as saved, but revert the controller when the view changes.
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controller, err := os.ReadFile(filepath.Join(dir, controllerEdit.file))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		view, err := os.ReadFile(filepath.Join(dir, viewEdit.file))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		title, _, _ := strings.Cut(string(controller), "\n")
+		if string(view) != viewEdit.source {
+			title = controllerEdit.source
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<h1>" + strings.Trim(title, `"`) + "</h1>" + string(view)))
+	}))
+	defer app.Close()
+	s := &server{url: app.URL, client: app.Client()}
+	err := liveCheck{}.checkSaves(t.Context(), dir, s, log)
+	if err == nil || !strings.Contains(err.Error(), "<h1>Posts ") {
+		t.Fatalf("expected missing edited controller heading, got %v", err)
 	}
 }
