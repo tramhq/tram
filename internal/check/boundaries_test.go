@@ -59,7 +59,8 @@ func TestReferenceBoundaries(t *testing.T) {
 				t.Errorf("%s: the server must use the compiled route outputs", name)
 			case path.Dir(name) == "routes" && app:
 				t.Errorf("%s: path helpers depend on %s", name, pkg)
-			case pkg == "example.com/blog/internal/router" && name != "main.go" && name != "apptest/app_gen.go":
+			case pkg == "example.com/blog/internal/router" &&
+				name != "main.go" && name != "apptest/app_gen.go" && name != "testdata/pressure/service_test.go":
 				t.Errorf("%s: only server and test boot may import router", name)
 			}
 		}

@@ -75,6 +75,8 @@ func run() error {
 			err = benchmark(ctx)
 		case "growth":
 			err = growth(ctx)
+		case "pressure":
+			err = inBlog(ctx, pressure)
 		case "notifications":
 			err = inBlog(ctx, notifications)
 		case "authors":
