@@ -1,377 +1,358 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 180" role="img" aria-label="Tram — Rails, dubbed into Go.">
-  <defs>
-    <!-- Dark theme gradients (deep slate architectural transit plate) -->
-    <linearGradient id="t-win-grad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#fff4d6"/>
-      <stop offset="68%" stop-color="#f5d99c"/>
-      <stop offset="100%" stop-color="#e4be73"/>
-    </linearGradient>
-    <linearGradient id="t-beam-grad" x1="0" y1="0.5" x2="1" y2="0.5">
-      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.34"/>
-      <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="t-pulse-grad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#d45536" stop-opacity="0"/>
-      <stop offset="72%" stop-color="#d45536" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#fbbf24" stop-opacity="1"/>
-    </linearGradient>
-    <radialGradient id="t-signal-halo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#48bb78" stop-opacity="0.7"/>
-      <stop offset="100%" stop-color="#48bb78" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="t-spark-halo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#fef3c7" stop-opacity="1"/>
-      <stop offset="45%" stop-color="#fbbf24" stop-opacity="0.55"/>
-      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="t-fade-left" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#141d1f" stop-opacity="1"/>
-      <stop offset="100%" stop-color="#141d1f" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="t-fade-right" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#141d1f" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#141d1f" stop-opacity="1"/>
-    </linearGradient>
-
-    <!-- Shared geometry clips -->
-    <clipPath id="t-scene-clip">
-      <rect x="328" y="10" width="460" height="140"/>
-    </clipPath>
-    <clipPath id="t-track-clip">
-      <rect x="328" y="151" width="452" height="12"/>
-    </clipPath>
-    <clipPath id="t-car-clip">
-      <path d="M 18 16 H 206 C 216 16, 222 20, 225 30 L 228 54 C 228.5 62, 224 68, 216 68 H 14 C 7 68, 4 63, 4.5 55 L 7 30 C 8.5 21, 12 16, 18 16 Z"/>
-    </clipPath>
-  </defs>
-
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 200" role="img" aria-labelledby="title">
+  <title id="title">Tram — Rails, dubbed into Go.</title>
   <style>
-    /* Dark theme semantic palette */
-    .t-bg { fill: #141d1f; stroke: #28373a; }
-    .t-ink { fill: #f2f0e8; }
-    .t-ink-stroke { stroke: #d2d7d2; }
-    .t-muted { fill: #94a3a0; }
-    .t-muted-stroke { stroke: #4e6163; }
-    .t-wire-stroke { stroke: #687c7f; }
-    .t-rail { fill: #d45536; }
-    .t-rail-stroke { stroke: #d45536; }
-    .t-pinstripe { fill: #f3d5b2; }
-    .t-car-body { fill: #243538; }
-    .t-car-rim { stroke: #445e63; }
-    .t-car-roof { fill: #33484c; }
-    .t-car-recess { fill: #192629; }
-    .t-win-frame { stroke: #3a5256; }
-    .t-win-glint { fill: #ffffff; opacity: 0.28; }
-    .t-bogie { fill: #33484c; }
-    .t-wheel-rim { fill: #1a2628; stroke: #8aa0a2; }
-    .t-wheel-spoke { stroke: #a6bab9; }
-    .t-mast-stroke { stroke: #2c3e42; }
-    .t-signal-post { fill: #63787b; }
-    .t-signal-head { fill: #26383b; }
-    .t-signal-off { fill: #3d5256; }
-    .t-signal-on { fill: #48bb78; }
-    .t-lamp { fill: #fbbf24; }
-    .t-spark-core { fill: #ffffff; }
-    .t-spark-ray { stroke: #fbbf24; }
-    .t-tagline {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      font-size: 14.5px;
-      font-weight: 500;
-      letter-spacing: -0.01em;
-    }
+    .ink { fill: #fff6df }
+    .accent { fill: #ff6342 }
+    .tagline { fill: #d1e4e6; font: 500 21px system-ui, sans-serif; letter-spacing: -.5px }
+    .wire { color: #101f2b }
+    .bridge { color: #10232d }
+    .windows { fill: #ffce7d }
+    .summit { fill: #526c80 }
+    .snow { fill: #b8cbd0 }
+    .ridge { fill: #314f61 }
+    .slope { fill: #193945 }
+    .grove { fill: #102833 }
+    .stucco { fill: #937a68 }
+    .ochre { fill: #666872 }
+    .rose { fill: #775555 }
+    .tile { fill: #3c2f38 }
+    .shade { fill: #122333; opacity: .32 }
 
-    /* 12s master clock choreography (all cycles divide 12s evenly) */
-    .t-ties { animation: t-ties-scroll 2s linear infinite; }
-    .t-wheel { animation: t-wheel-spin 1s linear infinite; }
-    .t-masts { animation: t-masts-scroll 6s linear infinite; }
-    .t-pulse { animation: t-wire-pulse 4s linear infinite; }
-    .t-tram { animation: t-tram-glide 12s ease-in-out infinite; }
-    .t-spark { animation: t-panto-spark 12s linear infinite; }
-    .t-breathe { animation: t-glow-breathe 4s ease-in-out infinite; }
-
-    @keyframes t-ties-scroll {
-      from { transform: translateX(0px); }
-      to { transform: translateX(-96px); }
+    /* Each span travels with its supports. The illustration also works at rest. */
+    @media (prefers-reduced-motion: no-preference) {
+      .spans { animation: travel 12s linear infinite }
+      .car { animation: coast 12s ease-in-out infinite }
+      .cloud { animation: drift 24s ease-in-out infinite }
     }
-    @keyframes t-wheel-spin {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
-    }
-    @keyframes t-masts-scroll {
-      from { transform: translateX(0px); }
-      to { transform: translateX(-180px); }
-    }
-    @keyframes t-wire-pulse {
-      0% { transform: translateX(-24px); opacity: 0; }
-      8% { opacity: 0.95; }
-      72% { opacity: 0.95; }
-      84% { transform: translateX(486px); opacity: 0; }
-      100% { transform: translateX(486px); opacity: 0; }
-    }
-    @keyframes t-tram-glide {
-      0% { transform: translateX(0px); }
-      25% { transform: translateX(10px); }
-      55% { transform: translateX(4px); }
-      80% { transform: translateX(-6px); }
-      100% { transform: translateX(0px); }
-    }
-    @keyframes t-panto-spark {
-      0%, 17.4% { opacity: 0; transform: scale(0.5); }
-      18.3% { opacity: 1; transform: scale(1.15); }
-      19.2% { opacity: 0.45; transform: scale(0.9); }
-      20.2%, 70.5% { opacity: 0; transform: scale(0.5); }
-      71.4% { opacity: 1; transform: scale(1.15); }
-      72.3% { opacity: 0.45; transform: scale(0.9); }
-      73.3%, 100% { opacity: 0; transform: scale(0.5); }
-    }
-    @keyframes t-glow-breathe {
-      0%, 100% { opacity: 0.78; }
-      50% { opacity: 1; }
+    @keyframes travel { to { transform: translateX(-384px) } }
+    @keyframes coast { 50% { transform: translateX(14px) } }
+    @keyframes drift { 50% { transform: translateX(-36px) } }
+    @media (max-width: 520px) {
+      .identity { transform: translate(-22px,-8px) scale(1.12) }
     }
   </style>
 
-  <!-- Canvas card plate -->
-  <g id="layer-frame">
-    <rect class="t-bg" x="0.5" y="0.5" width="799" height="179" rx="10" stroke-width="1"/>
-  </g>
+  <defs>
+    <clipPath id="frame"><rect width="800" height="200" rx="10"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#142c4a"/>
+      <stop offset=".8" stop-color="#7598a5"/>
+    </linearGradient>
+    <linearGradient id="haze">
+      <stop offset=".31" stop-color="#10232d"/>
+      <stop offset=".36" stop-color="#10232d" stop-opacity=".94"/>
+      <stop offset=".465" stop-color="#10232d" stop-opacity=".22"/>
+      <stop offset=".55" stop-color="#10232d" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="lamp">
+      <stop stop-color="#fffed9"/>
+      <stop offset=".28" stop-color="#ffdb72" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#ffb744" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffae1"/>
+      <stop offset="1" stop-color="#f2d48a"/>
+    </linearGradient>
 
-  <!-- Static identity anchor (x: 0..328) -->
-  <g id="layer-identity">
-    <!-- Skewed double-rail emblem from Tram's UI -->
-    <g transform="translate(49, 53) skewX(-18)">
-      <rect class="t-rail" x="0" y="0" width="5.5" height="34" rx="0.8"/>
-      <rect class="t-rail" x="10.5" y="0" width="5.5" height="34" rx="0.8"/>
+    <g id="span" fill="currentColor">
+      <path d="M-2 163l1-146h2l1 146zM-3 163v-21h6v21zM-3 23h6v2h-6zM-3 34h6v2h-6z"/>
+      <circle cy="16" r="2"/>
+      <path fill="none" stroke="currentColor" d="M-5 24h29M0 36l18-12v14m0-14q192 20 384 0M114 31.5V38m96-4v4m96-6.5V38"/>
+      <path d="M15 25h6v2h-6zm1 3h4v2h-4zM-3 140h6v2h-6z"/>
     </g>
-
-    <!-- Vector path wordmark: Tram (OS-independent geometry) -->
-    <g class="t-ink" transform="translate(77, 53)">
-      <!-- T -->
-      <path d="M 0 0 H 26 V 5.2 H 15.8 V 34 H 10.2 V 5.2 H 0 Z"/>
-      <!-- r -->
-      <path d="M 25.5 10.2 H 30.5 V 14.2 C 31.9 11.2, 34.7 9.8, 38.3 9.8 H 39.7 V 15 H 37.7 C 33.3 15, 30.7 17.4, 30.7 21.8 V 34 H 25.5 Z"/>
-      <!-- a -->
-      <path fill-rule="evenodd" d="M 43.2 16.5 C 44.0 11.8, 47.8 9.6, 53.2 9.6 C 59.4 9.6, 62.8 12.8, 62.8 18.2 V 34 H 57.9 V 31.0 C 56.2 33.2, 53.6 34.4, 50.2 34.4 C 45.2 34.4, 42.0 31.4, 42.0 27.2 C 42.0 22.8, 45.4 20.4, 51.4 19.8 L 57.6 19.1 V 18.0 C 57.6 15.2, 55.8 13.8, 52.8 13.8 C 50.0 13.8, 48.5 14.9, 48.0 16.5 Z M 57.6 22.9 L 52.2 23.6 C 48.8 24.0, 47.2 25.2, 47.2 27.2 C 47.2 29.1, 48.8 30.3, 51.4 30.3 C 54.8 30.3, 57.6 28.4, 57.6 25.6 Z"/>
-      <!-- m -->
-      <path d="M 68.5 10.2 H 73.5 V 13.8 C 75.0 11.2, 77.6 9.6, 81.2 9.6 C 84.8 9.6, 87.2 11.2, 88.4 13.9 C 90.0 11.2, 92.8 9.6, 96.4 9.6 C 101.4 9.6, 104.5 12.8, 104.5 18.4 V 34 H 99.3 V 19.2 C 99.3 15.8, 97.6 14.1, 94.7 14.1 C 91.5 14.1, 89.1 16.4, 89.1 20.0 V 34 H 83.9 V 19.2 C 83.9 15.8, 82.2 14.1, 79.3 14.1 C 76.1 14.1, 73.7 16.4, 73.7 20.0 V 34 H 68.5 Z"/>
+    <g id="arch">
+      <path fill="currentColor" d="M-1 174h98v26H87q-9-20-39-20t-39 20H-1z"/>
+      <path fill="#000" opacity=".24" d="M0 174h96v3H0zM9 200q9-20 39-20-25 3-31 20z"/>
+      <path fill="#fff" opacity=".16" d="M0 177h4v23H0zM44 178h8l-1 5h-6z"/>
     </g>
+    <g id="viaduct">
+      <use xlink:href="#arch"/><use x="96" xlink:href="#arch"/>
+      <use x="192" xlink:href="#arch"/><use x="288" xlink:href="#arch"/>
+    </g>
+  </defs>
 
-    <!-- Tagline -->
-    <text class="t-muted t-tagline" x="38" y="114">Rails, dubbed into Go.</text>
-  </g>
-
-  <!-- Animated transit elevation scene (x: 328..788) -->
-  <g id="layer-scene" clip-path="url(#t-scene-clip)">
-    <!-- Parallax background catenary masts (6s linear -180px) -->
-    <g transform="translate(328, 0)">
-      <g class="t-masts t-mast-stroke" fill="none" stroke-width="1.5" stroke-linecap="round">
-        <!-- Mast 1 (global x=442 at t=0) -->
-        <line x1="114" y1="30" x2="114" y2="148"/>
-        <line x1="114" y1="38" x2="128" y2="38"/>
-        <line x1="114" y1="48" x2="124" y2="48"/>
-        <line x1="114" y1="45" x2="122" y2="38" stroke-width="1"/>
-        <!-- Mast 2 (global x=622 at t=0) -->
-        <line x1="294" y1="30" x2="294" y2="148"/>
-        <line x1="294" y1="38" x2="308" y2="38"/>
-        <line x1="294" y1="48" x2="304" y2="48"/>
-        <line x1="294" y1="45" x2="302" y2="38" stroke-width="1"/>
-        <!-- Mast 3 (global x=802 at t=0) -->
-        <line x1="474" y1="30" x2="474" y2="148"/>
-        <line x1="474" y1="38" x2="488" y2="38"/>
-        <line x1="474" y1="48" x2="484" y2="48"/>
-        <line x1="474" y1="45" x2="482" y2="38" stroke-width="1"/>
-        <!-- Mast 4 (global x=982 at t=0, wraps smoothly) -->
-        <line x1="654" y1="30" x2="654" y2="148"/>
-        <line x1="654" y1="38" x2="668" y2="38"/>
-        <line x1="654" y1="48" x2="664" y2="48"/>
-        <line x1="654" y1="45" x2="662" y2="38" stroke-width="1"/>
+  <g clip-path="url(#frame)">
+    <rect width="800" height="200" fill="url(#sky)"/>
+    <circle cx="644" cy="61" r="44" fill="url(#sun)"/>
+    <path stroke="#ffedb4" stroke-width="1.7" stroke-linecap="round" d="M415 14h0m52 7h0m15-13h0m27 37h0m40-27h0m31 5h0m30-12h0m88 8h0m15-11h0m30 21h0m13-18h0"/>
+    <g class="cloud" fill="#53778b" opacity=".8">
+      <path d="M303 54h58l6-3h23q5-9 15-7 9-15 24-5 16-1 22 9h23l8 3h34l6 3zm232 4h22l14 2h-48z"/>
+      <path d="M624 49h51l5-3h20q7-8 13-6 14-15 29-1 8-3 17 6l26 1 8 3z"/>
+    </g>
+    <g id="hills">
+      <defs>
+      <path id="cypress" d="M-.7 0v-5C-5-7-3-23 0-33 3-23 5-7 .7-5V0Z"/>
+      <g id="villa">
+        <path d="M0 0h24v28H0z"/>
+        <path class="shade" d="M0 0h8v28H0z"/>
+        <path class="tile" d="M-2 1 4-5h16l6 6z"/>
+        <path class="shade" d="M-2 1 4-5l5 6z"/>
+        <path class="windows" d="M3 4h2v4H3zM11 4h3v4h-3zM18 4h3v4h-3zM11 12h3v4h-3z"/>
       </g>
-    </g>
-
-    <!-- Overhead catenary wires & signal pulse -->
-    <g id="catenary">
-      <!-- Messenger wire curves -->
-      <path class="t-muted-stroke" fill="none" stroke-width="0.9" opacity="0.7"
-            d="M 328 38 Q 385 44, 442 38 Q 532 45, 622 38 Q 712 45, 788 39"/>
-      <!-- Taut contact wire at y=48 -->
-      <line class="t-wire-stroke" x1="328" y1="48" x2="788" y2="48" stroke-width="1.2"/>
-      <!-- Overhead pulse gliding left-to-right (4s cycle) -->
-      <g transform="translate(328, 48)">
-        <g class="t-pulse">
-          <rect x="-44" y="-1.4" width="44" height="2.8" rx="1.4" fill="url(#t-pulse-grad)"/>
-          <circle class="t-lamp" cx="0" cy="0" r="2.2"/>
-        </g>
+      <g id="gable">
+        <path d="M0 0 7-5l7 5h9v25H0z"/>
+        <path class="shade" d="M14 0h9v25h-9z"/>
+        <path class="tile" d="M-2 1 7-6h10l8 7H14L7-4 0 1z"/>
+        <path class="windows" d="M3 3h3v4H3zM8 3h3v4H8zM17 3h2v4h-2zM8 11h3v4H8z"/>
       </g>
+    </defs>
+
+    <path class="summit" d="M282 160Q314 126 347 112L382 90 396 85 409 73 415 72 442 50 451 55 458 54 478 66 490 63 504 69 531 72 552 68 575 64Q611 83 636 84L674 70 688 58 696 61 715 48 729 57 735 56 756 71 773 65 800 50V165H282Z"/>
+    <path class="snow" d="M415 72 442 50 451 55 458 54 472 63 458 58 454 60 444 55 448 65 438 58 431 66 432 62Z
+      M696 61 715 48 729 57 735 56 750 67 735 60 730 62 718 55 721 62 713 54 705 61 707 57Z"/>
+    <path class="ridge" d="M282 161Q336 125 377 113T467 78L481 73 490 68Q504 70 522 82T582 99Q621 99 661 85L684 80 711 69 721 70 739 64 752 68 777 77 800 69V165H282Z"/>
+    <path class="slope" d="M282 162Q324 118 368 107T468 123Q574 165 660 135T800 85V165H282Z"/>
+
+    <!-- Campanile -->
+    <path class="stucco" d="M364 118V79h12v39z"/>
+    <path class="ochre" d="M364 79h4v39h-4z"/>
+    <path class="tile" d="M362 80v-2q4-2 4-7l3-4 .6-9h.8l.6 9 3 4q0 5 4 7v2z"/>
+    <path class="shade" d="M362 80v-2q4-2 4-7l3-4 1-9v11q-2 2-2 11z"/>
+    <path class="windows" d="M369 90v-5a2.5 2.5 0 0 1 5 0v5zM365 90v-5q1-4 2 0v5z"/>
+    <path class="stucco" d="M362 79h16v2h-16zM362 91h16v2h-16zM365 71h10v1h-10z"/>
+    <path class="tile" d="M363 93h14v1.5h-14zM363 99h14v1h-14z"/>
+    <circle class="tile" cx="370" cy="66" r="1.6"/>
+
+    <g class="grove">
+      <use xlink:href="#cypress" transform="translate(340 134) scale(.95 1.2)"/>
+      <use xlink:href="#cypress" transform="translate(347 125) scale(.7 .8)"/>
+      <use xlink:href="#cypress" transform="translate(396 125)"/>
+      <use xlink:href="#cypress" transform="translate(402 125) scale(.65 .73)"/>
     </g>
+    <use xlink:href="#villa" class="stucco" transform="translate(348 110)"/>
+    <use xlink:href="#gable" class="stucco" transform="translate(371 106) scale(.85 1)"/>
+    <use xlink:href="#villa" class="ochre" transform="translate(384 117)"/>
+    <use xlink:href="#gable" class="ochre" transform="translate(314 131)"/>
+    <use xlink:href="#villa" class="rose" transform="translate(329 123) scale(.86 .95)"/>
+    <use xlink:href="#gable" class="ochre" transform="translate(348 130) scale(1.2 1)"/>
+    <use xlink:href="#villa" class="stucco" transform="translate(368 128) scale(.85 1.25)"/>
+    <use xlink:href="#gable" class="rose" transform="translate(401 128) scale(1.3 1.3)"/>
+    <use xlink:href="#villa" class="stucco" transform="translate(304 143) scale(1.1 .72)"/>
 
-    <!-- Soft scene entry/exit edge fades (behind hero signal) -->
-    <rect x="328" y="10" width="44" height="140" fill="url(#t-fade-left)"/>
-    <rect x="768" y="10" width="20" height="140" fill="url(#t-fade-right)"/>
-
-    <!-- Wayside transit signal (right side, crisp above edge fade) -->
-    <g id="wayside-signal" transform="translate(750, 84)">
-      <rect class="t-signal-post" x="5.75" y="24" width="2.5" height="40"/>
-      <rect class="t-signal-post" x="2.5" y="62.5" width="9" height="1.5" rx="0.5"/>
-      <rect class="t-signal-head" x="1" y="0" width="12" height="25" rx="4.5"/>
-      <circle class="t-signal-off" cx="7" cy="7.5" r="2.6"/>
-      <circle class="t-breathe" cx="7" cy="17" r="9" fill="url(#t-signal-halo)"/>
-      <circle class="t-signal-on" cx="7" cy="17" r="2.8"/>
+    <g class="grove">
+      <use xlink:href="#cypress" transform="translate(746 130) scale(.85 1.1)"/>
+      <use xlink:href="#cypress" transform="translate(780 114) scale(.7 .9)"/>
+      <use xlink:href="#cypress" transform="translate(787 115) scale(1 1.35)"/>
     </g>
+    <use xlink:href="#villa" class="stucco" transform="translate(778 100) scale(-1 1)"/>
+    <use xlink:href="#gable" class="ochre" transform="translate(775 109) scale(1.3 1.4)"/>
+    <use xlink:href="#villa" class="rose" transform="translate(761 116) scale(-1.2 1)"/>
+    <use xlink:href="#gable" class="stucco" transform="translate(712 127) scale(1.25 1.25)"/>
+    <use xlink:href="#villa" class="stucco" transform="translate(780 134) scale(-1.4 1)"/>
+    <use xlink:href="#gable" class="rose" transform="translate(775 125) scale(1.2 1.6)"/>
 
-    <!-- Hero Tram Car (anchored at global x=434, y=68; rail contact at local y=80) -->
-    <g id="tram-pos" transform="translate(434, 68)">
-      <g class="t-tram">
-        <!-- Soft forward headlamp cone -->
-        <polygon class="t-breathe" points="226,48 312,30 312,74 226,57" fill="url(#t-beam-grad)"/>
-
-        <!-- Rooftop diamond pantograph contacting wire at local (114, -20) -->
-        <g class="t-ink-stroke" fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <rect class="t-car-roof" x="85" y="9" width="58" height="2.5" rx="1" stroke="none"/>
-          <polyline points="96,10 82,-5 114,-19.5" stroke-width="1.5"/>
-          <polyline points="132,10 146,-5 114,-19.5" stroke-width="1.5"/>
-          <path d="M 97 -19.2 L 101 -20.2 H 127 L 131 -19.2" stroke-width="2.1"/>
-        </g>
-
-        <!-- Mast-synchronized pantograph micro-spark (local 114, -20) -->
-        <g transform="translate(114, -20)">
-          <g class="t-spark">
-            <circle cx="0" cy="0" r="6.5" fill="url(#t-spark-halo)"/>
-            <g class="t-spark-ray" stroke-width="1.1" stroke-linecap="round">
-              <line x1="-5" y1="0" x2="5" y2="0"/>
-              <line x1="0" y1="-5" x2="0" y2="5"/>
-              <line x1="-3.4" y1="-3.4" x2="3.4" y2="3.4"/>
-              <line x1="-3.4" y1="3.4" x2="3.4" y2="-3.4"/>
-            </g>
-            <circle class="t-spark-core" cx="0" cy="0" r="1.8"/>
-          </g>
-        </g>
-
-        <!-- Roof equipment fairing -->
-        <path class="t-car-roof" d="M 32 16 L 38 10.5 H 186 L 192 16 Z"/>
-
-        <!-- Main tram car shell -->
-        <path class="t-car-body t-car-rim" stroke-width="0.8"
-              d="M 18 16 H 206 C 216 16, 222 20, 225 30 L 228 54 C 228.5 62, 224 68, 216 68 H 14 C 7 68, 4 63, 4.5 55 L 7 30 C 8.5 21, 12 16, 18 16 Z"/>
-
-        <!-- Body-clipped livery stripe and window band -->
-        <g clip-path="url(#t-car-clip)">
-          <!-- Subtle recessed window channel -->
-          <rect class="t-car-recess" x="4" y="21" width="226" height="23"/>
-          <!-- Fine architectural pinstripe -->
-          <rect class="t-pinstripe" x="4" y="46.5" width="226" height="1" opacity="0.6"/>
-          <!-- Signature vermilion belt stripe -->
-          <rect class="t-rail" x="4" y="48.5" width="226" height="6.5"/>
-          <!-- Subtle lower chassis skirt shadow -->
-          <rect class="t-car-recess" x="4" y="63" width="226" height="6" opacity="0.7"/>
-        </g>
-
-        <!-- Illuminated cabin windows (4 main panes + rear + raked cab windshield) -->
-        <g class="t-win-frame" stroke-width="0.9">
-          <path fill="url(#t-win-grad)" d="M 13 23 H 22 V 42.5 H 10.5 L 11.8 27 C 12 24.5, 12.4 23, 13 23 Z"/>
-          <rect fill="url(#t-win-grad)" x="28" y="23" width="36" height="19.5" rx="2.5"/>
-          <rect fill="url(#t-win-grad)" x="70" y="23" width="36" height="19.5" rx="2.5"/>
-          <rect fill="url(#t-win-grad)" x="114" y="23" width="36" height="19.5" rx="2.5"/>
-          <rect fill="url(#t-win-grad)" x="156" y="23" width="36" height="19.5" rx="2.5"/>
-          <path fill="url(#t-win-grad)" d="M 198 23 H 212 C 217 23, 220 26, 222 33 L 223.5 42.5 H 198 Z"/>
-        </g>
-
-        <!-- Subtle glass reflection slashes -->
-        <g class="t-win-glint">
-          <polygon points="34,23.5 41,23.5 35,42 28,42"/>
-          <polygon points="76,23.5 83,23.5 77,42 70,42"/>
-          <polygon points="120,23.5 127,23.5 121,42 114,42"/>
-          <polygon points="162,23.5 169,23.5 163,42 156,42"/>
-          <polygon points="203,23.5 210,23.5 204,42 198,42"/>
-        </g>
-
-        <!-- Destination amber bar, headlamp & tail marker -->
-        <rect class="t-lamp" x="200" y="18.2" width="12" height="2" rx="1" opacity="0.85"/>
-        <rect class="t-lamp" x="223" y="49.5" width="4.2" height="4.8" rx="1.4"/>
-        <rect class="t-rail" x="5.2" y="49.8" width="2.4" height="4.2" rx="0.8"/>
-
-        <!-- Front and rear bogies with locally-centered spinning wheels -->
-        <g id="bogies">
-          <rect class="t-bogie" x="28" y="67.5" width="48" height="6.5" rx="2"/>
-          <rect class="t-bogie" x="148" y="67.5" width="48" height="6.5" rx="2"/>
-
-          <!-- Wheel 1 -->
-          <g transform="translate(40, 74.5)">
-            <g class="t-wheel">
-              <circle class="t-wheel-rim" cx="0" cy="0" r="5" stroke-width="1.2"/>
-              <line class="t-wheel-spoke" x1="-3.6" y1="0" x2="3.6" y2="0" stroke-width="1"/>
-              <line class="t-wheel-spoke" x1="0" y1="-3.6" x2="0" y2="3.6" stroke-width="1"/>
-              <circle class="t-bogie" cx="0" cy="0" r="1.7"/>
-            </g>
-          </g>
-          <!-- Wheel 2 -->
-          <g transform="translate(64, 74.5)">
-            <g class="t-wheel">
-              <circle class="t-wheel-rim" cx="0" cy="0" r="5" stroke-width="1.2"/>
-              <line class="t-wheel-spoke" x1="-3.6" y1="0" x2="3.6" y2="0" stroke-width="1"/>
-              <line class="t-wheel-spoke" x1="0" y1="-3.6" x2="0" y2="3.6" stroke-width="1"/>
-              <circle class="t-bogie" cx="0" cy="0" r="1.7"/>
-            </g>
-          </g>
-          <!-- Wheel 3 -->
-          <g transform="translate(160, 74.5)">
-            <g class="t-wheel">
-              <circle class="t-wheel-rim" cx="0" cy="0" r="5" stroke-width="1.2"/>
-              <line class="t-wheel-spoke" x1="-3.6" y1="0" x2="3.6" y2="0" stroke-width="1"/>
-              <line class="t-wheel-spoke" x1="0" y1="-3.6" x2="0" y2="3.6" stroke-width="1"/>
-              <circle class="t-bogie" cx="0" cy="0" r="1.7"/>
-            </g>
-          </g>
-          <!-- Wheel 4 -->
-          <g transform="translate(184, 74.5)">
-            <g class="t-wheel">
-              <circle class="t-wheel-rim" cx="0" cy="0" r="5" stroke-width="1.2"/>
-              <line class="t-wheel-spoke" x1="-3.6" y1="0" x2="3.6" y2="0" stroke-width="1"/>
-              <line class="t-wheel-spoke" x1="0" y1="-3.6" x2="0" y2="3.6" stroke-width="1"/>
-              <circle class="t-bogie" cx="0" cy="0" r="1.7"/>
-            </g>
-          </g>
-        </g>
-      </g>
+    <g class="grove">
+      <use xlink:href="#cypress" transform="translate(341 161)"/>
+      <use xlink:href="#cypress" transform="translate(334 162) scale(.72 .77)"/>
+      <use xlink:href="#cypress" transform="translate(393 162) scale(1.35 1.46)"/>
+      <use xlink:href="#cypress" transform="translate(403 161) scale(.98 1.08)"/>
+      <use xlink:href="#cypress" transform="translate(738 165) scale(1.2 1.36)"/>
+      <use xlink:href="#cypress" transform="translate(728 164) scale(.76 .86)"/>
+      <use xlink:href="#cypress" transform="translate(790 162) scale(1.4 1.5)"/>
+      <path d="M282 162Q310 158 326 148q5-3 9-2 7-7 15-2 12-2 17 7 9-1 17-6 12-7 23 1 9-6 28-4q41 23 138 20 78-1 119-11q11-7 20-2 9-5 19 1 5-4 12-2 10-8 19-4 9-7 18-3 8-10 20-9v33H282Z"/>
     </g>
   </g>
 
-  <!-- Full-width twin rail bed & clipped foreground ties -->
-  <g id="layer-rails">
-    <line class="t-ink-stroke" x1="24" y1="148" x2="776" y2="148" stroke-width="2" stroke-linecap="round"/>
-    <line class="t-muted-stroke" x1="24" y1="151.5" x2="776" y2="151.5" stroke-width="1" opacity="0.75"/>
-
-    <!-- Foreground scrolling track sleepers (2s linear -96px = 48px/s) -->
-    <g clip-path="url(#t-track-clip)">
-      <g transform="translate(330, 152.5)">
-        <g class="t-ties t-rail-stroke" stroke-width="2" stroke-linecap="round" opacity="0.58">
-          <line x1="0" y1="0" x2="-3.2" y2="5.5"/>
-          <line x1="24" y1="0" x2="20.8" y2="5.5"/>
-          <line x1="48" y1="0" x2="44.8" y2="5.5"/>
-          <line x1="72" y1="0" x2="68.8" y2="5.5"/>
-          <line x1="96" y1="0" x2="92.8" y2="5.5"/>
-          <line x1="120" y1="0" x2="116.8" y2="5.5"/>
-          <line x1="144" y1="0" x2="140.8" y2="5.5"/>
-          <line x1="168" y1="0" x2="164.8" y2="5.5"/>
-          <line x1="192" y1="0" x2="188.8" y2="5.5"/>
-          <line x1="216" y1="0" x2="212.8" y2="5.5"/>
-          <line x1="240" y1="0" x2="236.8" y2="5.5"/>
-          <line x1="264" y1="0" x2="260.8" y2="5.5"/>
-          <line x1="288" y1="0" x2="284.8" y2="5.5"/>
-          <line x1="312" y1="0" x2="308.8" y2="5.5"/>
-          <line x1="336" y1="0" x2="332.8" y2="5.5"/>
-          <line x1="360" y1="0" x2="356.8" y2="5.5"/>
-          <line x1="384" y1="0" x2="380.8" y2="5.5"/>
-          <line x1="408" y1="0" x2="404.8" y2="5.5"/>
-          <line x1="432" y1="0" x2="428.8" y2="5.5"/>
-          <line x1="456" y1="0" x2="452.8" y2="5.5"/>
-          <line x1="480" y1="0" x2="476.8" y2="5.5"/>
-          <line x1="504" y1="0" x2="500.8" y2="5.5"/>
-          <line x1="528" y1="0" x2="524.8" y2="5.5"/>
-          <line x1="552" y1="0" x2="548.8" y2="5.5"/>
-        </g>
-      </g>
-      <rect x="328" y="151" width="44" height="12" fill="url(#t-fade-left)"/>
-      <rect x="760" y="151" width="20" height="12" fill="url(#t-fade-right)"/>
+  <g class="wire">
+    <g class="spans">
+      <use xlink:href="#span" x="4"/>
+      <use xlink:href="#span" x="388"/>
+      <use xlink:href="#span" x="772"/>
+      <use xlink:href="#span" x="1156"/>
     </g>
+    <path stroke="currentColor" stroke-width="1.3" d="M0 38h800"/>
+  </g>
+  <g class="bridge">
+    <path fill="currentColor" d="M0 163h800v12H0z"/>
+    <path stroke="#fcce91" opacity=".75" d="M0 166h800"/>
+    <path stroke="#091d24" stroke-width="3" d="M0 170h800"/>
+    <g class="spans">
+      <use xlink:href="#viaduct"/><use xlink:href="#viaduct" x="384"/>
+      <use xlink:href="#viaduct" x="768"/><use xlink:href="#viaduct" x="1152"/>
+    </g>
+  </g>
+  <rect width="800" height="200" fill="url(#haze)"/>
+  <g class="car" fill="#142c30" stroke-linejoin="round">
+      <defs>
+        <linearGradient id="car-glass" x2="0" y2="1">
+          <stop stop-color="#ffb853"/><stop offset="1" stop-color="#ffe7a8"/>
+        </linearGradient>
+        <linearGradient id="car-lacquer" x2="0" y2="1">
+          <stop stop-color="#b53422"/><stop offset=".25" stop-color="#dd4729"/>
+          <stop offset=".75" stop-color="#ce4126"/><stop offset="1" stop-color="#912c20"/>
+        </linearGradient>
+        <linearGradient id="car-curve">
+          <stop stop-color="#b53422"/><stop offset=".32" stop-color="#ed5c30"/>
+          <stop offset=".52" stop-color="#cd3c21"/><stop offset="1" stop-color="#80241d"/>
+        </linearGradient>
+        <linearGradient id="car-roof" x2="0" y2="1">
+          <stop stop-color="#a5aaa0"/><stop offset=".33" stop-color="#5a7371"/>
+          <stop offset=".74" stop-color="#24454a"/><stop offset="1" stop-color="#142c30"/>
+        </linearGradient>
+        <g id="car-wheel">
+          <circle r="10"/><circle r="8" fill="#3b5859" stroke="#69807a"/>
+          <circle r="5.5"/><circle r="2.8" fill="#82938a"/>
+        </g>
+        <g id="car-truck">
+          <use xlink:href="#car-wheel" x="-16"/><use xlink:href="#car-wheel" x="16"/>
+          <path d="M-28-9h56l-3 8h-4l-1 5h-8l-1-5h-4l-2 6H-5l-2-6h-4l-1 5h-8l-1-5h-4Z"/>
+          <path fill="#3b595b" d="M-26-6h52l-1 3H8L5 3H-5l-3-6h-17Z"/>
+          <path stroke="#87968a" d="M-24-6h48M-4-3h8M-4-1h8M-3 1h6"/>
+          <path stroke="#567370" stroke-width="5" d="M-19 0h6m26 0h6"/>
+          <path stroke="#d9af6d" stroke-width="2" d="M-17 0h2m30 0h2"/>
+        </g>
+        <g id="car-fender">
+          <path fill="#142c30" d="M-27 149q1-7 10-7h34q9 0 10 7l-6-1h-42Z"/>
+          <path d="M-26 148q2-5 10-5h32q8 0 10 5" stroke="#637f7a" fill="none" stroke-width="1.2"/>
+          <path d="M-22 148q3-3 7-3h30q4 0 7 3Z" fill="#24454a"/>
+        </g>
+        <g id="car-vent">
+          <path d="M-6 0l1-5h10l1 5Z"/>
+          <path fill="url(#car-roof)" d="M-8-4q0-4 8-4t8 4Z"/>
+          <path stroke="#80928b" d="M-4-2h8"/>
+        </g>
+        <g id="car-window">
+          <rect y="88" width="19" height="25" rx="2.5" fill="#b07e4d"/>
+          <rect x=".8" y="88.7" width="17.4" height="23" rx="2"/>
+          <rect x="2" y="90" width="15" height="20.5" rx="1" fill="url(#car-glass)"/>
+          <path d="M2 90h15v2H2Z" fill="#fff6d7" opacity=".2"/>
+          <path d="M2 110.5v-2l2-2h6l1 2h6v2Z" opacity=".6"/>
+          <path d="M1 94.5h17" stroke="#142c30" stroke-width="1.5"/>
+          <path d="M2 94h15" stroke="#ffdfa1" stroke-width=".7"/>
+          <path d="M1 112.8h17" stroke="#fff6d7"/>
+        </g>
+        <g id="car-glint" fill="#fff6d7" opacity=".24">
+          <path d="M2 105l7-10h6L4.5 110H2Zm5 5 10-14v3l-8 11Z"/>
+        </g>
+        <g id="car-leaf">
+          <path fill="#7c291e" d="M0 0h12v57H0Z"/>
+          <path fill="#b33b24" d="M1 1h10v54H1Z"/>
+          <rect x="1.5" y="3" width="9" height="31" rx="2"/>
+          <rect x="2.7" y="4.5" width="6.6" height="28" rx="1" fill="url(#car-glass)"/>
+          <path d="M3 17l6-8v7l-6 8Z" fill="#fff6d7" opacity=".2"/>
+          <path d="M2 37h8v15H2Z" fill="#912c20" stroke="#d76539"/>
+          <path d="M2 38h7v2H2Z" fill="#76241c"/>
+          <path d="M2 2v31" stroke="#e8804d" stroke-width=".7"/>
+          <path d="M8.5 30v9" stroke="#ffda8b" stroke-linecap="round" stroke-width="1.3"/>
+        </g>
+        <g id="car-handle" fill="none">
+          <path d="M0 111q-2 0-2 2v20q0 2 2 2" stroke="#7a3829" stroke-width="2.3"/>
+          <path d="M0 111q-2 0-2 2v20q0 2 2 2" stroke="#ffdb89" stroke-width="1.2"/>
+        </g>
+        <g id="car-door">
+          <path d="M0 144V88q0-3 3-3h22q3 0 3 3v56Z"/>
+          <use xlink:href="#car-leaf" x="2" y="87"/>
+          <use xlink:href="#car-leaf" transform="translate(26 87) scale(-1 1)"/>
+          <use xlink:href="#car-handle" x="0"/>
+          <use xlink:href="#car-handle" transform="translate(28) scale(-1 1)"/>
+          <path d="M-1 144h30l2 11H-3Z"/>
+          <path stroke="#8a988c" stroke-width="2" d="M1 145h26m-28 4h30m-32 5h34"/>
+          <path stroke="#f1ca80" d="M1 144h26m-30 9h32"/>
+        </g>
+      </defs>
+
+      <!-- Collector, porcelain insulators and roof vents -->
+      <g fill="none" stroke="#9bb6b6" stroke-width="2" stroke-linecap="round">
+        <path d="M532 67l-25-14 25-13 25 13-25 14Z"/>
+        <path d="M523 67l25-14-24-13m16 0-24 13 25 14M507 53h9m32 0h9" stroke="#638385" stroke-width="1.2"/>
+        <path d="M514 42l5-3h26l5 3M525 39h14M508 67h48"/>
+      </g>
+      <circle cx="507" cy="53" r="1.7"/><circle cx="557" cy="53" r="1.7"/>
+      <circle cx="532" cy="66" r="2.5"/><circle cx="532" cy="66" r="1" fill="#edbd76"/>
+      <path stroke="#142c30" stroke-width="5" d="M515 67v5m34-5v5"/>
+      <path stroke="#b98b4d" stroke-width="1.5" d="M511 69h8m26 0h8"/>
+      <use xlink:href="#car-vent" x="477" y="72"/>
+      <use xlink:href="#car-vent" x="587" y="72"/>
+      <use xlink:href="#car-vent" x="628" y="72"/>
+
+      <!-- Motive gear, underfloor equipment and pilot -->
+      <path d="M425 140h275v10H425Zm86 9h80v6h-80Zm-82 0h15v7h-9Zm235 0h41l-4 4h-29Z"/>
+      <path d="M518 150h25v7h-25Zm30 0h30v7h-30Z" fill="#24454a" stroke="#142c30" stroke-width="2"/>
+      <path d="M523 151v5m15-5v5m14-4h22m-22 3h22" stroke="#597372"/>
+      <use xlink:href="#car-truck" x="489" y="153"/>
+      <use xlink:href="#car-truck" x="615" y="153"/>
+      <path d="M675 148h23l10 11h-25Z" fill="#24454a" stroke="#142c30" stroke-width="2"/>
+      <path stroke="#8c9787" d="M682 151l5 7m1-7 5 7m1-7 5 7m1-7 5 7"/>
+      <path stroke="#142c30" stroke-width="3" stroke-linecap="round" d="M682 160h27"/>
+
+      <!-- Coachwork -->
+      <path d="M421 139V90q0-10 12-10h251q23 0 23 15l2 24v20q0 5-9 6H430q-9 0-9-6Z" fill="#ffeac1" stroke="#142c30" stroke-width="2"/>
+      <path fill="#d6ad74" d="M422 92v-7h267l17 4v6q-7-4-27-5l-5-3H432Z"/>
+      <path fill="#d7ac72" d="M422 94l6-5v28h-6Zm266-5q18 0 18 7l2 23h-16Z"/>
+      <path fill="url(#car-lacquer)" d="M422 116h255v29H432q-10 0-10-6Z"/>
+      <path fill="url(#car-curve)" d="M666 116h11q11 4 31 1v22q0 6-13 6h-29Z"/>
+      <path fill="#912c20" d="M422 116h6v27q-6 0-6-6Z"/>
+      <path d="M422 115h255q11 4 31 1" stroke="#fff7d7" stroke-width="2" fill="none"/>
+      <path d="M422 117h255q11 4 31 1" stroke="#78231c" stroke-width="2" fill="none"/>
+      <path d="M422 120h255q11 4 31 1M423 140h254q11 4 31 1" fill="none" stroke="#ffc574" stroke-width="1.3"/>
+      <path d="M422 142h255q11 4 31 1" stroke="#7b271d" fill="none"/>
+      <path d="M417 140q0-2 2-1 4 5 17 5h239q21 5 34-2 2-1 2 1v3q-9 8-36 3H431q-14 0-14-9Z" stroke="#142c30" stroke-width="2" fill="#24454a"/>
+      <path d="M418 140q3 6 16 6h240q23 5 36-2" stroke="#78918a" stroke-width="1.5" fill="none"/>
+
+      <use xlink:href="#car-fender" x="489"/>
+      <use xlink:href="#car-fender" x="615"/>
+
+      <!-- Passenger saloon -->
+      <use xlink:href="#car-window" x="469"/>
+      <use xlink:href="#car-window" x="490"/>
+      <use xlink:href="#car-window" x="511"/>
+      <use xlink:href="#car-window" x="532"/>
+      <use xlink:href="#car-window" x="553"/>
+      <use xlink:href="#car-window" x="574"/>
+      <use xlink:href="#car-window" x="595"/>
+      <use xlink:href="#car-window" x="616"/>
+      <use xlink:href="#car-glint" x="469"/>
+      <use xlink:href="#car-glint" x="490"/>
+      <use xlink:href="#car-glint" x="553"/>
+      <use xlink:href="#car-glint" x="595"/>
+      <path d="M468 123v14m168-14v14M510 123v14m84-14v14" stroke="#af3522"/>
+      <path d="M511 123v13m84-13v13" stroke="#f56d42" opacity=".6"/>
+      <path d="M472 137h161" stroke="#ff9e58" opacity=".55" stroke-dasharray="1 5"/>
+      <path d="M473 127h11m-11 3h11m-11 3h11m136-6h11m-11 3h11m-11 3h11" stroke="#82281c" stroke-width="1.4"/>
+      <path d="M531 128h14l-1 2Zm29 0h14l-15 2Zm-23 3h6l-1 2Zm22 0h9l-10 2Z" fill="#ffbf65"/>
+      <path d="M544 136l6-12h4l-6 12Zm7 0 6-12h4l-6 12Z" fill="#ffeac1"/>
+      <use xlink:href="#car-door" x="438"/>
+      <use xlink:href="#car-door" x="638"/>
+
+      <!-- End windows, raked windscreens and wipers -->
+      <path d="M425 94q0-4 4-4h5v22h-9Zm244-4h7q3 0 3 4v18h-10Zm13 1 12 1 1 23-13-2Zm14 1 6 1q3 1 3 4l1 16-9 2Z" fill="url(#car-glass)" stroke="#142c30" stroke-width="2"/>
+      <path d="M426 100l7-8v5l-7 9Zm244 3 8-10v5l-8 10Zm13-1 7-9h3v4l-10 13Zm15 2 6-8v6l-6 8Z" fill="#fff6d7" opacity=".35"/>
+      <path d="M691 114l-6-11m-1-5 2 9m18 6-5-11" fill="none" stroke="#142c30" stroke-width="1.2"/>
+
+      <!-- Clerestory and rolled eaves -->
+      <path d="M439 79q6-9 22-9h182q15 0 22 9Z" fill="url(#car-roof)" stroke="#142c30" stroke-width="1.6"/>
+      <path stroke="#142c30" stroke-width="5" d="M455 76h195"/>
+      <path stroke="#95a99a" stroke-width="2.5" stroke-dasharray="13 3" d="M457 76h190"/>
+      <path d="M419 85q3-7 21-7h239q24 0 29 12-12-3-33-4H423Z" stroke="#142c30" stroke-width="2" fill="url(#car-roof)"/>
+      <path d="M430 81q8-2 20-2h221" fill="none" stroke="#b7b59c"/>
+      <path d="M454 81h199" stroke="#f5d99d" stroke-width=".7" stroke-dasharray="1 7" opacity=".7"/>
+      <path d="M421 84h251q24 0 36 5" fill="none" stroke="#142c30" stroke-width="3" stroke-linecap="round"/>
+      <path d="M678 88v-8q0-5 6-5h11q10 0 10 14Z" fill="#ffeac1" stroke="#142c30" stroke-width="1.5"/>
+      <path d="M680 88v-8q0-3 4-3h11q8 0 8 12Z"/>
+      <path d="M689.5 81.5v3a2.25 2.25 0 0 1-4.5 0v-3a2.25 2.25 0 0 1 4.5 0Zm3 0 2.5-2v7.5m-2 0h4.5" stroke="#ffeac1" stroke-width="1.5" fill="none"/>
+
+      <!-- Brass bezels and lamps -->
+      <circle cx="427" cy="130" r="3.4" stroke="#ecb25e"/>
+      <circle cx="427" cy="130" r="2" fill="#ff7053"/>
+      <path d="M672 128h11m-11 3h9m19-2h7m-5 3h5" stroke="#ffbf65" stroke-width="1.3"/>
+      <ellipse cx="692" cy="132" rx="8.5" ry="9" fill="#75261d"/>
+      <circle cx="694" cy="131" r="7.5" stroke="#ffcf76" stroke-width="1.4"/>
+      <circle cx="695" cy="131" r="5.5" fill="#ffb52f"/>
+      <circle cx="695" cy="131" r="4" fill="#fff8bd"/>
+      <circle cx="696" cy="130" r="2.4" fill="#fffef0"/>
+      <circle cx="695" cy="131" r="26" fill="url(#lamp)"/>
+    </g>
+  </g>
+
+  <!-- The double rail and the lettering scale together. -->
+  <g class="identity">
+    <path class="accent" d="M58 56h12l-17 52H41zm21 0h12l-17 52H62z"/>
+    <g class="ink">
+      <path d="M102 56h43v11h-15v41h-13V67h-15z"/>
+      <path d="M143 70h12v6q3-8 13-7v12q-13-2-13 10v17h-12z"/>
+      <path fill-rule="evenodd" d="M171 81q2-12 18-12 17 0 17 15v24h-12v-4q-4 5-12 5-13 0-13-12 0-10 14-12l11-1q0-6-6-6-5 0-6 4zm23 10-8 1q-5 .7-5 4.5 0 4 5 4 8 0 8-8z"/>
+      <path d="M212 70h12v4q4-5 11-5 8 0 11 6 5-6 13-6 13 0 13 15v24h-12V86q0-7-6-7t-6 8v21h-12V86q0-7-6-7t-6 8v21h-12z"/>
+    </g>
+    <text class="tagline" x="41" y="144" textLength="232" lengthAdjust="spacingAndGlyphs">Rails, dubbed into Go.</text>
   </g>
 </svg>
