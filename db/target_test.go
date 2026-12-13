@@ -314,3 +314,148 @@ func checkExactVersions(t *testing.T) {
 		t.Fatalf("after migration = %v, %v", got, err)
 	}
 }
+
+func TestMigrationHistoryTriggers(t *testing.T) {
+	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" {
+		t.Run("ignore", func(t *testing.T) {
+			checkHistoryTrigger(t, "DROP TRIGGER private_name",
+				"CREATE TRIGGER private_name BEFORE INSERT ON TRAM_MIGRATIONS BEGIN SELECT RAISE(IGNORE); END")
+		})
+		t.Run("inject", func(t *testing.T) {
+			checkHistoryTrigger(t, "DROP TRIGGER private_name",
+				"CREATE TRIGGER private_name AFTER INSERT ON tram_migrations WHEN NEW.version = '02' BEGIN INSERT INTO tram_migrations VALUES ('03'); END")
+		})
+		return
+	}
+	t.Run("rule", func(t *testing.T) {
+		checkHistoryTrigger(t, "DROP RULE private_name ON tram_migrations",
+			"CREATE RULE private_name AS ON INSERT TO tram_migrations DO INSTEAD NOTHING")
+	})
+	const drop = "DROP TRIGGER private_name ON tram_migrations"
+	t.Run("inject", func(t *testing.T) {
+		checkHistoryTrigger(t, drop,
+			"CREATE FUNCTION inject() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN INSERT INTO tram_migrations VALUES ('03'); RETURN NEW; END $$",
+			"CREATE TRIGGER private_name AFTER INSERT ON tram_migrations FOR EACH ROW WHEN (NEW.version = '02') EXECUTE PROCEDURE inject()")
+	})
+	t.Run("deferred", func(t *testing.T) {
+		checkHistoryTrigger(t, drop,
+			"CREATE FUNCTION untrack() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN DELETE FROM tram_migrations WHERE version = NEW.version; RETURN NEW; END $$",
+			"CREATE CONSTRAINT TRIGGER private_name AFTER INSERT ON tram_migrations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE PROCEDURE untrack()")
+	})
+	t.Run("disabled", func(t *testing.T) {
+		checkHistoryTrigger(t, drop,
+			"CREATE FUNCTION audit() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
+			"CREATE TRIGGER private_name AFTER UPDATE ON tram_migrations FOR EACH ROW EXECUTE PROCEDURE audit()",
+			"ALTER TABLE tram_migrations DISABLE TRIGGER private_name")
+	})
+}
+
+func checkHistoryTrigger(t *testing.T, drop string, setup ...string) {
+	ctx, d := t.Context(), migrationTarget(t)
+	original := migrations
+	defer func() { migrations = original }()
+	Migration("01", func(m *Migrator) error {
+		return m.CreateTable("posts", func(t *Table) { t.String("title").Null(false) })
+	})
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, d, "INSERT INTO posts (title) VALUES ('original')")
+	runSQL(t, d, setup...)
+	var ran, installed bool
+	Migration("02", func(m *Migrator) error {
+		ran = true
+		return m.AddIndex("posts", "title")
+	})
+	Migration("03", func(m *Migrator) error { return m.AddString("posts", "subtitle") })
+	check := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "tram_migrations") || !strings.Contains(err.Error(), "backup") || strings.Contains(err.Error(), "private_name") {
+			t.Errorf("expected safe history refusal, got %v", err)
+		}
+	}
+	got, err := MigrationStatus(ctx)
+	check(err)
+	if got != nil {
+		t.Errorf("reported status %v", got)
+	}
+	dump := filepath.Join(t.TempDir(), "schema.json")
+	if err := os.WriteFile(dump, []byte("previous dump"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(Migrate(ctx, dump, func(context.Context, *Database) ([]string, error) {
+		installed = true
+		return nil, nil
+	}))
+	check(Apply(ctx, d))
+	if ran || installed {
+		t.Fatalf("ran migration = %v, ran installer = %v", ran, installed)
+	}
+	if got, err := os.ReadFile(dump); err != nil || string(got) != "previous dump" {
+		t.Fatalf("changed dump: %q, %v", got, err)
+	}
+	runSQL(t, d, drop)
+	want := []MigrationVersion{{"01", true}, {"02", false}, {"03", false}}
+	if got, err := MigrationStatus(ctx); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("history after refusal = %v, %v", got, err)
+	}
+	if err := Migrate(ctx, dump); err != nil {
+		t.Fatal(err)
+	}
+	want[1].Applied, want[2].Applied = true, true
+	if got, err := MigrationStatus(ctx); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("history after retry = %v, %v", got, err)
+	}
+	var title, subtitle string
+	if err := d.QueryRowContext(ctx, "SELECT title, subtitle FROM posts").Scan(&title, &subtitle); err != nil || title != "original" || subtitle != "" {
+		t.Fatalf("saved post after retry = %q, %q, %v", title, subtitle, err)
+	}
+}
+
+func TestApplyTemporaryHistoryTrigger(t *testing.T) {
+	d := isolated(t)
+	if d.IsPostgres() {
+		t.Skip("SQLite connection-local trigger")
+	}
+	runSQL(t, d, "CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)",
+		"CREATE TEMP TRIGGER skip BEFORE INSERT ON main.tram_migrations BEGIN SELECT RAISE(IGNORE); END")
+	original := migrations
+	defer func() { migrations = original }()
+	Migration("01", alreadyApplied)
+	if err := Apply(t.Context(), d); err == nil || !strings.Contains(err.Error(), "tram_migrations") {
+		t.Fatalf("expected refusal, got %v", err)
+	}
+}
+
+func TestHistoryTriggerScope(t *testing.T) {
+	ctx, d := t.Context(), migrationTarget(t)
+	runSQL(t, d, "CREATE TABLE posts (id INTEGER PRIMARY KEY)", "CREATE TABLE audit (post_id INTEGER)")
+	if d.IsPostgres() {
+		other := isolated(t)
+		runSQL(t, other, "CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)",
+			"CREATE RULE skip AS ON INSERT TO tram_migrations DO INSTEAD NOTHING")
+		runSQL(t, d,
+			"CREATE FUNCTION log_post() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN INSERT INTO audit VALUES (NEW.id); RETURN NEW; END $$",
+			"CREATE TRIGGER tram_migrations AFTER INSERT ON posts FOR EACH ROW EXECUTE PROCEDURE log_post()")
+	} else {
+		runSQL(t, d, "CREATE TRIGGER tram_migrations AFTER INSERT ON posts BEGIN INSERT INTO audit VALUES (NEW.id); END")
+	}
+	// The trigger name alone establishes neither ownership nor a history table.
+	wantRefusal(t, "no Tram migration history")
+	original := migrations
+	defer func() { migrations = original }()
+	Migration("01", func(m *Migrator) error { return m.AddIndex("posts", "id") })
+	if err := Apply(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	// PostgreSQL creates internal triggers to enforce this foreign key.
+	runSQL(t, d, "CREATE TABLE releases (version TEXT REFERENCES tram_migrations(version))")
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, d, "INSERT INTO posts VALUES (42)")
+	var id int
+	if err := d.QueryRowContext(ctx, "SELECT post_id FROM audit").Scan(&id); err != nil || id != 42 {
+		t.Fatalf("post audit = %d, %v", id, err)
+	}
+}

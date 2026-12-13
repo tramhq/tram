@@ -2031,3 +2031,14 @@ From an empty directory to a saved browser reply took 3.002 seconds with the mat
 | New app | — | — | 429 / 446 | 435 / 441 |
 
 From an empty directory to a saved browser reply took 2.813 seconds with the matching CLI already installed.
+
+## Checking a long migration history
+
+[Try 1,000 recorded versions](DECISIONS.md#d126-use-the-checked-migration-history) separately from a fresh install. Verify both immediate and deferred attempts to change the history. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 580 / 590 | 580 / 621 | 599 / 607 | 595 / 608 |
+| New app | — | — | 446 / 453 | 429 / 443 |
+
+From an empty directory to a saved browser reply took 2.852 seconds with the matching CLI already installed.

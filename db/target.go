@@ -9,12 +9,12 @@ import (
 // Inspect the tracker before reading from it. A table name alone (or a view
 // with the same name) does not establish ownership of a schema.
 // Unique keys must distinguish the same versions as Go, even in an empty
-// tracker. Custom constraints and triggers can still reject an insert.
+// tracker. Custom constraints can still reject an insert.
 // SQLite reserves sqlite_ for its internal objects, including sqlite_sequence.
 const sqliteTarget = `
 SELECT EXISTS (SELECT 1 FROM main.sqlite_schema
                WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name <> 'tram_migrations'),
-       EXISTS (SELECT 1 FROM main.sqlite_schema WHERE name = 'tram_migrations' COLLATE NOCASE),
+       EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type <> 'trigger' AND name = 'tram_migrations' COLLATE NOCASE),
        EXISTS (SELECT 1 FROM main.sqlite_schema WHERE name = 'tram_migrations' AND type = 'table')
          AND (SELECT count(*) FROM pragma_table_xinfo('tram_migrations')) = 1
          AND EXISTS (SELECT 1 FROM pragma_table_xinfo('tram_migrations')
@@ -60,6 +60,33 @@ var ambiguousTarget = errors.New("ambiguous PostgreSQL migration target. Set sea
 var untrackedTables = errors.New("existing tables have no Tram migration history" + recovery)
 var missingMigration = errors.New("this build lacks an applied migration. Check DATABASE_URL and retry with an app build that includes all applied migrations.")
 var invalidHistory = errors.New("invalid Tram migration history" + recovery)
+var customHistory = errors.New("tram_migrations has a custom trigger or rule. Verify the schema and migration history against a trusted backup. Retry without custom triggers or rules on tram_migrations.")
+
+// A trigger can skip a write, fabricate another version or undo it at commit.
+// Check the relation used by unqualified version queries, including SQLite
+// TEMP triggers on the caller's connection when using Apply.
+func checkHistoryTriggers(ctx context.Context, d Executor, postgres bool) error {
+	query := `
+		SELECT EXISTS (SELECT 1 FROM main.sqlite_schema
+		               WHERE type = 'trigger' AND tbl_name = 'tram_migrations' COLLATE NOCASE)
+		    OR EXISTS (SELECT 1 FROM temp.sqlite_schema
+		               WHERE type = 'trigger' AND tbl_name = 'tram_migrations' COLLATE NOCASE)`
+	if postgres {
+		query = `
+			SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger
+			               WHERE tgrelid = pg_catalog.to_regclass('tram_migrations') AND NOT tgisinternal)
+			    OR EXISTS (SELECT FROM pg_catalog.pg_rewrite
+			               WHERE ev_class = pg_catalog.to_regclass('tram_migrations'))`
+	}
+	var custom bool
+	if err := d.QueryRowContext(ctx, query).Scan(&custom); err != nil {
+		return err
+	}
+	if custom {
+		return customHistory
+	}
+	return nil
+}
 
 func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]bool, error) {
 	query := sqliteTarget
@@ -92,6 +119,9 @@ func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]boo
 		}
 		if !valid {
 			return nil, invalidHistory
+		}
+		if err := checkHistoryTriggers(ctx, d, postgres); err != nil {
+			return nil, err
 		}
 		applied := make(map[string]bool, len(migrations))
 		for _, step := range migrations {

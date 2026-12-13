@@ -338,6 +338,10 @@ Use trusted code. The command compiles and initializes [db/migrate](blog/db/migr
 
 Use `go tool tram db:status --help` for connection and build details. [D111](DECISIONS.md#d111-inspect-migration-status-in-a-broken-app) covers the tradeoffs and the independent check.
 
+Keep `tram_migrations` under Tram’s control. Run one migrator at a time and leave recorded versions in place. Tram refuses custom triggers and rules on that table, even an audit trigger or a disabled one. Triggers on application tables can stay.
+
+If this check fails or Tram reports that history changed unexpectedly, pause deployment. Earlier migrations may have committed. Compare the actual tables, columns, indexes and recorded versions with a trusted backup and the app’s migrations. A past migration may have changed a table without leaving a record, or another change may have recorded work that never ran. Removing a trigger alone cannot repair that. Rehearse recovery on a copy, preserve later writes and verify the schema and history together before retrying. See [D126](DECISIONS.md#d126-use-the-checked-migration-history) for the failure and the cost on a long-lived app.
+
 ### When a build lacks an applied migration
 
 If you see `this build lacks an applied migration`, first verify the selected database and the version of the app. Stop other migration processes. The database records an application migration that this build did not register. Find the app revision that includes it. Check the [migration package](blog/db/migrate/) and its import in [the migration program](blog/cmd/migrate/main.go). Restore missing migrations from version control and rebuild. Never delete the database’s version row to force a retry.

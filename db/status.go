@@ -89,7 +89,7 @@ func statusError(ctx context.Context, err error) error {
 		return ctx.Err()
 	}
 	switch err {
-	case invalidHistory, ambiguousTarget, untrackedTables, missingMigration:
+	case customHistory, invalidHistory, ambiguousTarget, untrackedTables, missingMigration:
 		return err
 	}
 	return errors.New("cannot read migration history. Check DATABASE_URL and read permissions")

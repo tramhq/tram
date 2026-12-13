@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -50,7 +51,8 @@ type SystemSchema func(context.Context, *Database) ([]string, error)
 // DATABASE_URL selects a SQLite filename or PostgreSQL URL. Keep SQLite
 // databases separate from side files. Use a separate regular file such as
 // db/schema.json for generation or an empty dump path for deployment.
-// Keep paths stable during migration. Existing stale dumps are replaced.
+// Keep paths stable and run one migrator at a time. Recorded versions
+// must remain in place throughout migration. Existing stale dumps are replaced.
 //
 // For SQLite, stop writers and run Migrate in a separate process from open
 // connections. Closing files after inspection can release POSIX locks held
@@ -73,10 +75,15 @@ func Migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) erro
 			return err
 		}
 	}
-	if _, err := checkTarget(ctx, database, database.postgres); err != nil {
+	applied, err := checkTarget(ctx, database, database.postgres)
+	if err != nil {
 		return err
 	}
-	if err := applySteps(ctx, database, slices.Clone(migrations), true); err != nil {
+	steps := slices.Clone(migrations)
+	if err := applySteps(ctx, database, steps, applied, true); err != nil {
+		return err
+	}
+	if err := verifyHistory(ctx, database, steps, applied); err != nil {
 		return err
 	}
 	var internal []string
@@ -97,15 +104,45 @@ func Migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) erro
 	return dump(ctx, database, dumpPath, internal)
 }
 
+var changedHistory = errors.New("tram_migrations changed unexpectedly. Migrations may have committed. Verify the schema and history against a trusted backup before retrying.")
+
+// Check once after pending work commits, before installers and the dump.
+// A missing version can indicate lost history even if its schema is intact.
+func verifyHistory(ctx context.Context, database *Database, steps []migration, applied map[string]bool) error {
+	if !slices.ContainsFunc(steps, func(step migration) bool { return !applied[step.version] }) {
+		return nil
+	}
+	recorded := make(map[string]bool, len(steps))
+	for _, step := range steps {
+		recorded[step.version] = false
+	}
+	if _, err := hasHistory(ctx, database, recorded); err != nil {
+		if err == missingMigration || err == invalidHistory {
+			return changedHistory
+		}
+		return err
+	}
+	for _, present := range recorded {
+		if !present {
+			return changedHistory
+		}
+	}
+	return nil
+}
+
 // Apply executes each pending migration and records its version in the same
 // transaction. A failed version can be corrected and retried. Callers own
-// the target database. Use Migrate to check the target and new model fields.
+// the target database. Like Migrate, Apply refuses custom triggers and
+// rules on tram_migrations. Use Migrate to check the target and new model fields.
 func Apply(ctx context.Context, database *Database) error {
 	return apply(ctx, database, slices.Clone(migrations))
 }
 
 func apply(ctx context.Context, database *Database, steps []migration) error {
-	return applySteps(ctx, database, steps, false)
+	if err := checkHistoryTriggers(ctx, database, database.postgres); err != nil {
+		return err
+	}
+	return applySteps(ctx, database, steps, nil, false)
 }
 
 func validateSteps(steps []migration) error {
@@ -121,14 +158,19 @@ func validateSteps(steps []migration) error {
 	return nil
 }
 
-func applySteps(ctx context.Context, database *Database, steps []migration, checkModels bool) error {
+func applySteps(ctx context.Context, database *Database, steps []migration, applied map[string]bool, checkModels bool) error {
 	if err := validateSteps(steps); err != nil {
 		return err
 	}
 	if _, err := database.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS tram_migrations (version TEXT PRIMARY KEY)"); err != nil {
 		return err
 	}
+	// Skip only versions seen during preflight. Each pending version still
+	// checks its own transaction before running, as does every step in Apply.
 	for _, step := range steps {
+		if applied[step.version] {
+			continue
+		}
 		if err := step.run(ctx, database, checkModels); err != nil {
 			return fmt.Errorf("migration %s: %w", step.version, err)
 		}
