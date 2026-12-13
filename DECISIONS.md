@@ -10,7 +10,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | --- | --- |
 | Can I change the views? | [Required feel](#d30-views-are-written-as-html-escaped-by-default) · [compiler choice](#d36-compiled-html-views) · [conditions](#d76-give-a-view-one-condition-for-two-outcomes) |
 | What does the app own? | [Regeneration](#d34-regeneration-inputs-and-ownership) · [stale builds](#d42-migrate-regenerate-and-test-from-the-app-root) · [scaffolds](#d45-seed-editable-resources-before-migration) |
-| Which action handles a request? | [CLI help](#d102-find-the-right-command-in-a-broken-app) · [error logs](#d103-diagnose-an-action-without-logging-its-inputs) · [pending routes](#d97-read-the-routes-of-a-broken-app) · [path helpers](#d2-path-helpers-and-router-wiring-are-separate-packages) · [public URLs](#d109-choose-a-public-path-without-renaming-the-model) · [bookmarks](#d69-give-an-existing-bookmark-a-typed-route) |
+| Which action handles a request? | [CLI help](#d102-find-the-right-command-in-a-broken-app) · [generated registrations](#d116-register-each-resource-in-its-own-function) · [error logs](#d103-diagnose-an-action-without-logging-its-inputs) · [pending routes](#d97-read-the-routes-of-a-broken-app) · [path helpers](#d2-path-helpers-and-router-wiring-are-separate-packages) · [public URLs](#d109-choose-a-public-path-without-renaming-the-model) · [bookmarks](#d69-give-an-existing-bookmark-a-typed-route) |
 | Where does data access live? | [Queries](#d31-the-query-surface) · [validation](#d40-validate-create-parameters-in-the-model-package) · [transactions](#d54-pass-the-transaction-to-the-same-model-methods) · [amounts](#d80-scaffold-an-invoice-with-an-amount-in-cents) |
 | How do I recover a migration? | [Status](#d111-inspect-migration-status-in-a-broken-app) · [SQLite path](#d110-open-the-selected-sqlite-file) · [older build](#d107-stop-an-older-build-before-it-migrates) · [rollback with queued replies](#d113-keep-saves-and-pending-replies-across-a-rollback) · [existing data](#protect-the-existing-database-on-first-migration) · [rejected fields](#d92-retry-a-rejected-migration) · [model names](#d93-reserve-generated-package-names-before-recording-a-new-table) |
 | How do I keep a list private? | [Saved posts](#d104-keep-a-private-reading-list) · [stable older links](#d105-keep-older-links-stable-after-a-list-is-cleared) · [open discussions](#d112-filter-saved-posts-before-paging) |
@@ -175,6 +175,8 @@ The **Round 1 status** lines link to the new evidence. The original proposal sta
 * **Follows from:** section 2, questions 1–3, section 4, invariants 1 and 2.
 
 ## D16. Router entry points
+
+* **Update.** [D116](#d116-register-each-resource-in-its-own-function) keeps both entry points and splits registration by resource.
 
 * **Status:** Confirmed. Supersedes [D2](#d2-path-helpers-and-router-wiring-are-separate-packages).
 * **Question:** how does `apptest.New(t)` reach the real app with no setup?
@@ -1716,3 +1718,27 @@ A second maintainer got the same app with the [guide](blog/README.md#test-two-pe
 On a 128-resource fixture, parallel formatting with eight workers still took about 61 ms per generation pass. Reusing only formatting took 48 ms. Reusing unchanged view compilation too took 18 ms. In [two runs](DEV_LOOP.md#reusing-view-compilation-and-go-formatting) all 100 saves passed. A [further run](DEV_LOOP.md#checking-both-headings-together) missed once at 1,013 ms, then passed on an unchanged repeat. This is still close to the limit. The final session retained roughly 1.7 MiB in a separate heap sample. Old and new results coexist during a pass. These figures do not bound peak memory.
 
 [The watcher test](internal/dev/dev_test.go) damages a generated page without changing its length. The next controller save must repair the file and serve the original page with the new HTTP status. A [test server](internal/check/watchloop_test.go) that lost the controller edit when the view changed passed the individual saves. The live check now requires both final headings in one response. [The generator test](internal/generate/session_test.go) covers source changes, refusals and recovery. Correct a broken view and save it. If a handwritten file blocks a generated output, move it out of the way, then change the contents of a watched source file or restart `go tool tram dev`. The watcher ignores generated files and saves with identical contents. `go tool tram generate --check` still inspects the app independently. A change to one model can still make a focused test compile every view package. Follows from sections 3, 4, 6, 10 and 13 and invariants 1–3, 8 and 9.
+
+## D116. Register each resource in its own function
+
+**Confirmed on the blog and generated apps.** A maintainer changes the heading in [the posts controller](blog/app/controllers/posts.go) and saves. [D115](#d115-reuse-unchanged-work-on-a-live-save) reduced generation to 17 ms on a 128-resource fixture. One [repair still missed](DEV_LOOP.md#checking-both-headings-together). Go spent 951 ms building. The controller package changed and the router that imports it compiled again.
+
+Keep the [two entry points](#d16-router-entry-points), the same generated file and the same route declarations. The [blog router](blog/internal/router/router_gen.go) starts registration for posts like this.
+
+```go
+func drawPosts(handle func(string, func(*app.Context) error)) {
+    posts := new(controllers.PostsController)
+    handle("GET "+routes.PostsPattern, posts.Index)
+    // The show and create handlers use the same posts controller.
+}
+```
+
+Keep the root redirect first. Call the functions in declaration order. Each function creates one controller and registers its actions. Keep the checks and permitted fields visible at each call. The [comparison](DEV_LOOP.md#compiling-the-generated-router) found a higher compilation cost with one long function. Sharing form and ID adapters added another place to look up how a request reaches the action. Moving wiring into the controllers package would put more generated names alongside application code and need a way to retire stale files.
+
+On the disposable app, splitting the function saved about 80 ms per warm build at 128 resources. Moving the wiring saved another 9 ms in that comparison. Keep the package boundary. The cost is a longer generated file and another function call per resource when constructing the router.
+
+Use the first registered pattern for each function’s name. Nested `id_cards` and top-level `i_d_cards` can both use `IDCardsController` for different actions. Naming their functions after the controller would declare `drawIDCards` twice. [The generator test](internal/generate/router_test.go) distinguishes `drawPostIDCards` and `drawIDCards`. A nested comments list and a custom Show route also use distinct names.
+
+After upgrading, run `go tool tram generate`, review the changed `internal/router/router_gen.go` and run `go tool tram generate --check`. If you restore an earlier version, regenerate with its pinned tool. Checking the earlier blog before regenerating reported just the router.
+
+All 29 registrations kept their order. A separate probe with a nonempty controller caught a new receiver for Show after Index. A fresh router must get its own instances. The generator test now catches a missing nested action and a missing parent prefix too. The [two live runs](DEV_LOOP.md#live-saves-after-splitting-the-router) passed all 100 saves. The slowest took 912 ms. Follows from sections 2, 4, 6, 10 and 13 and invariants 1, 3, 5, 8 and 9.

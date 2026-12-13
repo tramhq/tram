@@ -19,25 +19,29 @@ func New(database *db.Database) http.Handler {
 }
 
 func draw(handle func(string, func(*app.Context) error)) {
-	posts := new(controllers.PostsController)
-	my_posts := new(controllers.MyPostsController)
-	bookmarks := new(controllers.BookmarksController)
-	drafts := new(controllers.DraftsController)
-	publications := new(controllers.PublicationsController)
-	archives := new(controllers.ArchivesController)
-	post_exports := new(controllers.PostExportsController)
-	comments := new(controllers.CommentsController)
-	attachments := new(controllers.AttachmentsController)
-	corrections := new(controllers.CorrectionsController)
-	reply_settings := new(controllers.ReplySettingsController)
-	saves := new(controllers.SavesController)
-	sessions := new(controllers.SessionsController)
-	passwords := new(controllers.PasswordsController)
-	password_resets := new(controllers.PasswordResetsController)
-	sign_outs := new(controllers.SignOutsController)
 	handle("GET /{$}", func(ctx *app.Context) error {
 		return ctx.Redirect(routes.PostsPath())
 	})
+	drawPosts(handle)
+	drawMyPosts(handle)
+	drawBookmarks(handle)
+	drawDrafts(handle)
+	drawPublications(handle)
+	drawArchive(handle)
+	drawPostExport(handle)
+	drawPostComments(handle)
+	drawPostAttachments(handle)
+	drawPostCorrections(handle)
+	drawPostReplySettings(handle)
+	drawPostSaves(handle)
+	drawSessions(handle)
+	drawPasswords(handle)
+	drawPasswordResets(handle)
+	drawSignOuts(handle)
+}
+
+func drawPosts(handle func(string, func(*app.Context) error)) {
+	posts := new(controllers.PostsController)
 	handle("GET "+routes.PostsPattern, posts.Index)
 	handle("GET "+routes.PostPattern, func(ctx *app.Context) error {
 		id, err := ctx.ID("id")
@@ -62,8 +66,20 @@ func draw(handle func(string, func(*app.Context) error)) {
 			ReadingMinutes: formReadingMinutes,
 		})
 	})
+}
+
+func drawMyPosts(handle func(string, func(*app.Context) error)) {
+	my_posts := new(controllers.MyPostsController)
 	handle("GET "+routes.MyPostsPattern, my_posts.Index)
+}
+
+func drawBookmarks(handle func(string, func(*app.Context) error)) {
+	bookmarks := new(controllers.BookmarksController)
 	handle("GET "+routes.BookmarksPattern, bookmarks.Index)
+}
+
+func drawDrafts(handle func(string, func(*app.Context) error)) {
+	drafts := new(controllers.DraftsController)
 	handle("GET "+routes.DraftsPattern, drafts.Index)
 	handle("POST "+routes.DraftsPattern, func(ctx *app.Context) error {
 		form, err := ctx.Form()
@@ -80,6 +96,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Revision: formRevision,
 		})
 	})
+}
+
+func drawPublications(handle func(string, func(*app.Context) error)) {
+	publications := new(controllers.PublicationsController)
 	handle("GET "+routes.PublicationsPattern, publications.Index)
 	handle("POST "+routes.PublicationsPattern, func(ctx *app.Context) error {
 		form, err := ctx.Form()
@@ -91,6 +111,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Revision: form.Get("revision"),
 		})
 	})
+}
+
+func drawArchive(handle func(string, func(*app.Context) error)) {
+	archives := new(controllers.ArchivesController)
 	showArchive := func(ctx *app.Context) error {
 		arg1, err := ctx.Segment("year", false)
 		if err != nil {
@@ -103,6 +127,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 		return archives.Show(ctx, arg1, arg2)
 	}
 	handle("GET "+routes.ArchivePattern, showArchive)
+}
+
+func drawPostExport(handle func(string, func(*app.Context) error)) {
+	post_exports := new(controllers.PostExportsController)
 	showPostExport := func(ctx *app.Context) error {
 		arg1, err := ctx.LeadingSegment("year")
 		if err != nil {
@@ -119,6 +147,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 		return post_exports.Show(ctx, arg1, arg2, arg3)
 	}
 	handle("GET "+routes.PostExportPattern, showPostExport)
+}
+
+func drawPostComments(handle func(string, func(*app.Context) error)) {
+	comments := new(controllers.CommentsController)
 	handle("GET "+routes.PostCommentsPattern, func(ctx *app.Context) error {
 		postID, err := ctx.ID("post_id")
 		if err != nil {
@@ -139,6 +171,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Body: form.Get("body"),
 		})
 	})
+}
+
+func drawPostAttachments(handle func(string, func(*app.Context) error)) {
+	attachments := new(controllers.AttachmentsController)
 	handle("GET "+routes.PostAttachmentsPattern, func(ctx *app.Context) error {
 		postID, err := ctx.ID("post_id")
 		if err != nil {
@@ -157,6 +193,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 		}
 		return attachments.Create(ctx, postID)
 	})
+}
+
+func drawPostCorrections(handle func(string, func(*app.Context) error)) {
+	corrections := new(controllers.CorrectionsController)
 	handle("GET "+routes.PostCorrectionsPattern, func(ctx *app.Context) error {
 		postID, err := ctx.ID("post_id")
 		if err != nil {
@@ -178,6 +218,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Revision: form.Get("revision"),
 		})
 	})
+}
+
+func drawPostReplySettings(handle func(string, func(*app.Context) error)) {
+	reply_settings := new(controllers.ReplySettingsController)
 	handle("GET "+routes.PostReplySettingsPattern, func(ctx *app.Context) error {
 		postID, err := ctx.ID("post_id")
 		if err != nil {
@@ -196,6 +240,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 		}
 		return reply_settings.Create(ctx, postID)
 	})
+}
+
+func drawPostSaves(handle func(string, func(*app.Context) error)) {
+	saves := new(controllers.SavesController)
 	handle("GET "+routes.PostSavesPattern, func(ctx *app.Context) error {
 		postID, err := ctx.ID("post_id")
 		if err != nil {
@@ -214,6 +262,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 		}
 		return saves.Create(ctx, postID)
 	})
+}
+
+func drawSessions(handle func(string, func(*app.Context) error)) {
+	sessions := new(controllers.SessionsController)
 	handle("GET "+routes.SessionsPattern, sessions.Index)
 	handle("POST "+routes.SessionsPattern, func(ctx *app.Context) error {
 		form, err := ctx.Form()
@@ -225,6 +277,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Password: form.Get("password"),
 		})
 	})
+}
+
+func drawPasswords(handle func(string, func(*app.Context) error)) {
+	passwords := new(controllers.PasswordsController)
 	handle("GET "+routes.PasswordsPattern, passwords.Index)
 	handle("POST "+routes.PasswordsPattern, func(ctx *app.Context) error {
 		form, err := ctx.Form()
@@ -235,6 +291,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Email: form.Get("email"),
 		})
 	})
+}
+
+func drawPasswordResets(handle func(string, func(*app.Context) error)) {
+	password_resets := new(controllers.PasswordResetsController)
 	handle("GET "+routes.PasswordResetsPattern, password_resets.Index)
 	handle("POST "+routes.PasswordResetsPattern, func(ctx *app.Context) error {
 		form, err := ctx.Form()
@@ -247,6 +307,10 @@ func draw(handle func(string, func(*app.Context) error)) {
 			Confirmation: form.Get("confirmation"),
 		})
 	})
+}
+
+func drawSignOuts(handle func(string, func(*app.Context) error)) {
+	sign_outs := new(controllers.SignOutsController)
 	handle("POST "+routes.SignOutsPattern, func(ctx *app.Context) error {
 		_, err := ctx.Form()
 		if err != nil {
