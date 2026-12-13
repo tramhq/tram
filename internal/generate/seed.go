@@ -45,24 +45,33 @@ func (p *seedPlan) read(name string) (string, error) {
 	return string(b), nil
 }
 
+func (p *seedPlan) checkTarget(name string) error {
+	if err := checkDirs(p.root.FS(), path.Dir(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if _, edit := p.before[name]; !edit {
+		if _, err := p.root.Lstat(filepath.FromSlash(name)); err == nil {
+			return fmt.Errorf("refusing to replace %s", name)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if strings.HasSuffix(name, ".html") {
+		target := strings.TrimSuffix(name, ".html") + "_gen.go"
+		if _, err := readGenerated(p.root.FS(), target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (p *seedPlan) apply(ctx context.Context, module string) ([]string, error) {
 	names := slices.Sorted(maps.Keys(p.next))
 	for _, name := range names {
-		if err := checkDirs(p.root.FS(), path.Dir(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := p.checkTarget(name); err != nil {
 			return nil, err
 		}
-		if _, edit := p.before[name]; !edit {
-			if _, err := p.root.Lstat(filepath.FromSlash(name)); err == nil {
-				return nil, fmt.Errorf("refusing to replace %s", name)
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return nil, err
-			}
-		}
 		if strings.HasSuffix(name, ".html") {
-			target := strings.TrimSuffix(name, ".html") + "_gen.go"
-			if _, err := readGenerated(p.root.FS(), target); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return nil, err
-			}
 			if _, err := compileView(module, name, p.next[name]); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}

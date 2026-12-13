@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -172,6 +173,24 @@ func TestBlogStarter(t *testing.T) {
 	}
 	if out, err := tram("generate"); err == nil || !strings.Contains(out, "booking_windows.Create needs a table. If this Tram app owns the schema, run go tool tram db:migrate") {
 		t.Errorf("expected a missing table and a migration command, got %v\n%s", err, out)
+	}
+	// A maintainer moved a future-dated parent into an ordinary Go file.
+	// The first install still has to create it before the child.
+	files, err := filepath.Glob("db/migrate/*_create_booking-windows.go")
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected one parent migration, got %v (%v)", files, err)
+	}
+	parent, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp, _, _ := strings.Cut(filepath.Base(files[0]), "_")
+	parent = bytes.Replace(parent, []byte(stamp), []byte("20991231235959"), 1)
+	if err := os.WriteFile(files[0], parent, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(files[0], "db/migrate/history.go"); err != nil {
+		t.Fatal(err)
 	}
 	if out, err := tram("generate", "scaffold", "RobotArm", "booking_window:references", "name:string"); err != nil {
 		t.Fatalf("nested scaffold: %v\n%s", err, out)

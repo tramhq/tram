@@ -50,7 +50,7 @@ func TestAuthAndScaffold(t *testing.T) {
 			dir := authApp(t)
 			scaffold := func() {
 				t.Helper()
-				if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string"}); err != nil {
+				if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string"}, noRegistrations); err != nil {
 					t.Fatal(err)
 				}
 			}

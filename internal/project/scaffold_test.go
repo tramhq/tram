@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tramhq/tram/internal/generate"
 	"github.com/tramhq/tram/internal/testdb"
 )
 
@@ -47,9 +46,7 @@ func TestScaffoldWorkflow(t *testing.T) {
 			t.Fatalf("go %v: %v\n%s", args, err, out)
 		}
 	}
-	if _, err := generate.Scaffold(t.Context(), dir, "Customer", []string{"order:string", "details:text"}); err != nil {
-		t.Fatal(err)
-	}
+	build("tool", "tram", "generate", "scaffold", "Customer", "order:string", "details:text")
 	const customer = "apptest/customer_fixtures.go"
 	const item = "apptest/item_fixtures.go"
 	write(customer, bytes.Replace(read(customer), []byte("First Order"), []byte("Custom order"), 1))
@@ -60,9 +57,7 @@ func TestScaffoldWorkflow(t *testing.T) {
 	write(ctrl, append([]byte("// Our customer controller.\n"), read(ctrl)...))
 	// Don't migrate first. Neither the new models nor a working app exist.
 	write("app/controllers/unfinished.go", []byte("package controllers\nfunc unfinished("))
-	if _, err := generate.Scaffold(t.Context(), dir, "Item", []string{"customer:references", "label:string"}); err != nil {
-		t.Fatal(err)
-	}
+	build("tool", "tram", "generate", "scaffold", "Item", "customer:references", "label:string")
 	if !bytes.Contains(read(page), []byte(custom)) || !bytes.HasPrefix(read(ctrl), []byte("// Our customer controller.")) {
 		t.Fatal("lost hand-written edits")
 	}

@@ -104,7 +104,7 @@ var Routes = route.Map{
 	if run()[adapter] != plain {
 		t.Error("stale adapter after removing setup")
 	}
-	if _, err := Scaffold(t.Context(), dir, "Note", []string{"body:text"}); err != nil {
+	if _, err := Scaffold(t.Context(), dir, "Note", []string{"body:text"}, noRegistrations); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(seedSnapshot(t, dir)["config/routes.go"], strings.TrimSuffix(config, "}\n")) {

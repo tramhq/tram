@@ -2075,3 +2075,14 @@ From an empty directory to a saved browser reply took 2.833 seconds with the mat
 | New app | — | — | 440 / 452 | 446 / 451 |
 
 From an empty directory to a saved browser reply took 2.805 seconds with the matching CLI already installed.
+
+## Scaffolding after registered migrations
+
+[Inspecting migration registrations](DECISIONS.md#d130-keep-a-fresh-install-in-step-with-an-upgrade) adds work to scaffolding. After rotating the disposable build cache, install the matching CLI and build both modules before measuring. The benchmark was the first run of the app tests in this batch. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 577 / 579 | 573 / 595 | 606 / 617 | 599 / 606 |
+| New app | — | — | 429 / 443 | 428 / 469 |
+
+From an empty directory to a saved browser reply took 6.841 seconds with the matching CLI already installed.

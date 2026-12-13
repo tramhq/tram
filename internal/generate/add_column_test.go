@@ -86,3 +86,52 @@ func TestAddColumnVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestAmbiguousAdditions(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ name, table, otherName, otherTable string }{
+		{"clicks", "links_to_posts", "clicks_to_links", "posts"},
+		{"sent", "to_posts", "sent_to", "posts"},
+	} {
+		legacy := "20250101000000_add_" + tc.name + "_to_" + tc.table
+		for _, pair := range [][2]string{{tc.name, tc.table}, {tc.otherName, tc.otherTable}} {
+			name, table := pair[0], pair[1]
+			first, err := addColumnVersion(table, name, nil, now)
+			if err != nil || first != "20260101000000_add_"+name+"__to__"+table {
+				t.Fatalf("unexpected version %q (%v)", first, err)
+			}
+			if _, err := addColumnVersion(table, name, []string{first}, now); err == nil || !strings.Contains(err.Error(), "already registered") {
+				t.Fatalf("expected duplicate %s.%s, got %v", table, name, err)
+			}
+			if _, err := addColumnVersion(table, name, []string{legacy}, now); err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), legacy) {
+				t.Fatalf("expected ambiguous legacy version warning, got %v", err)
+			}
+			otherName, otherTable := tc.name, tc.table
+			if name == otherName {
+				otherName, otherTable = tc.otherName, tc.otherTable
+			}
+			second, err := addColumnVersion(otherTable, otherName, []string{first}, now)
+			if err != nil || second != "20260101000001_add_"+otherName+"__to__"+otherTable {
+				t.Fatalf("unexpected second version %q (%v)", second, err)
+			}
+		}
+	}
+}
+
+func TestAddInColumnName(t *testing.T) {
+	now := time.Now()
+	for _, name := range []string{"clicks", "clicks_to_links"} {
+		first, err := addColumnVersion("posts", "count_add_"+name, nil, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := addColumnVersion("posts", name, []string{first}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, version := range []string{"01_manual_add_clicks_to_posts", "21000101000000_manual_add_clicks_to_posts", "21000101000000_add_1_add_clicks_to_posts"} {
+		if _, err := addColumnVersion("posts", "clicks", []string{version}, now); err == nil {
+			t.Errorf("ignored existing registration %q", version)
+		}
+	}
+}

@@ -99,6 +99,10 @@ Review any differences before running go tool tram generate.`,
 	"generate scaffold": `go tool tram generate scaffold Model field:type ...
 
 Create editable app files and a migration. Scaffold actions are public.
+Tram builds and initializes db/migrate and its imports to order migrations.
+Use trusted code that only registers migrations at startup. No database
+connection or working controllers are needed.
+
 Example
   go tool tram generate scaffold Post title:string body:text
   go tool tram db:migrate
