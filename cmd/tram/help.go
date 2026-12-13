@@ -28,12 +28,26 @@ inside it. Choose the starter by who owns the schema.
   tram new blog              This app owns its migrations.
   tram new --reader library  The original app owns the schema and writes.
 
-Readers skip db:status, db:migrate, scaffold and auth.
+Readers skip db:status, db:migrate, scaffold, migration and auth.
 Test without the source first. The welcome page reads no posts.
 See README.md to add a route and test which rows visitors can see.
 
 For go tool tram dev, set SOURCE_DATABASE_URL to an existing SQLite copy
 or a PostgreSQL URL with read-only access.`
+
+const addColumnHelp = `go tool tram generate migration add table field:type
+
+Write one editable Go migration for a table in db/schema.json.
+  go tool tram generate migration add posts reading_minutes:integer
+
+Existing rows and inserts that omit the field get zero for integer,
+false for boolean or an empty string for string and text. All are non-null.
+Forms and route permissions stay unchanged. Readers skip this command.
+
+Tram builds and initializes db/migrate and its imports to order versions.
+Use trusted code that only registers migrations at startup. No database
+connection is needed. Review pending changes and check DATABASE_URL before
+running go tool tram db:migrate, then run go tool tram test.`
 
 var helpTopics = map[string]string{
 	"": `Start a Tram app
@@ -71,6 +85,7 @@ Refresh generated Go files without building the app.
 
 For apps that own their schema
   go tool tram generate scaffold Model field:type ...
+  go tool tram generate migration add table field:type
   go tool tram generate auth [--keep-custom-startup]
 
 Add --help after a generator name for details.`,
@@ -79,6 +94,8 @@ Add --help after a generator name for details.`,
 Compare generated files with the current inputs without writing files.
 This needs db/schema.json but no database connection or app build.
 Review any differences before running go tool tram generate.`,
+	"generate migration":     addColumnHelp,
+	"generate migration add": addColumnHelp,
 	"generate scaffold": `go tool tram generate scaffold Model field:type ...
 
 Create editable app files and a migration. Scaffold actions are public.

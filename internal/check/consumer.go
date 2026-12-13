@@ -151,6 +151,18 @@ func consumerApp(ctx context.Context, root, cli, database string, step func(stri
 			if err := step(app, "go", "tool", "tram", "generate", "scaffold", "Note", "body:text"); err != nil {
 				return err
 			}
+			if err := step(app, "go", "tool", "tram", "generate", "migration", "add", "posts", "reading_minutes:integer"); err != nil {
+				return err
+			}
+			// Make the old post exercise the new field after upgrade and auth.
+			show, err := os.OpenFile(filepath.Join(app, "app/views/posts/show.html"), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				return err
+			}
+			_, err = show.WriteString("{{ if record.ReadingMinutes == 0 }}<p>Reading time not supplied</p>{{ end }}\n")
+			if err := errors.Join(err, show.Close()); err != nil {
+				return err
+			}
 			// Build the status helper with the upgraded module and pending Note.
 			if err := step(app, "go", "tool", "tram", "db:status"); err != nil {
 				return err
@@ -248,7 +260,7 @@ func verifyJournal(ctx context.Context, s *server, path string) error {
 	if err != nil {
 		return err
 	}
-	for _, want := range []string{"<h1>Tram &lt;news&gt;</h1>", "First edition", "Inline reply"} {
+	for _, want := range []string{"<h1>Tram &lt;news&gt;</h1>", "First edition", "Inline reply", "Reading time not supplied"} {
 		if strings.Count(page, want) != 1 {
 			return fmt.Errorf("after upgrade: expected %q once on %s", want, path)
 		}

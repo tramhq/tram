@@ -16,7 +16,7 @@ import (
 	"github.com/tramhq/tram/internal/project"
 )
 
-var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | scaffold Model field:type ...] | db:status | db:migrate | routes | dev | test\nRun tram --help for details.")
+var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | migration add table field:type | scaffold Model field:type ...] | db:status | db:migrate | routes | dev | test\nRun tram --help for details.")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -100,6 +100,17 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		fmt.Println("Dockerfile")
 		fmt.Println("Review the build and run commands at the top of Dockerfile.")
 		return nil
+	}
+	if len(args) == 5 && args[0] == "generate" && args[1] == "migration" && args[2] == "add" {
+		if err := requireMigrationCommand(); err != nil {
+			return err
+		}
+		path, err := generate.AddColumn(ctx, ".", args[3], args[4], registeredVersions)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Printf("%s\nReview the migration and check DATABASE_URL, then run go tool tram db:migrate and go tool tram test.\n", path)
+		return err
 	}
 	if len(args) >= 3 && args[0] == "generate" && args[1] == "scaffold" {
 		if err := requireMigrationCommand(); err != nil {

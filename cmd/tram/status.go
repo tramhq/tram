@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,33 +17,86 @@ import (
 
 // Existing cmd/migrate programs can ignore flags and apply migrations.
 // Build a separate main against the app's own registrations and Tram version.
-func migrationStatus(ctx context.Context) error {
+func migrationTool(ctx context.Context, dir, command, program string) (*exec.Cmd, error) {
 	data, err := os.ReadFile("go.mod")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	module := modfile.ModulePath(data)
 	if module == "" {
-		return errors.New("missing module path in go.mod")
+		return nil, errors.New("missing module path in go.mod")
 	}
+	source := filepath.Join(dir, "main.go")
+	main := strings.Replace(program, "APP_MIGRATIONS", strconv.Quote(module+"/db/migrate"), 1)
+	if err := os.WriteFile(source, []byte(main), 0600); err != nil {
+		return nil, err
+	}
+	bin := filepath.Join(dir, "inspect.exe")
+	// Let Go select the same dependencies as the app, including vendor.
+	build := exec.CommandContext(ctx, "go", "build", "-o", bin, source)
+	if err := build.Run(); err != nil {
+		return nil, fmt.Errorf("cannot build %s, check the app's Tram version and run go build ./db/migrate: %w", command, err)
+	}
+	return exec.CommandContext(ctx, bin), nil
+}
+
+// Use a private file because package initialization can write to either
+// output stream. Keep both streams out of diagnostics and version names.
+func registeredVersions(ctx context.Context) ([]string, error) {
+	dir, err := os.MkdirTemp("", "tram-versions-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	cmd, err := migrationTool(ctx, dir, "generate migration", versionsMain)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "versions.json")
+	cmd.Args = append(cmd.Args, path)
+	if err := cmd.Run(); err != nil {
+		return nil, errors.New("cannot read migration versions, check db/migrate initialization and duplicate or invalid registrations")
+	}
+	data, err := os.ReadFile(path)
+	var versions []string
+	if err != nil || json.Unmarshal(data, &versions) != nil || versions == nil {
+		return nil, errors.New("missing or invalid migration versions from db/migrate")
+	}
+	return versions, nil
+}
+
+const versionsMain = `package main
+
+import (
+	"encoding/json"
+	"os"
+
+	_ APP_MIGRATIONS
+	"github.com/tramhq/tram/db"
+)
+
+func main() {
+	versions, err := db.RegisteredMigrationVersions()
+	if err != nil {
+		os.Exit(1)
+	}
+	data, err := json.Marshal(versions)
+	if err != nil || os.WriteFile(os.Args[1], data, 0600) != nil {
+		os.Exit(1)
+	}
+}
+`
+
+func migrationStatus(ctx context.Context) error {
 	dir, err := os.MkdirTemp("", "tram-status-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-
-	source := filepath.Join(dir, "main.go")
-	main := strings.Replace(statusMain, "APP_MIGRATIONS", strconv.Quote(module+"/db/migrate"), 1)
-	if err := os.WriteFile(source, []byte(main), 0600); err != nil {
+	cmd, err := migrationTool(ctx, dir, "db:status", statusMain)
+	if err != nil {
 		return err
 	}
-	bin := filepath.Join(dir, "status.exe")
-	// Let Go select the same dependencies as the app, including vendor.
-	build := exec.CommandContext(ctx, "go", "build", "-o", bin, source)
-	if err := build.Run(); err != nil {
-		return fmt.Errorf("cannot build db:status, check the app's Tram version and run go build ./db/migrate: %w", err)
-	}
-	cmd := exec.CommandContext(ctx, bin)
 	var diagnostic bytes.Buffer
 	cmd.Stdout, cmd.Stderr = os.Stdout, &diagnostic
 	if err := cmd.Run(); err != nil {

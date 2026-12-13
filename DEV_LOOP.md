@@ -1930,3 +1930,16 @@ Run `go run ./internal/check devloop viewloop watchloop` and then `go run ./inte
 | --- | --- | --- | --- | --- |
 | Blog | 574 / 587 | 585 / 601 | 597 / 605 | 583 / 600 |
 | New app | — | — | 446 / 459 | 451 / 454 |
+
+## Adding a column to an installed app
+
+The [column generator](DECISIONS.md#d119-add-a-column-after-the-migrations-the-app-registered) builds the migration package only when requested. The regular warm saves on WSL2 used Go 1.27.5 and SQLite. Run `go run ./internal/check devloop viewloop watchloop`, then `go run ./internal/check benchmark` separately with the matching CLI. Each cell shows the median / worst milliseconds over five edits.
+
+| Run | App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- | --- |
+| First | Blog | 578 / 590 | 592 / 599 | 599 / 608 | 598 / 610 |
+| First | New app | — | — | 456 / 474 | 448 / 455 |
+| Isolated repeat | Blog | 580 / 591 | 587 / 594 | 615 / 618 | 603 / 612 |
+| Isolated repeat | New app | — | — | 452 / 465 | 450 / 458 |
+
+All 60 saves passed. The first run overlapped setup of a local database service. The unchanged repeat ran alone. From an empty directory to a saved browser reply took 3.190 seconds, then 2.988 seconds. These times exclude installing the CLI.
