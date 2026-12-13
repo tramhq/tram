@@ -398,7 +398,11 @@ The check runs inside [`db.Migrate`](db/migrate.go). Upgrade the framework pinne
 
 ### Keep older links valid after deletes
 
-If a link uses `id < before`, clearing the table and adding a row can put a new record in the old history. For a new table use `t.NoIDReuse()` in its definition. For an existing Tram table add a version like [the blog’s migration](blog/db/migrate/2026121301_keep_comment_ids.go). Use this before publishing links. It cannot recover SQLite IDs deleted in the past.
+A visitor follows a link to a deleted story. Another visitor still has its reply form open. If a new story gets the same ID, both visitors can reach the wrong one. A new record can also enter an old list with `id < before`.
+
+New [scaffolds](internal/generate/seed/migration.tmpl) use [`t.NoIDReuse()`](DECISIONS.md#d135-keep-a-saved-address-with-one-record). Use the same line on a new table you write by hand. In the repository, try `go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'`. The [generated shop](internal/project/scaffold_test.go) must return 404 for both a saved address and an old order form after the next customer is added.
+
+Check each existing table separately. Adding replies with a new scaffold leaves the parent table unchanged. For an existing Tram table add a version like [the blog’s migration](blog/db/migrate/2026121301_keep_comment_ids.go). Do this before publishing links. It cannot recover SQLite IDs deleted in the past.
 
 1. Back up the database. Stop writers and try the migration on a restored copy. [Inspect its status](#inspect-migrations-before-applying-them) before and after.
 2. On SQLite allow room for another copy of the table, indexes and journal. The rebuild needs foreign keys enabled and no other table pointing to this one. For a refused definition or a dependent view, leave the original intact and plan a migration for that schema. Keep enforcement on.

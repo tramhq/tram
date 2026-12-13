@@ -62,6 +62,14 @@ func TestScaffoldWorkflow(t *testing.T) {
 		t.Fatal("lost hand-written edits")
 	}
 	files := map[string][]byte{}
+	migrations, err := os.ReadDir(filepath.Join(dir, "db/migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations {
+		name := filepath.Join("db/migrate", migration.Name())
+		files[name] = read(name)
+	}
 	for _, name := range []string{customer, item, page, ctrl, "config/routes.go", "app/models/customer.go", "app/controllers/items_test.go"} {
 		files[name] = read(name)
 	}
@@ -130,6 +138,29 @@ func TestPublicURLs(t *testing.T) {
 	s.Get(member + "/items").AssertStatus(404)
 	s.Post("/customers", nil).AssertStatus(404)
 	s.Post(member + "/items", nil).AssertStatus(404)
+
+	// Maintenance clears both tables. A saved link must stay gone.
+	item := apptest.Last(s, customer.Items())
+	for _, statement := range []string{"DELETE FROM items", "DELETE FROM customers"} {
+		if _, err := s.DB().ExecContext(s, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Get(member).AssertStatus(404)
+	res = s.Post("/clients", apptest.Form{"order": "Second", "details": "Pickup"})
+	next := apptest.Last(s, models.Customers())
+	path := routes.CustomerPath(next.ID)
+	res.AssertRedirect(path)
+	s.Get(path).AssertContains("Second")
+	s.Post(member+"/orders", apptest.Form{"label": "Old tab"}).AssertStatus(404)
+	if orders, err := next.Items().All(s); err != nil || len(orders) != 0 {
+		t.Fatalf("orders after submitting the old form: %v, %v", orders, err)
+	}
+	s.Get(member).AssertStatus(404)
+	s.Post(path+"/orders", apptest.Form{"label": "Envelope"}).AssertRedirect(path)
+	if got := apptest.Last(s, next.Items()).ID; got <= item.ID {
+		t.Fatalf("new item got ID %d after clearing through %d", got, item.ID)
+	}
 }
 `))
 	build("test", "-count=1", "./app/controllers")
