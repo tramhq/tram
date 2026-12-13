@@ -2261,3 +2261,14 @@ In a separate Chrome trial, all 12 ordinary blank replies passed on the old prox
 | New app | — | — | 448 / 504 | 443 / 481 |
 
 From an empty directory to a saved browser reply took 3.722 seconds with the matching CLI already installed.
+
+## Timing a reply behind a burst
+
+[Measure the guest visit and delivery separately](DECISIONS.md#d139-measure-a-reply-and-its-mail-separately). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 526 / 554 | 591 / 597 | 571 / 585 | 596 / 619 |
+| New app | — | — | 458 / 472 | 453 / 493 |
+
+From an empty directory to a saved browser reply took 3.747 seconds with the matching CLI already installed.

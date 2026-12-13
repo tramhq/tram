@@ -1212,6 +1212,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `phase3` | [Check both caches and the generated container](#verify-live-updates-and-container-replacement). Run explicitly or in the reference CI job. |
 | `phase2` | [Check the whole blog](#check-the-whole-blog) with both engines. Run explicitly or in the reference CI job. |
 | `notifications` | [The delivery check](internal/check/notifications.go) saves a reply, stops the binary, starts a local mail receiver and checks delivery from the restarted binary. Tests the development preview on the same database. |
+| `burst` | [Time one reply behind a burst](#time-one-reply-behind-a-burst). Run separately to compare guest requests, delivery and drain times. |
 | `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
 | `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. |
 | `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
@@ -1253,6 +1254,14 @@ go test -count=1 -v ./jobs -run '^TestMailBacklog$' -mail-backlog
 ```
 
 The first uses PostgreSQL row locks. Look for `PASS` on PostgreSQL and `SKIP` on SQLite. The second holds one worker in a fake sender and reports when a second editor’s message reaches the other sender. It checks for missing, misdirected or repeated mail, then checks that the queue emptied. It sends no external mail and sets no time limit on delivery.
+
+### Time one reply behind a burst
+
+From the repository root, run `go run ./internal/check burst`. It takes about 16 seconds per database after the build. For PostgreSQL set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](#checks). No mailbox is needed.
+
+One guest posts on a quiet story behind 80 notifications from a busy one. Both go to the same editor. The [trial](blog/testdata/pressure/burst_test.go) uses one mail worker and one database connection. A local receiver waits 25 ms before accepting each Busy message once delivery resumes.
+
+Look for `verified 102 messages and 306 guest requests` on each engine. `PASS` checks the replies, guest pages, delivery and empty queue. Read any `MISS` lines separately. The [experimental targets](DECISIONS.md#d139-measure-a-reply-and-its-mail-separately) are 500 ms per guest request, 1.5 seconds until the receiver reads Quiet’s message and six seconds to empty the queue. Both delivery times start at release. Expect Quiet to miss with 80 earlier delays in series. Try [an interrupted delivery](#keep-replying-while-mail-is-stuck) separately.
 
 ### Check a rollback with a private draft
 

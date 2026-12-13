@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -50,18 +51,38 @@ func inspect(t *testing.T, base string) snapshot {
 type trip struct {
 	start, post, redirect, end time.Time
 	beforeClaim                int64
+	initialGET                 time.Duration
+	before, after              []string
 }
 
 var paths = map[string]string{"Busy": "/posts/1", "Quiet": "/posts/2"}
 
-func reply(t *testing.T, base, msg string) trip {
+// The synthetic bodies are distinct, unescaped ASCII.
+var replyItem = regexp.MustCompile(`<p data-tram-item><time>[^<]*</time>([^<]*)</p>`)
+
+func displayed(t *testing.T, page, heading string) []string {
+	t.Helper()
+	items := replyItem.FindAllStringSubmatch(page, -1)
+	if !strings.Contains(page, "<h1>"+heading+"</h1>") || len(items) != strings.Count(page, "data-tram-item") || len(items) > 25 {
+		t.Fatalf("invalid page for %q with %d replies", heading, len(items))
+	}
+	bodies := make([]string, len(items))
+	for i, item := range items {
+		bodies[i] = item[1]
+	}
+	return bodies
+}
+
+func reply(t *testing.T, base, msg string, all map[string]int) trip {
 	title, body, _ := strings.Cut(msg, "\n\n")
 	path := paths[title]
 	x := trip{start: time.Now()}
-	if page := get(t, base+path); !strings.Contains(page, title) || !strings.Contains(page, "New comment") {
-		t.Fatalf("missing post or comment form for %q", title)
+	page := get(t, base+path)
+	x.initialGET = time.Since(x.start)
+	x.before = displayed(t, page, title)
+	if !strings.Contains(page, "New comment") {
+		t.Fatalf("missing comment form for %q", title)
 	}
-	initialGET := time.Since(x.start)
 	if msg == held {
 		// Bracket the first claim on the database clock. Never infer the
 		// original lease length from the duration of the retry lease.
@@ -75,11 +96,18 @@ func reply(t *testing.T, base, msg string) trip {
 		t.Fatalf("POST %s: %s redirect %q", body, res.Status, res.Header.Get("Location"))
 	}
 	x.redirect = time.Now()
-	if !strings.Contains(get(t, base+path), "</time>"+body+"</p>") {
+	page = get(t, base+path)
+	x.end = time.Now()
+	x.after = displayed(t, page, title)
+	if !slices.Contains(x.after, body) {
 		t.Fatalf("missing reply %q after redirect", body)
 	}
-	x.end = time.Now()
-	t.Logf("%s 3 requests max=%s POST=%s", body, max(initialGET, x.redirect.Sub(x.post), x.end.Sub(x.redirect)), x.redirect.Sub(x.post))
+	for i, item := range x.after {
+		if all[title+"\n\n"+item] != 1 || slices.Contains(x.after[:i], item) {
+			t.Fatalf("unexpected or repeated reply %q on %s after redirect", item, title)
+		}
+	}
+	t.Logf("%s 3 requests max=%s POST=%s", body, max(x.initialGET, x.redirect.Sub(x.post), x.end.Sub(x.redirect)), x.redirect.Sub(x.post))
 	return x
 }
 
@@ -119,25 +147,11 @@ func TestReplyPressure(t *testing.T) {
 	all := map[string]int{}
 	before := inspect(t, base)
 	report := func(phase string, pending map[string]int) snapshot {
-		t.Helper()
-		s := inspect(t, base)
-		load := s.Before
-		// Acknowledgement commits after the relay sends its final response.
-		deadline := time.Now().Add(2 * time.Second)
-		for len(s.Pending) > len(pending) && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-			s = inspect(t, base)
-		}
-		if s.OtherClaims != 0 || !maps.Equal(s.Replies, all) || !maps.Equal(s.Pending, pending) {
-			t.Fatalf("%s got replies %v pending %v other claims %d, want %v and %v", phase, s.Replies, s.Pending, s.OtherClaims, all, pending)
-		}
-		t.Logf("%s replies=%d pending=%d pool waits=%d duration=%s cap=%d", phase, len(s.Replies), len(s.Pending), load.WaitCount-before.After.WaitCount, load.WaitDuration-before.After.WaitDuration, load.MaxOpenConnections)
-		before = s
-		return s
+		return before.report(t, base, phase, all, pending)
 	}
 	for i, msg := range []string{"Quiet\n\nbaseline", "Busy\n\nsteady1", "Busy\n\nsteady2", "Busy\n\nsteady3", "Quiet\n\nsteady4"} {
 		all[msg]++
-		x := reply(t, base, msg)
+		x := reply(t, base, msg, all)
 		mail := receive(t, l, x.post.Add(5*time.Second))
 		if mail.body != msg {
 			t.Fatalf("got %q want %q", mail.body, msg)
@@ -149,7 +163,7 @@ func TestReplyPressure(t *testing.T) {
 		}
 	}
 	all[held]++
-	first := reply(t, base, held)
+	first := reply(t, base, held, all)
 	stalled := receive(t, l, first.post.Add(5*time.Second))
 	if stalled.body != held {
 		t.Fatalf("unexpected stalled mail %q", stalled.body)
@@ -168,7 +182,7 @@ func TestReplyPressure(t *testing.T) {
 	for i, msg := range msgs[:2] {
 		pending[msg]++
 		all[msg]++
-		trips[i] = reply(t, base, msg)
+		trips[i] = reply(t, base, msg, all)
 	}
 	if s := report("backlog", pending); s.Attempt != 1 || s.Due != leased.Due || s.Now >= s.Due {
 		t.Fatal("lost first lease while building the backlog")
@@ -183,7 +197,7 @@ func TestReplyPressure(t *testing.T) {
 			_, name, _ := strings.Cut(msg, "\n\n")
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				trips[i] = reply(t, base, msg)
+				trips[i] = reply(t, base, msg, all)
 			})
 		}
 	})
@@ -236,6 +250,29 @@ func TestReplyPressure(t *testing.T) {
 	retry.accept(t)
 	t.Logf("retry claim after expiry=%ds POST start to completion=%s", lag, time.Since(first.post))
 	report("recovered", nil)
+	noExtraMail(t, l)
+	t.Logf("accepted=%d interrupted=1 guest HTTP requests=%d plus 4 page checks", len(all), 3*len(all))
+}
+
+func (before *snapshot) report(t *testing.T, base, phase string, all, pending map[string]int) snapshot {
+	t.Helper()
+	s := inspect(t, base)
+	load := s.Before
+	// Acknowledgement commits after the relay sends its final response.
+	deadline := time.Now().Add(2 * time.Second)
+	for len(s.Pending) > len(pending) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		s = inspect(t, base)
+	}
+	if s.OtherClaims != 0 || !maps.Equal(s.Replies, all) || !maps.Equal(s.Pending, pending) {
+		t.Fatalf("%s got replies %v pending %v other claims %d, want %v and %v", phase, s.Replies, s.Pending, s.OtherClaims, all, pending)
+	}
+	t.Logf("%s replies=%d pending=%d pool waits=%d duration=%s cap=%d heap=%d KiB goroutines=%d", phase, len(s.Replies), len(s.Pending), load.WaitCount-before.After.WaitCount, load.WaitDuration-before.After.WaitDuration, load.MaxOpenConnections, s.HeapBytes/1024, s.Goroutines)
+	*before = s
+	return s
+}
+
+func noExtraMail(t *testing.T, l *net.TCPListener) {
 	check(t, l.SetDeadline(time.Now().Add(time.Second)))
 	if extra, err := l.Accept(); !errors.Is(err, os.ErrDeadlineExceeded) {
 		if extra != nil {
@@ -243,5 +280,4 @@ func TestReplyPressure(t *testing.T) {
 		}
 		t.Fatalf("unexpected SMTP connection after drain: %v", err)
 	}
-	t.Logf("accepted=%d interrupted=1 guest HTTP requests=%d plus 4 page checks", len(all), 3*len(all))
 }
