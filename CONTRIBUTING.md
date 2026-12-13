@@ -22,7 +22,7 @@ Open an issue for non-security reports, feedback and questions. Remove credentia
 
 ## Pull requests
 
-Review [what works on main](NEXT.md#evidence-and-open-choices), open an issue and wait for a reply before writing code. Describe the outcome and how someone else could check it in the [blog](blog/) or a small reproducible exercise.
+Review [what works on main](NEXT.md), open an issue and wait for a reply before writing code. Describe the outcome and how someone else could check it in the [blog](blog/) or a small reproducible exercise.
 
 ## Rules for every change
 

@@ -1772,3 +1772,42 @@ With the [generated browser helper](DECISIONS.md#d114-keep-two-people-signed-in-
 | --- | --- | --- | --- | --- |
 | Blog | 569 / 577 | 578 / 606 | 608 / 611 | 595 / 603 |
 | New app | — | — | 450 / 477 | 450 / 457 |
+
+## Growing one generated app
+
+On WSL2 with Go 1.27.5 and SQLite, a local probe at [b633984](https://github.com/tramhq/tram/commit/b633984cbe47cfff98dc23cacee2c5fb4e9bfedb) generated a fresh app at each size. Start with Post and add unrelated resources named Note01 through Note127 as needed. Give each `title:string body:text`. Keep scaffold setup and the initial build outside the timed saves. Use the same [live edit check](internal/check/watchloop.go) as the new-app benchmark. Save five different Post headings in the controller and five in the HTML view. Verify the new heading over HTTP on each save. Controller save 5 also repairs a deliberate compile error.
+
+All times are milliseconds. The first two columns of measurements show median / worst across five saves. The budget is under 1,000 for **every** save. Warm `TestCreatePost` before adding `posts.reading_minutes`. Time `db:migrate` including regeneration, then `go test -count=1 -run '^TestCreatePost$' ./app/controllers` twice. Time unchanged generation separately. These last three columns measure different work from a live save.
+
+| Resources | Controller | View | Migrate | Focused test after migration / unchanged | Generate unchanged |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 437 / 445 | 430 / 446 | 417 | 639 / 458 | 4.8 |
+| 8 | 472 / 476 | 452 / 464 | 450 | 734 / 458 | 10.4 |
+| 32 | 587 / 592 | 525 / 531 | 475 | 1,157 / 500 | 31.1 |
+| 64 | 757 / 766 | 622 / 625 | 517 | 1,715 / 595 | 54.0 |
+| 128 | 1,050 / 1,050 | 817 / 831 | 649 | 2,854 / 795 | 103.7 |
+| 64 unchanged repeat | 757 / 769 | 635 / 651 | 555 | 1,807 / 576 | 55.3 |
+| 128 unchanged repeat | 1,046 / 1,057 | 824 / 831 | 643 | 2,912 / 775 | 105.3 |
+
+The live edits together changed three files, including the generated view. After writing the migration, only the schema dump and generated Post model changed. Repeating generation left all contents intact. That says little about the build cost. In a separate trace, the focused test after migration compiled 7, 38 and 134 packages at 1, 32 and 128 resources. Every resource’s view package compiled again. The unchanged test still linked a binary.
+
+### Where the 128-resource controller saves missed
+
+All five saves missed on both ordinary runs and on the instrumented run. Each row gives all five durations in order. The first save used a rename. Writing and renaming rounded to zero.
+
+| Run | Save to HTTP | Generation | Build |
+| --- | --- | --- | --- |
+| First | 1,035 / 1,050 / 1,050 / 1,047 / 1,050 | 99 / 104 / 102 / 100 / 101 | 897 / 892 / 897 / 897 / 913 |
+| Unchanged repeat | 1,057 / 1,046 / 1,051 / 1,044 / 1,032 | 102 / 101 / 106 / 102 / 102 | 898 / 895 / 889 / 891 / 893 |
+| Trace | 1,052 / 1,045 / 1,073 / 1,113 / 1,048 | 102 / 100 / 103 / — / 102 | 907 / 903 / 926 / — / 908 |
+
+The first miss took 25 ms to reach generation, 99 to generate, 897 to build, 11 to start and 3 more to see the new page. In four usable traces, the median compiler durations were 250 ms for the controller package and 238 ms for the router. The median link took 285 ms. Clock drift of 1.478 ms invalidated the fourth trace breakdown. The dev server logged 103 ms generating and 965 ms building around that save. We could not reliably match them to the edit, so those cells are blank. The measured 1,113 ms to HTTP still counts. These are observations on synthetic apps, with 16 logical CPUs visible to Go. They establish no general limit on app size.
+
+### Checking the handover
+
+A separate run of the usual blog and empty-directory checks used the unchanged CLI and app from [5035437](https://github.com/tramhq/tram/commit/50354377010bfe2f41f1bcf73554911c0d5df77d) with Go 1.27.5 on WSL2 and a warm cache. All 30 saves passed on the first run. The empty-directory benchmark reached a saved browser reply in 2.792 seconds. Each cell gives median / worst milliseconds across five saves.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 562 / 576 | 575 / 588 | 607 / 628 | 598 / 610 |
+| New app | — | — | 449 / 459 | 446 / 453 |

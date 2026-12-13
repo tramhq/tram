@@ -642,6 +642,14 @@ On one public proxy, the query for the latest version returned [an earlier merge
 
 On SQLite and PostgreSQL the newer binary published a third post and file. The earlier binary read all three and published a fourth. The new binary then read all four titles, bodies, links, filenames and original bytes. The fingerprint changed with each addition and stayed the same across switches. These local deployments used clean restores, sequential requests, public forms and stopped writers during replacement. They did not cover a schema downgrade, mixed versions serving at once, a hosted service or a release candidate. This extends D57 under sections 1, 3 and 4.
 
+### Rehearse an upgrade and restore
+
+On Linux, anonymous installs of [the opening public revision](https://github.com/tramhq/tram/commit/bd089bed84c58f7926116f703c0e403312ff4b28) and [a later merge](https://github.com/tramhq/tram/commit/733db4d6b40585d2474d45d0dd108c93e64952ea) worked without a framework checkout. On both databases the earlier binary wrote a fourth post after the newer one wrote a third. Backups taken before and after the upgrade restored the expected posts, sessions, links and file bytes. Follow the [tested order](README.md#upgrade-an-installed-app).
+
+In a separate rehearsal, Field Notes used [one public commit](https://github.com/tramhq/tram/commit/edb4a1b7c673f51d2c43f00a7b4e310c74ac01b5) and [a later one](https://github.com/tramhq/tram/commit/b329696b782899ec2a3f202bb36031b8274ff1a2) on two clean Linux VMs. Two signed-in authors published one post each with a private file. After a restart we transferred a stopped SQLite backup and both objects to a fresh disk. The client kept its cookies separately. The destination ran the old binary, upgraded, rolled back and upgraded again. Both links, sessions, assets and downloads survived. Guests got 401 on the files and the wrong signed-in user got 403. Removing one file or changing one byte broke only that download.
+
+The app ran unprivileged on loopback without a checkout in either VM. Field Notes chose private attachments. The reference blog has public downloads. PostgreSQL passed a separate local restore using a database dump. These were untagged commits. The exercises did not cover a public endpoint or a release candidate. The [release requirement](VISION.md#4-the-reference-app-the-golden-path-executable) remains open.
+
 ## D58. Run the editor's digest on a schedule
 
 **Confirmed locally on both databases.** Schedule a short job that queues an editor's activity summary in the same application as replies. Use the local preview to try the schedule before configuring SMTP. Tests queue, inspect and run this job without a clock, worker or real delivery. The deployed binary runs without HTTP requests and coordinates with a second copy using the same database.
