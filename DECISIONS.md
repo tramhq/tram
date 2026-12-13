@@ -18,7 +18,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | How do I move a read and switch back? | [Old addresses](#d69-give-an-existing-bookmark-a-typed-route) · [rollback](#d71-check-the-old-address-through-the-switch-back) · [changed access](#change-who-may-follow-a-rails-bookmark) · [reader](#d77-open-an-existing-database-for-one-read) · [test schema](#d78-test-a-reader-against-the-old-schema) · [Rails dates](#d99-read-rails-timestamps-in-the-monthly-archive) · [reader starter](#d101-start-a-reader-without-a-migration-program) · [after the switch](#d118-follow-the-next-chapter-after-the-handoff) |
 | Can Rails resume writing after Tram? | [One title](#d100-hand-one-title-correction-back-to-rails) · [change history](#d108-keep-the-title-and-its-history-together) |
 | What should an installed app prove? | [Independent app](#d57-exercise-tram-from-a-separate-app) · [install](#start-without-a-checkout) · [Linux shutdown](#d95-finish-a-reply-when-a-linux-service-stops) · [unused connections](#d106-stop-with-an-unused-connection-open) · [restore](#d94-check-recorded-attachments-against-a-stopped-backup) · [guide](#d70-leave-the-next-maintainer-a-starting-point-in-the-app) · [author access](#d62-generate-account-access-without-choosing-the-apps-policy) · [browser privacy](#d79-let-an-editor-supply-a-reading-time) |
-| How do I check the promises? | [Test a job](#d123-test-a-job-while-a-page-is-broken) · [Test two people](#d114-keep-two-people-signed-in-to-one-test-app) · [Blocked mail](#d117-keep-replies-and-ready-mail-moving) · [Retire a schedule](#d124-retire-a-schedule-after-the-last-accepted-run) · [Jobs across versions](#d125-leave-another-versions-jobs-in-place) · [Growing app](#d115-reuse-unchanged-work-on-a-live-save) · [development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
+| How do I check the promises? | [Test a job](#d123-test-a-job-while-a-page-is-broken) · [Test two people](#d114-keep-two-people-signed-in-to-one-test-app) · [Blocked mail](#d117-keep-replies-and-ready-mail-moving) · [Retire a schedule](#d124-retire-a-schedule-after-the-last-accepted-run) · [Jobs across versions](#d125-leave-another-versions-jobs-in-place) · [Busy schedules](#d127-keep-unrelated-schedules-moving) · [Growing app](#d115-reuse-unchanged-work-on-a-live-save) · [development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
 
 **Rules for this log**
 
@@ -658,7 +658,7 @@ The app ran unprivileged on loopback without a checkout in either VM. Field Note
 
 ## D58. Run the editor's digest on a schedule
 
-**Update.** [D123](#d123-test-a-job-while-a-page-is-broken) isolates the digest tests from web edits. [D124](#d124-retire-a-schedule-after-the-last-accepted-run) finishes pending work before removing the handler. [D125](#d125-leave-another-versions-jobs-in-place) changes how a worker finds eligible jobs.
+**Update.** [D123](#d123-test-a-job-while-a-page-is-broken) isolates the digest tests from web edits. [D124](#d124-retire-a-schedule-after-the-last-accepted-run) finishes pending work before removing the handler. [D125](#d125-leave-another-versions-jobs-in-place) changes how a worker finds eligible jobs. [D127](#d127-keep-unrelated-schedules-moving) keeps unrelated schedules moving.
 
 **Confirmed locally on both databases.** Schedule a short job that queues an editor's activity summary in the same application as replies. Use the local preview to try the schedule before configuring SMTP. Tests queue, inspect and run this job without a clock, worker or real delivery. The deployed binary runs without HTTP requests and coordinates with a second copy using the same database.
 
@@ -1923,6 +1923,20 @@ Keep the isolated database, migrations, app systems, [job transactions](apptest/
 
 [Break a controller](internal/check/migrate.go) on the disposable copy. Confirm the app build fails, then run the three packages. A mailer test that imported a compiled page still passed that check. Ask Go for all three dependency lists too, including tests. Both probes run in the blog’s [stale-build check](internal/check/migrate.go) on SQLite. Run the healthy tests on both databases. Regenerate as usual after a schema change. The helper belongs to the app and survives generation. Follows from sections 3, 5, 6 and 13.
 
+### Count posts still waiting for a first reply
+
+[Discourse readers](https://meta.discourse.org/t/how-can-i-show-topics-that-have-not-received-an-answer-yet/267669) want to find unanswered topics. Our editor cares about posts that still accept replies. On a disposable blog, break the [archive](blog/app/models/archive.go) by returning `newestFirst(entries), rows.Err()` before writing the helper. Add this count to the [digest query](blog/app/models/activity.go) and check it with `go -C blog test -count=1 ./app/jobs` after closing one post and replying twice to another between enqueue and execution.
+
+```sql
+SELECT COUNT(*) FROM posts
+WHERE replies_closed = FALSE
+  AND NOT EXISTS (SELECT 1 FROM comments WHERE comments.post_id = posts.id)
+```
+
+Two fresh maintainers independently chose that query. One needed a separate copy to test around the broken model. Putting the query, message and test in the job package let the other run the test immediately, at the cost of hand-written SQL for test records. Keep typed setup. Moving the files helps only while the job stays independent of models.
+
+In a local trial with 100,000 posts, a quarter closed, and 300,000 replies, two thirds on one post, start a guest reply to a different post as the digest begins. Take the median of five runs with fresh planner statistics. Adding the count raised the digest’s time alone from 5 to 50 ms on file SQLite and from 20 to 44 ms on PostgreSQL 18. The guest went from 9 to 53 ms on SQLite, exceeding our 25 ms allowance for extra delay. A separate connection still waited on the writer. The guest held at 6 ms on PostgreSQL. With four other guests replying to the busy post, the next job in the same lane waited 65 ms on SQLite and 47 ms on PostgreSQL, up from 22 and 23 ms. No SMTP or polling delay was included. Keep the published digest small. This trial establishes no capacity limit.
+
 ## D124. Retire a schedule after the last accepted run
 
 **Confirmed.** The editor wants to stop daily summaries. The last promised one still matters. A maintainer removed the [D58](#d58-run-the-editors-digest-on-a-schedule) registration and restarted twice. A ready job and a delayed retry stayed pending. An app-only workaround took 89 lines of Go and private queue SQL for SQLite alone. [GitLab’s worker retirement guide](https://docs.gitlab.com/development/sidekiq/compatibility_across_updates/) separates stopping producers from deleting the handler. Keep the actual work here until the last run commits.
@@ -1979,3 +1993,15 @@ Local median milliseconds over three runs of `db.Migrate` on a seeded table with
 | 1,001 with one later version pending | 33.72 → 4.62 | 433.96 → 8.85 |
 
 [The regression check](db/migrate_test.go) fails if the migration loop revisits a previously checked version or trusts an earlier result for a pending one. A fresh install still runs the full history. No existing versions are removed. Follows from sections 4, 5, 6 and 13.
+
+## D127. Keep unrelated schedules moving
+
+**Confirmed.** A running daily digest holds its schedule stable while it commits. When the next deadline arrived on PostgreSQL, a scheduler waited on that row and failed a five-second deadline. Another job due at the same time could be left waiting. Even with nothing due, every registration with a clock cost a separate read each second. [37signals’ account of Fizzy](https://dev.37signals.com/fizzy-infrastructure/) explains how even short trips to a database add up.
+
+Keep the [app’s registrations](blog/main.go) and the existing schema. [Read due schedules together](jobs/cron.go), matching the names and expressions in this binary. Close the rows before writing on SQLite. Check the deadline and expression again in the conditional update. On PostgreSQL skip a locked schedule, leave its deadline due and pick it up on a later poll. Keep each advance and enqueue atomic. Competing schedulers still have to win the same update. Preserve the [one outstanding run](#d58-run-the-editors-digest-on-a-schedule) through retries and downtime.
+
+* **Keep time per advance.** One timestamp for the whole poll seemed cheaper. After a 2.2-second pause on the first of eight two-second schedules, we finished all eight jobs and immediately polled from a second scheduler. The prototype queued all eight again. Read database time in each transaction without touching a table. SQLite can still start with a write. Only the stalled job was queued again. [Hold the first advance across a clock change](jobs/cron_test.go) to check the second job’s time.
+* **Keep failures local.** Always stopping on the first rejected insert starved every later name in deadline order. Return an error and try the others. Stop on cancellation or a busy SQLite writer. Waiting 50 ms for the same writer per name cost 1.24 seconds across 24 schedules. Waiting once took 52 ms and all 24 recovered on release. A missing jobs table can still cause a failed attempt per due schedule. Repair it before restarting.
+* **Check the cost.** [Run the schedule tests](README.md#keep-unrelated-schedules-moving). With 128 registrations, ten idle polls took 40 ms before and 5.8 ms after on file SQLite. PostgreSQL 18 went from 339 to 5.9 ms. One due job among them took 7.4 then 4.0 ms and 36 then 2.3 ms respectively. These are individual local runs. The check counts one idle lookup, zero for a pool of retiring jobs. It checks enqueue and recovery separately.
+
+The scheduler sleeps a second after each poll. It still installs schedules individually and starts a transaction per due name. In a burst with 1,024 one-second schedules a single poll took 4.17 seconds on SQLite and 1.60 seconds on PostgreSQL 17. Earlier names were due again before it finished. A single worker can still be occupied running a job. See [D125](#d125-leave-another-versions-jobs-in-place) for the separate cost of claiming work. Follows from sections 5, 6 and 13.

@@ -2042,3 +2042,14 @@ From an empty directory to a saved browser reply took 2.813 seconds with the mat
 | New app | — | — | 446 / 453 | 429 / 443 |
 
 From an empty directory to a saved browser reply took 2.852 seconds with the matching CLI already installed.
+
+## Polling schedules as the app grows
+
+The [scheduler](DECISIONS.md#d127-keep-unrelated-schedules-moving) now reads due names together. These timings cover the unchanged app’s edits. The separate schedule check exercises 128 registrations. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 573 / 578 | 581 / 608 | 594 / 640 | 600 / 618 |
+| New app | — | — | 434 / 445 | 448 / 480 |
+
+From an empty directory to a saved browser reply took 2.945 seconds with the matching CLI already installed.

@@ -576,6 +576,16 @@ go test -count=1 -v ./jobs -run '^TestJobsAcrossVersions$' -job-backlog
 
 The [exercise](jobs/backlog_test.go) leaves 25,000 runs for a removed job and 25,000 for a changed schedule. Look for a lookup by job name on both the first claim and the idle poll. The current worker must finish four eligible runs and leave the older work untouched. The previous worker must resume with IDs 1 and 2. [D125](DECISIONS.md#d125-leave-another-versions-jobs-in-place) compares the plans and the cost on a small queue.
 
+### Keep unrelated schedules moving
+
+From the repository root, try the same two databases as above.
+
+```sh
+go test -count=1 -v ./jobs -run '^Test(Tick|IdleClockPoll|RejectedOccurrence)'
+```
+
+Look for ten idle polls and then one due job among 128 registrations. On PostgreSQL, [hold one handler open](jobs/tick_test.go). Another schedule should enqueue once before the handler finishes. The held schedule catches up once afterward. On SQLite, [hold a write transaction open](jobs/cron_test.go). The scheduler should return after one busy wait. The other writes have to wait too. See [D127](DECISIONS.md#d127-keep-unrelated-schedules-moving) for what happens when the poll itself takes longer than the interval.
+
 ### Retire the daily digest
 
 An editor wants the existing deliveries to finish without any more daily runs. Deleting the schedule from the app leaves pending jobs behind. Keep the [handler](blog/app/jobs/digest.go) and replace the clock registration with `jobs.Drain(blogjobs.EditorDigest)`. The [blog](blog/main.go) has that choice built in.
