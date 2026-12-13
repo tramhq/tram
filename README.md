@@ -43,7 +43,9 @@ go tool tram test
 go tool tram dev
 ```
 
-Open [the posts page](http://127.0.0.1:3000/posts). Add a post, then use the form below **Comments**. The reply appears in place. Refresh to confirm it was saved. Stop the server with Ctrl+C. The generated forms are public. Use sample data. Before changing the database path, [check where the schema dump goes](#choose-a-migration-target).
+Open [the posts page](http://127.0.0.1:3000/posts) as soon as Tram prints the address. The [first visit](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) waits up to 30 seconds for the initial build. If you see a waiting message, check the terminal, correct any errors and refresh after `tram dev: app ready`.
+
+Add a post, then use the form below **Comments**. The reply appears in place. Refresh to confirm it was saved. Stop the server with Ctrl+C. The generated forms are public. Use sample data. Before changing the database path, [check where the schema dump goes](#choose-a-migration-target).
 
 If Go says `no such tool "tram"` inside the new app, run `go env GOWORK`. If it points to a parent `go.work`, run `export GOWORK=off` for this shell and retry the failed command. You can keep the app you created.
 
