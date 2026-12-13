@@ -16,7 +16,7 @@ go tool tram db:migrate
 go tool tram dev
 ```
 
-Open [the app](http://127.0.0.1:3000/) once the server is ready.
+Open [the app](http://127.0.0.1:3000/) when Tram prints the address. The first page waits up to 30 seconds for the initial build. If you see a waiting message, check the terminal. Fix any errors, save, then refresh after `tram dev: app ready`. A later broken edit keeps the last working app available.
 
 If the app needs sign-in, check [main.go](main.go) for the account command. After migrating, add a development account with `go run . account:add --dev` for generated authentication or `go run . author:add --dev` for the reference blog. Use the prompts. For a standalone deployment the same command omits `--dev`. Development accounts and deployed accounts are separate.
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tramhq/tram/internal/serve"
+	"golang.org/x/net/http/httpguts"
 )
 
 // Run watches the app in dir and serves requests until ctx is cancelled.
@@ -26,19 +27,25 @@ func Run(ctx context.Context, dir, addr string) (err error) {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)
-	proxy := handler{public: listener.Addr()}
+	proxy := newHandler(ctx, listener.Addr())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watch(ctx, dir, work, &proxy, os.Stderr)
+		watch(ctx, dir, work, proxy, os.Stderr)
 	}()
-	err = serve.Run(ctx, listener, &proxy)
+	err = serve.Run(ctx, listener, proxy)
 	stop()
 	<-done
 	return err
 }
 
+func newHandler(ctx context.Context, public net.Addr) *handler {
+	return &handler{public: public, firstBuild: make(chan struct{}), stopped: ctx.Done()}
+}
+
 type handler struct {
+	firstBuild  chan struct{}
+	stopped     <-chan struct{}
 	public      net.Addr
 	mu          sync.Mutex
 	current     *child
@@ -47,8 +54,29 @@ type handler struct {
 	retirements sync.WaitGroup
 }
 
+func plainGet(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.ContentLength == 0 && r.Body == http.NoBody &&
+		len(r.Header.Values("Expect")) == 0 && len(r.Header.Values("Upgrade")) == 0 &&
+		!httpguts.HeaderValuesContainsToken(r.Header.Values("Connection"), "upgrade")
+}
+
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
+	// A browser can reach the announced address before the first build.
+	// Wait only for that attempt, never for the developer to fix a file.
+	if h.current == nil && plainGet(r) {
+		h.mu.Unlock()
+		select {
+		case <-r.Context().Done():
+		case <-h.stopped:
+		case <-h.firstBuild:
+		case <-time.After(30 * time.Second):
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		h.mu.Lock()
+	}
 	c := h.current
 	if c != nil {
 		if r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {

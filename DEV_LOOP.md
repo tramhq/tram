@@ -2053,3 +2053,14 @@ The [scheduler](DECISIONS.md#d127-keep-unrelated-schedules-moving) now reads due
 | New app | — | — | 434 / 445 | 448 / 480 |
 
 From an empty directory to a saved browser reply took 2.945 seconds with the matching CLI already installed.
+
+## Opening the first page during startup
+
+The [live check](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) now requires the first request to succeed without retries. Waiting for the initial build is separate from timing each subsequent edit. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 601 / 639 | 588 / 609 | 593 / 614 | 593 / 619 |
+| New app | — | — | 448 / 466 | 440 / 446 |
+
+From an empty directory to a saved browser reply took 2.833 seconds with the matching CLI already installed.

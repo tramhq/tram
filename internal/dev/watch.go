@@ -88,6 +88,7 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer)
 		proxy.retirements.Wait()
 		removals.Wait()
 	}()
+	first := proxy.firstBuild
 	for {
 		now, err := settledInputs(ctx, dir, last)
 		if err != nil {
@@ -114,6 +115,10 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer)
 					previewShown = true
 				}
 			}
+		}
+		if first != nil {
+			close(first)
+			first = nil
 		}
 		select {
 		case <-ctx.Done():

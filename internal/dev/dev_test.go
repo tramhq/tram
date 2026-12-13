@@ -59,16 +59,16 @@ func TestWatch(t *testing.T) {
 	}
 	save(string(src) + "\nvar _ = badFirstEdit\n")
 
-	proxy := handler{public: &net.TCPAddr{IP: net.IPv4zero}}
+	proxy := newHandler(t.Context(), &net.TCPAddr{IP: net.IPv4zero})
 	var log diagnostics
-	front := httptest.NewServer(&proxy)
+	front := httptest.NewServer(proxy)
 	defer front.Close()
 	ctx, stop := context.WithTimeout(t.Context(), time.Minute)
 	done := make(chan struct{})
 	work := t.TempDir()
 	go func() {
 		defer close(done)
-		watch(ctx, root, work, &proxy, &log)
+		watch(ctx, root, work, proxy, &log)
 	}()
 	defer func() {
 		stop()
@@ -333,8 +333,14 @@ func TestWatchCoalescesPartialSaves(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var log diagnostics
-		go watch(ctx, dir, work, &handler{}, &log)
+		proxy := newHandler(ctx, nil)
+		go watch(ctx, dir, work, proxy, &log)
+		page := httptest.NewRecorder()
+		go proxy.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
 		advance(50 * time.Millisecond)
+		if page.Code != 503 || !strings.Contains(page.Body.String(), "tram dev terminal") {
+			t.Fatalf("first build failure got %d %q", page.Code, page.Body.String())
+		}
 
 		// The poll at 75ms lands between truncation and the final write.
 		advance(24 * time.Millisecond)
@@ -490,5 +496,72 @@ func TestReloadDisconnectsStreamsWhileHTTPDrains(t *testing.T) {
 			t.Error("retired app still running after HTTP drained")
 		}
 		h.retirements.Wait()
+	})
+}
+
+func TestFirstPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHandler(t.Context(), nil)
+		start := time.Now()
+		time.AfterFunc(2*time.Second, func() {
+			h.use(t.Context(), &child{proxy: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, r.URL.Path)
+			})})
+			close(h.firstBuild)
+		})
+		page := httptest.NewRecorder()
+		h.ServeHTTP(page, httptest.NewRequest("GET", "/posts", nil))
+		if page.Code != 200 || page.Body.String() != "/posts" || time.Since(start) != 2*time.Second {
+			t.Fatalf("first visit got %d %q after %v", page.Code, page.Body.String(), time.Since(start))
+		}
+	})
+}
+
+func TestFirstBuildWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		h := newHandler(ctx, nil)
+		start := time.Now()
+		get := func(name, value string) *http.Request {
+			req := httptest.NewRequest("GET", "/", nil)
+			req.Header.Set(name, value)
+			return req
+		}
+		for _, req := range []*http.Request{
+			httptest.NewRequest("POST", "/", nil),
+			httptest.NewRequest("GET", "/", strings.NewReader("body")),
+			get("Expect", "100-continue"),
+			get("Upgrade", "websocket"),
+			get("Connection", "keep-alive, Upgrade"),
+		} {
+			page := httptest.NewRecorder()
+			h.ServeHTTP(page, req)
+			if page.Code != 503 || time.Since(start) != 0 {
+				t.Fatalf("%s %v got %d after %v", req.Method, req.Header, page.Code, time.Since(start))
+			}
+		}
+
+		page := httptest.NewRecorder()
+		h.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+		if page.Code != 503 || time.Since(start) != 30*time.Second {
+			t.Fatalf("stuck build got %d after %v", page.Code, time.Since(start))
+		}
+
+		start = time.Now()
+		request, disconnect := context.WithTimeout(t.Context(), time.Second)
+		defer disconnect()
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(request, "GET", "/", nil))
+		if time.Since(start) != time.Second {
+			t.Fatalf("disconnected request took %v", time.Since(start))
+		}
+
+		start = time.Now()
+		time.AfterFunc(time.Second, stop)
+		page = httptest.NewRecorder()
+		h.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+		if page.Code != 503 || time.Since(start) != time.Second {
+			t.Fatalf("shutdown got %d after %v", page.Code, time.Since(start))
+		}
 	})
 }

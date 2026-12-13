@@ -208,18 +208,25 @@ func slowLiveSave(log string, save, written, end time.Time) string {
 func (s *server) awaitHeading(ctx context.Context, want string, starting bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// Opening the announced URL must work on the first request. Only an
+	// edit can legitimately serve the previous heading while it rebuilds.
+	if starting {
+		if err := s.get(ctx, "/posts", want); err != nil {
+			return fmt.Errorf("first request to the announced URL: %w", err)
+		}
+		return nil
+	}
 	for {
 		body, err := s.page(ctx, "/posts")
-		if err == nil && strings.Contains(body, want) {
-			return nil
-		}
-		// The listener can be ready before the first build finishes.
-		if err != nil && !starting {
+		if err != nil {
 			return err
+		}
+		if strings.Contains(body, want) {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("waiting for %q: %w", want, errors.Join(ctx.Err(), err))
+			return fmt.Errorf("waiting for %q: %w", want, ctx.Err())
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
