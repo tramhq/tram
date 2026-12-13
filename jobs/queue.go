@@ -80,10 +80,17 @@ func (q queue) claim(ctx context.Context) (delivery, error) {
 func (q queue) claimOn(ctx context.Context, tx *sql.Tx) (delivery, error) {
 	var d delivery
 	now := q.now()
+	// A PostgreSQL worker that waits for another claim can miss the next
+	// due message and sleep until the next poll. SQLite serializes writers.
+	lock := ""
+	if q.database.IsPostgres() {
+		// The claim changes no key. Keep it compatible with FOR KEY SHARE.
+		lock = " FOR NO KEY UPDATE SKIP LOCKED"
+	}
 	err := tx.QueryRowContext(ctx, `UPDATE _tram_mail
 		SET available_at = `+now+` + 60, attempts = attempts + 1
 		WHERE id = (SELECT id FROM _tram_mail WHERE queue = $1 AND available_at <= `+now+`
-			ORDER BY available_at, id LIMIT 1)
+			ORDER BY available_at, id LIMIT 1`+lock+`)
 		AND available_at <= `+now+`
 		RETURNING id, attempts, sender, recipient, subject, body`, q.name).
 		Scan(&d.id, &d.attempt, &d.message.From, &d.message.To, &d.message.Subject, &d.message.Text)

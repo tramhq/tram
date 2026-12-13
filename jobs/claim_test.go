@@ -135,3 +135,44 @@ func TestMailClaimsAfterSimultaneousPolls(t *testing.T) {
 		t.Fatal("expected both due messages in queue order")
 	}
 }
+
+func TestMailClaimSkipsLockedMessage(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	a := queue{open(t, url), mailQueue}
+	if !a.database.IsPostgres() {
+		t.Skip("PostgreSQL row locks")
+	}
+	must(t, db.Migrate(ctx, "", Schema))
+	b := queue{open(t, url), mailQueue}
+	for _, subject := range []string{"first", "second", "third"} {
+		enqueue(t, a, subject)
+	}
+	exec(t, a.database, "UPDATE _tram_mail SET available_at = 0")
+
+	// Keep the first claim provisional until the other worker runs out of work.
+	tx, err := a.database.BeginTx(ctx, nil)
+	must(t, err)
+	defer tx.Rollback()
+	first, err := a.claimOn(ctx, tx)
+	must(t, err)
+	if first.message != message("first") || first.attempt != 1 {
+		t.Fatal("expected the first message in ID order")
+	}
+	for _, subject := range []string{"second", "third"} {
+		d, err := b.claim(ctx)
+		must(t, err)
+		if d.message != message(subject) || d.attempt != 1 {
+			t.Fatalf("expected the first unlocked message %q, got %q on attempt %d", subject, d.message.Subject, d.attempt)
+		}
+		must(t, b.finish(ctx, d, true))
+	}
+	empty(t, b)
+
+	must(t, tx.Rollback())
+	recovered, err := b.claim(ctx)
+	must(t, err)
+	if recovered != first {
+		t.Fatal("rolling back the first claim changed the pending delivery")
+	}
+}
