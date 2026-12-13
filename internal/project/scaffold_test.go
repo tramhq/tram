@@ -61,6 +61,9 @@ func TestScaffoldWorkflow(t *testing.T) {
 	if !bytes.Contains(read(page), []byte(custom)) || !bytes.HasPrefix(read(ctrl), []byte("// Our customer controller.")) {
 		t.Fatal("lost hand-written edits")
 	}
+	// Both model names fit, but the conventional index name exceeds 63 bytes.
+	build("tool", "tram", "generate", "scaffold", "InternationalShippingCustomer", "name:string")
+	build("tool", "tram", "generate", "scaffold", "WarehouseDeliveryConfirmation", "international_shipping_customer:references", "description:string")
 	files := map[string][]byte{}
 	migrations, err := os.ReadDir(filepath.Join(dir, "db/migrate"))
 	if err != nil {
@@ -84,7 +87,31 @@ func TestScaffoldWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("apptest/fixtures_test.go", []byte(`package apptest
-import "testing"
+import (
+	"testing"
+
+	"github.com/tramhq/tram/apptest"
+)
+
+func TestNestedIndexes(t *testing.T) {
+	database := apptest.NewDatabase(t)
+	query := "SELECT group_concat(c.name, ',' ORDER BY c.seqno) FROM pragma_index_list($1) i JOIN pragma_index_info(i.name) c WHERE i.name = $2"
+	if database.IsPostgres() {
+		query = "SELECT string_agg(a.attname, ',' ORDER BY k.ord) FROM pg_index i " +
+			"CROSS JOIN unnest(i.indkey) WITH ORDINALITY k(num, ord) " +
+			"JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.num " +
+			"WHERE i.indrelid = $1::regclass AND i.indexrelid = $2::regclass"
+	}
+	for _, tc := range []struct{ table, index, columns string }{
+		{"items", "index_items_on_customer_id_and_id", "customer_id,id"},
+		{"warehouse_delivery_confirmations", "index_warehouse_delivery_confirmations_902cf218d982d146", "international_shipping_customer_id,id"},
+	} {
+		var got string
+		if err := database.QueryRowContext(t.Context(), query, tc.table, tc.index).Scan(&got); err != nil || got != tc.columns {
+			t.Errorf("index %s: want %s, got %q: %v", tc.index, tc.columns, got, err)
+		}
+	}
+}
 
 func TestItem(t *testing.T) {
 	s := New(t)

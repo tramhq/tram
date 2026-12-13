@@ -87,6 +87,23 @@ The scaffold creates a Go struct beside the HTML for editable input. Required in
 
 The [workflow test](internal/project/invoice_test.go) creates the two resources and checks account isolation and exact amounts. See [D80](DECISIONS.md#d80-scaffold-an-invoice-with-an-amount-in-cents) for the upgrade and browser trial. This example has public actions. Before using real data, [add sign-in](#add-sign-in-to-your-app) and check the signed-in user's access to the requested account in each action.
 
+### Check an index for one customer
+
+In a [new shop](#start-from-an-empty-directory), try these two resources.
+
+```sh
+go tool tram generate scaffold Customer name:string
+go tool tram generate scaffold Order customer:references description:string
+go tool tram db:migrate
+go tool tram test
+```
+
+Open the orders migration in `db/migrate`. After creating the table it calls `m.AddIndex("orders", "customer_id", "id")`. Follow `customer.Orders().Last(ctx)` and `All(ctx)` in `app/models/order_gen.go`. Both can use this index. [Compare plans for 50,000 orders](DECISIONS.md#try-a-customer-with-one-old-order). One customer can still have a long list.
+
+For an existing shop, inspect the database first. An index with the same leading columns may already serve both queries. If needed, add a new version like [the blog’s reply index](blog/db/migrate/2026121302_index_comments_by_post.go). For a name collision or a name longer than 63 bytes see `go doc github.com/tramhq/tram/db.Migrator.AddIndexAs`. Keep earlier versions intact. [Rehearse on a backup](#upgrade-an-installed-app), allow space for the index and stop writers before building it. The previous app can use the new index. [An older migrator](#when-a-build-lacks-an-applied-migration) stops at an unknown version.
+
+Run `go tool tram db:migrate`, `go tool tram generate --check` and `go tool tram test`. Regeneration alone cannot add an index. Check the actual keys in the database. In a framework checkout run [the generated shop test](internal/project/scaffold_test.go) with `go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'` on both [test databases](#checks).
+
 ### Find a scaffold that Go skipped
 
 In a new app try `go tool tram generate scaffold BookingWindow title:string`. The URL is `/booking_windows`. The controller is `app/controllers/booking-windows.go`. Go treats a final `_windows.go` as a build constraint, so Tram uses a hyphen there. Ordinary names like `app/models/booking_window.go` stay the same. [The starter test](cmd/tram/main_test.go) adds a nested resource and checks both builds.

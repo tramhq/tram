@@ -9,7 +9,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | Question | Read first |
 | --- | --- |
 | Can I change the views? | [Required feel](#d30-views-are-written-as-html-escaped-by-default) · [compiler choice](#d36-compiled-html-views) · [conditions](#d76-give-a-view-one-condition-for-two-outcomes) |
-| What does the app own? | [Regeneration](#d34-regeneration-inputs-and-ownership) · [stale builds](#d42-migrate-regenerate-and-test-from-the-app-root) · [scaffolds](#d45-seed-editable-resources-before-migration) · [saved addresses](#d135-keep-a-saved-address-with-one-record) · [Go filenames](#d120-keep-scaffold-files-in-the-go-build) |
+| What does the app own? | [Regeneration](#d34-regeneration-inputs-and-ownership) · [stale builds](#d42-migrate-regenerate-and-test-from-the-app-root) · [scaffolds](#d45-seed-editable-resources-before-migration) · [nested indexes](#d138-index-the-orders-belonging-to-one-customer) · [saved addresses](#d135-keep-a-saved-address-with-one-record) · [Go filenames](#d120-keep-scaffold-files-in-the-go-build) |
 | Which action handles a request? | [CLI help](#d102-find-the-right-command-in-a-broken-app) · [generated registrations](#d116-register-each-resource-in-its-own-function) · [error logs](#d103-diagnose-an-action-without-logging-its-inputs) · [pending routes](#d97-read-the-routes-of-a-broken-app) · [path helpers](#d2-path-helpers-and-router-wiring-are-separate-packages) · [public URLs](#d109-choose-a-public-path-without-renaming-the-model) · [bookmarks](#d69-give-an-existing-bookmark-a-typed-route) |
 | Where does data access live? | [Model field order](#d131-keep-field-meanings-across-branches) · [Queries](#d31-the-query-surface) · [validation](#d40-validate-create-parameters-in-the-model-package) · [transactions](#d54-pass-the-transaction-to-the-same-model-methods) · [row locks](#d133-keep-guest-replies-out-of-the-post-history) · [amounts](#d80-scaffold-an-invoice-with-an-amount-in-cents) |
 | How do I change a table or recover a migration? | [Merged migrations](#d130-keep-a-fresh-install-in-step-with-an-upgrade) · [Add a column](#d119-add-a-column-after-the-migrations-the-app-registered) · [Keep IDs](#d121-keep-older-links-valid-on-an-existing-table) · [Upgrade a parent](#d136-upgrade-a-parent-with-replies-and-files) · [Status](#d111-inspect-migration-status-in-a-broken-app) · [History checks](#d126-use-the-checked-migration-history) · [SQLite path](#d110-open-the-selected-sqlite-file) · [older build](#d107-stop-an-older-build-before-it-migrates) · [rollback with queued replies](#d113-keep-saves-and-pending-replies-across-a-rollback) · [existing data](#protect-the-existing-database-on-first-migration) · [rejected fields](#d92-retry-a-rejected-migration) · [model names](#d93-reserve-generated-package-names-before-recording-a-new-table) |
@@ -1001,6 +1001,8 @@ Use the standard library to parse the query separately from form bodies. Share a
 In a separate browser trial, revisiting either author page after sign-out returned 401. Public pages still worked. The deployment check used copies, including two editors and an old post without an account. The regular Chrome check now [visits the signed-in list](internal/check/authors.go), verifies the new title and signs out. Removing the link made it fail.
 
 ## D74. Find one author's posts by account and position
+
+**Update.** [D138](#d138-index-the-orders-belonging-to-one-customer) uses the same column order for new nested scaffolds.
 
 **Decision for the [blog migration](blog/db/migrate/2026121104_index_posts_by_author.go).** Use `m.AddIndex("posts", "author_id", "id")` in its own migration. Choose a conventional name from the table and column names. Validate the identifiers and the full name before running SQL. Reject unknown or repeated columns, empty lists and an existing index with the same name. The index adds no fields to the Go model, so the generator's column description stays unchanged. Check the actual index and column order on both engines, including after a failed migration and retry.
 
@@ -2253,3 +2255,54 @@ A maintainer followed the app guide and the posts example to page the web route 
 [Repeat the uneven workload](README.md#open-a-busy-monthly-archive). With 400,046 rows, a PostgreSQL 17 run took 5,013 shared buffer hits on page one and four on page two. It returned 21 summaries each time. Replaying the two SQLite date queries returned 25,044 and 24 rows. An independent count at the driver saw just 25,021 and 22 consumed. Both pages fetched 20 titles.
 
 **Keep the limits visible.** A date index helped sparse months in a different SQLite trial, but raised visits on page two from 41 to 25,061. Adding ID to that index increased storage without fixing the first-page PostgreSQL scan in that trial. Leave the schema alone. No scan, byte or latency guarantee. A malformed date after the web page stops can still fail a later visit or the entire export. The [command tests](blog/internal/archive/export_test.go) require zero output on that error. Follows from sections 1, 4, 5 and 13.
+
+## D138. Index the orders belonging to one customer
+
+**Extend [D74](#d74-find-one-authors-posts-by-account-and-position) to a [new nested scaffold](internal/generate/seed/migration.tmpl).** For `Order customer:references description:string`, end the migration with this line after creating the table.
+
+```go
+return m.AddIndex("orders", "customer_id", "id")
+```
+
+The [association](internal/generate/model.go.tmpl) knows both the parent and the order. `customer.Orders().All(ctx)` reads in ID order. `Last(ctx)` starts at the other end. Neither should need to walk other customers’ purchases. The same leading column lets the database find references before deleting a customer. [GitLab saw deletion incidents](https://docs.gitlab.com/development/database/foreign_keys/#indexes) when the database had to scan for children.
+
+**Try one quiet customer.** A maintainer working from a generated shop added one migration. The app guide described unique indexes. Finding the ordinary index took `go doc` and judging it took a query plan. [Rails adds an index by default](https://api.rubyonrails.org/classes/ActiveRecord/ConnectionAdapters/SchemaStatements.html#method-i-add_reference). A single column helped `All`, but on PostgreSQL 17 `Last` still walked the primary key backwards past 49,999 other orders. With the pair, buffer hits for `Last` fell from 790 to three. SQLite could already use the row ID order within a customer index. Use the pair on both databases to keep one migration.
+
+**What does it cost?** Start with a quiet customer, one with no orders and 500 others. Create 50,000 orders in one transaction. Give just the first to the quiet customer and cycle through the 500 for the others. Use `Synthetic parcel` as the description. Compare separate fresh shops without an index, with just the customer and with the pair. Measure before `ANALYZE`, then inspect the plans. On SQLite the single and paired indexes added 548 and 716 KiB to the in-memory database. On PostgreSQL 17 they added 464 and 1,952 KiB to the orders relation including indexes. Each insert must maintain the index. These observations describe this fixture. The optimizer can choose another plan. The [generated list](internal/generate/seed/controller.tmpl) still loads every order belonging to that customer.
+
+### Try a customer with one old order
+
+Use an empty disposable shop from [the walkthrough](README.md#check-an-index-for-one-customer). This version of the trial uses explicit IDs to repeat the distribution. Run in a single PostgreSQL session. On SQLite omit both `OVERRIDING SYSTEM VALUE` clauses and use `EXPLAIN QUERY PLAN` in place of `EXPLAIN (ANALYZE, BUFFERS)`.
+
+```sql
+BEGIN;
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<502)
+INSERT INTO customers(id, name) OVERRIDING SYSTEM VALUE
+SELECT i, 'Shop' FROM n;
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<50000)
+INSERT INTO orders(id, customer_id, description) OVERRIDING SYSTEM VALUE
+SELECT i, CASE WHEN i=1 THEN 1 ELSE 3+(i-1)%500 END, 'Synthetic parcel' FROM n;
+ANALYZE orders;
+
+EXPLAIN (ANALYZE, BUFFERS) SELECT id, created_at, customer_id, description, updated_at
+FROM orders WHERE customer_id=1 ORDER BY id;
+EXPLAIN (ANALYZE, BUFFERS) SELECT id, created_at, customer_id, description, updated_at
+FROM orders WHERE customer_id=1 ORDER BY id DESC LIMIT 1;
+
+DROP INDEX index_orders_on_customer_id_and_id;
+CREATE INDEX by_customer ON orders(customer_id);
+-- Repeat both EXPLAIN statements here.
+DROP INDEX by_customer;
+-- Repeat both EXPLAIN statements again.
+ROLLBACK;
+```
+
+On PostgreSQL 17 the standalone customer index again left `Last` discarding 49,999 rows. SQLite searched by customer with either index and scanned without one. Check the results and plans for the two queries separately. Discard the shop.
+
+### Name the index once
+
+Keep the familiar `index_orders_on_customer_id_and_id` where possible. Two migrations for `Order users_on_account:references` and `OrdersOnUser account:references` both wanted `index_orders_on_users_on_account_id_and_id`. Even the first key alone for a warehouse delivery confirmation and an international shipping customer exceeded 63 bytes. [Rails shortens long names with a digest](https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/schema_statements.rb#L1701). The first draft used a digest only for a long name or a table containing `_on_`. A fresh shop with both examples passed. But an existing shop that had followed D74 already had the conventional index on `orders_on_users`. The new orders migration failed on both databases. Rollback kept the existing order and an explicit name worked on retry.
+
+Use a short name for either side of that ambiguity. When the conventional name exceeds 63 bytes or the part after `index_` has more than one `_on_` including overlaps, [generate](internal/generate/scaffold.go) a readable table prefix and 16 hex digits from SHA-256 of the table and parent key separated by a zero byte. Write the result in `m.AddIndexAs`. A duplicate still stops the migration. The [explicit name](db/table.go) also gives an app a way to resolve a real conflict. Leave existing `AddIndex` and hand-written tables alone.
+
+**Upgrade.** [Inspect an existing shop](README.md#check-an-index-for-one-customer). Keep previous migrations and add a later version only if the needed index is absent. An index changes neither generated columns nor existing readers. Check the physical keys because the column dump cannot show a missing index. A failure must roll back creation and leave the version pending. [Test a scaffold](internal/project/scaffold_test.go) on each engine. [Test duplicate names and retry](db/index_test.go). Follows from sections 1, 4, 5, 6 and 13.
