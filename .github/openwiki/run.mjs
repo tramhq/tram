@@ -12,7 +12,7 @@ const jobs = requests()
 const ids = jobs.map(job => job.custom_id)
 const id = BATCH_ID || await submit(jobs)
 if (!/^msgbatch_[A-Za-z0-9_-]+$/.test(id)) throw Error('Invalid batch ID')
-const receipt = `Opus 5.5 high · ${ids.length} pages · batch ${id}. To resume, use Run workflow with this batch ID.`
+const receipt = `Request plan · Opus 5.5 ${jobs[0].params.output_config.effort} · ${ids.length} pages · batch ${id}. To resume, use Run workflow with this batch ID.`
 console.log(receipt)
 appendFileSync(GITHUB_STEP_SUMMARY, receipt + '\n')
 

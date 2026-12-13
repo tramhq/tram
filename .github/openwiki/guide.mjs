@@ -44,8 +44,8 @@ export function requests() {
     const content = JSON.stringify({title: page.title, task: page.purpose, files})
     if (Buffer.byteLength(content) > 200_000) throw Error('Review input size for ' + page.path)
     const params = {
-      model: 'claude-opus-5-5', max_tokens: 8192, system,
-      output_config: {effort: 'high', format: {type: 'json_schema', schema: schema(page.sources)}},
+      model: 'claude-opus-5-5', max_tokens: 64_000, system,
+      output_config: {effort: 'xhigh', format: {type: 'json_schema', schema: schema(page.sources)}},
       messages: [{role: 'user', content}],
     }
     const hash = createHash('sha256').update(JSON.stringify(params)).digest('hex').slice(0, 32)
