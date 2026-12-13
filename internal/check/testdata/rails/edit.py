@@ -1,4 +1,4 @@
-"""Replay a single-writer title handoff on SQLite and PostgreSQL. Run from the repo root."""
+"""Replay a title handoff and an interrupted edit on SQLite and PostgreSQL. Run from the repo root."""
 from datetime import datetime, timedelta, timezone
 import html
 import json
@@ -6,6 +6,7 @@ import os
 from operator import itemgetter
 from pathlib import Path
 import re
+import select
 import subprocess
 import sys
 import tempfile
@@ -93,7 +94,7 @@ def replay(work, fixture, pg):
             check("after archive")
             print("January 2018", path, "Rails 200", repr(post["title"]), "draft 404", flush=True)
 
-        # Each Rails call returns after commit. Each Go process exits before the next action.
+        # Only the four interruption cases below overlap edits.
         def correct(writer, revision, title, expected, actor=1, id=1):
             data = dict(id=id, actor_id=actor, lock_version=revision, title=title)
             label = f"{writer} post {id} revision {revision} by {actor} {title!r}"
@@ -158,12 +159,49 @@ def replay(work, fixture, pg):
         retry("Rails", 7, "Homeward ferry")
         archive()
 
+        # Pause a writer after the lookup. Let the other one commit first.
+        def interrupt_go(submitted, rails_title):
+            revision = post["lock_version"]
+            data = dict(id=1, actor_id=2, lock_version=submitted, title="Late crossing")
+            with subprocess.Popen([work/"editor", "--pause-after-read"], cwd=work,
+                                  env={**os.environ, **editor}, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+                try:
+                    print(json.dumps(data), file=process.stdin, flush=True)
+                    if not select.select([process.stdout], [], [], 10)[0]:
+                        raise SystemExit("Timed out waiting for Go to read the post")
+                    equal(os.read(process.stdout.fileno(), 64), f"{revision}\n".encode(), "Go read before Rails")
+                    correct("Rails", revision, rails_title, "saved", actor=2)
+                    out, err = process.communicate("resume\n", timeout=10)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                check("after interrupted Go edit")
+                equal((process.returncode, out, err), (0, '"stale"\n', ""), "interrupted Go edit")
+
+        def interrupt_rails(submitted, go_title):
+            revision = post["lock_version"]
+            data = dict(id=1, actor_id=2, lock_version=submitted, title="Late return")
+            equal(rails("pause_after_read", data), revision, "Rails read before Go")
+            correct("Go", revision, go_title, "saved", actor=2)
+            outcome = rails("resume")
+            check("after interrupted Rails edit")
+            equal(outcome, "stale", "interrupted Rails edit")
+
+        # Try a current revision and a revision that only matches after the other writer saves.
+        interrupt_go(8, "Ferry at dusk")
+        interrupt_rails(10, "Ferry at dawn")
+        interrupt_go(11, "Morning crossing")
+        interrupt_rails(11, "Homeward crossing")
+        print("Both writers rejected interrupted edits without changing history", flush=True)
+        archive()
+
         # Probe the editor separately from the request we choose to keep on Rails.
-        correct("Go", 8, "Go\0probe", "invalid", actor=2)
+        correct("Go", 12, "Go\0probe", "invalid", actor=2)
         title = "Night\0crossing"
         writer = writer_for(title)
         equal(writer, "Rails", "embedded null byte")
-        correct(writer, 8, title, "argument_error" if pg else "saved", actor=2)
+        correct(writer, 12, title, "argument_error" if pg else "saved", actor=2)
         print("Rails rejected the null byte" if pg else "Rails saved the null byte", flush=True)
         print("PostgreSQL" if pg else "SQLite", "Rails → Go → Rails OK", flush=True)
 
