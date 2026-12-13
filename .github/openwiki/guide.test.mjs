@@ -4,12 +4,13 @@ import { requests, plan, pagesFrom } from './guide.mjs'
 
 const jobs = requests()
 const ids = jobs.map(job => job.custom_id)
-test('one independent high-effort request per page with a bounded source set', () => {
+test('one independent Opus 5.5 xhigh request per page with a bounded source set', () => {
   assert.equal(new Set(ids).size, plan.length)
   assert.equal(plan[0].path, 'quickstart.md')
   for (const {params} of jobs) {
     assert.equal(params.model, 'claude-opus-5-5')
-    assert.equal(params.output_config.effort, 'high')
+    assert.equal(params.max_tokens, 64_000)
+    assert.equal(params.output_config.effort, 'xhigh')
     assert.equal(params.output_config.format.type, 'json_schema')
     assert.ok(!params.stream)
   }
