@@ -1587,6 +1587,12 @@ Removing only the URL would leave the driver message. Wrapping every database er
 
 The live reply check faces the same tradeoff. A browser reported a failed 422 after the response headers. A truncated body and an intentional cancellation both produced that report. Include the elapsed time, cancellation bit and [a short list of known browser error codes](internal/check/live.go) when a matching fetch fails. Treat any other text as unknown. Keep the same wait and assertions. These changes cover two specific diagnostics. They do not filter application logging, panic output, proxy messages, validation text sent to the caller or every browser error. Follows from sections 1, 4 and 5.
 
+### Finish copying the response
+
+[An interrupted validation page](DEV_LOOP.md#finish-a-validation-response-in-development) made an empty reply look as if nothing had happened. For a positive `Content-Length`, the [development proxy](internal/dev/child.go) now forwards through `io.LimitReader` and retains the original closer. Go’s server has already bounded the request. The outgoing transport can check for extra bytes without reading the incoming body after it closes. Unknown lengths still stream as before.
+
+[The regression](internal/dev/child_test.go) controls when the app starts and finishes the response. Enabling [full duplex](https://pkg.go.dev/net/http#ResponseController.EnableFullDuplex) also passed the trial, but changes how the server handles an early response during an upload. Buffering would delay large requests. Retrying a submitted form could write twice. Keep the check on the real response, including the body. Use the updated CLI. No app changes or regeneration needed.
+
 ## D104. Keep a private reading list
 
 **Confirmed.** A new maintainer working from the app guide and an installed dependency could add a save button and a list. A button on the publication page can take the author away from unfinished writing. Returning every saved title also grows without a bound. Use [a link on a signed-in post](blog/app/views/posts/show.html) and [a separate confirmation form](blog/app/views/saves/index.html) for saving or removing. One more click keeps private state out of the public reply stream and avoids a bookmark query on each post. The list has no post editor.

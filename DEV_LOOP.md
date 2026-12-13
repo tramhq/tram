@@ -2242,3 +2242,22 @@ From an empty directory to a saved browser reply took 3.944 seconds with the mat
 | New app | — | — | 450 / 465 | 457 / 465 |
 
 From an empty directory to a saved browser reply took 3.838 seconds with the matching CLI already installed.
+
+## Finish a validation response in development
+
+[On the first run of PR 67](https://github.com/tramhq/tram/actions/runs/49173275148/job/151268818367), the race detector passed. In Phase 3, Chrome submitted a blank reply through `tram dev` with SQLite and the database cache. HTTP 422 arrived. The proxy reported a closed connection while copying the body. [The browser diagnostic](DECISIONS.md#d103-diagnose-an-action-without-logging-its-inputs) reported an incomplete chunked response after 9 ms without cancellation. The original form remained after five seconds. [The same job passed on the unchanged merge](https://github.com/tramhq/tram/actions/runs/49173275148/job/151270948445).
+
+Reproduce the ordering with `go test -count=1 ./internal/dev -run '^TestChildProxyCompletesValidationResponse$'`. Let the app receive the full eight bytes. Hold the transport’s read for extra bytes until the client receives the headers. In Go 1.27.5 the HTTP server can close the request body on flushing the response. Reading it again can cause the transport to close the app connection before it finishes copying the page.
+
+In a separate Chrome trial, all 12 ordinary blank replies passed on the old proxy. Pausing the extra read and delaying the response copy by 6 ms reproduced the reported failure. The proxy received 3,917 of 4,140 bytes. With [the change](internal/dev/child.go), all 4,140 arrived, Chrome replaced the form and the POST finished in 9 ms. This reproduces a cause consistent with the hosted failure. The original scheduling is unknown.
+
+## Timing a validation response fix
+
+[Check the whole validation page](#finish-a-validation-response-in-development). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 539 / 566 | 590 / 624 | 588 / 595 | 616 / 702 |
+| New app | — | — | 448 / 504 | 443 / 481 |
+
+From an empty directory to a saved browser reply took 3.722 seconds with the matching CLI already installed.

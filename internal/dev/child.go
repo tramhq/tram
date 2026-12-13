@@ -225,11 +225,7 @@ func (c *child) start(ctx context.Context, dir, binary string, public net.Addr, 
 
 	select {
 	case addr := <-ready:
-		c.proxy = &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
-			// Change the destination only. Browser origin checks need the
-			// Host the user actually visited, including the public port.
-			r.Out.URL.Scheme, r.Out.URL.Host = "http", addr
-		}}
+		c.proxy = childProxy(addr)
 		return nil
 	case err := <-c.done:
 		cancel()
@@ -243,4 +239,23 @@ func (c *child) start(ctx context.Context, dir, binary string, public net.Addr, 
 		<-c.done
 		return ctx.Err()
 	}
+}
+
+func childProxy(addr string) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		// Keep the original Host. Browser origin checks need the
+		// address the user actually visited, including the public port.
+		r.Out.URL.Scheme, r.Out.URL.Host = "http", addr
+
+		// The server already enforces Content-Length. After the last byte,
+		// a response flush can close the incoming body before the transport
+		// checks for extra data. Reading it again can abort a valid response.
+		if n := r.Out.ContentLength; n > 0 {
+			body := r.Out.Body
+			r.Out.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.LimitReader(body, n), body}
+		}
+	}}
 }
