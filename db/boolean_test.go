@@ -28,7 +28,7 @@ func TestBooleanMigration(t *testing.T) {
 			labels := []string{"old writer"}
 			if start == "upgrade" {
 				labels = append(labels, "existing")
-				if err := applySteps(ctx, d, []migration{create}, true); err != nil {
+				if err := applySteps(ctx, d, []migration{create}, nil, true); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := d.ExecContext(ctx, oldInsert, "existing", true); err != nil {
@@ -36,7 +36,7 @@ func TestBooleanMigration(t *testing.T) {
 				}
 			}
 			for range 2 {
-				if err := applySteps(ctx, d, []migration{create, add}, true); err != nil {
+				if err := applySteps(ctx, d, []migration{create, add}, nil, true); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -96,7 +96,7 @@ func TestBooleanMigrationRetry(t *testing.T) {
 	create := migration{"01", func(m *Migrator) error {
 		return m.CreateTable("posts", func(t *Table) { t.String("title").Null(false) })
 	}}
-	if err := applySteps(ctx, d, []migration{create}, true); err != nil {
+	if err := applySteps(ctx, d, []migration{create}, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	runSQL(t, d, "INSERT INTO posts (title) VALUES ('saved')")
@@ -109,7 +109,7 @@ func TestBooleanMigrationRetry(t *testing.T) {
 			}
 			return up(m)
 		}}
-		err := applySteps(ctx, d, []migration{create, broken}, true)
+		err := applySteps(ctx, d, []migration{create, broken}, nil, true)
 		if err == nil || !strings.Contains(err.Error(), reason) {
 			t.Fatalf("expected %q, got %v", reason, err)
 		}
@@ -132,7 +132,7 @@ func TestBooleanMigrationRetry(t *testing.T) {
 	reject(func(m *Migrator) error {
 		return m.addColumn("posts", "hidden", "BOOLEAN NOT NULL DEFAULT TRUE")
 	}, "unsupported column type or default")
-	if err := applySteps(ctx, d, []migration{create, add}, true); err != nil {
+	if err := applySteps(ctx, d, []migration{create, add}, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	var closed bool
