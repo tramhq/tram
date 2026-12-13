@@ -1943,3 +1943,14 @@ The [column generator](DECISIONS.md#d119-add-a-column-after-the-migrations-the-a
 | Isolated repeat | New app | — | — | 452 / 465 | 450 / 458 |
 
 All 60 saves passed. The first run overlapped setup of a local database service. The unchanged repeat ran alone. From an empty directory to a saved browser reply took 3.190 seconds, then 2.988 seconds. These times exclude installing the CLI.
+
+### Checking attachment deletion on PostgreSQL 18
+
+The [attachment test](blog/db/setup/attachments_test.go) accepts the [new error for a restricted delete](https://www.postgresql.org/docs/18/release-18.html) as well as the previous one. The same WSL2 commands and setup as above passed all 30 edits on the first run. Median / worst milliseconds over five saves each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 589 / 606 | 591 / 605 | 603 / 611 | 600 / 624 |
+| New app | — | — | 446 / 471 | 450 / 453 |
+
+From an empty directory to a saved browser reply took 3.016 seconds with the matching CLI already installed.

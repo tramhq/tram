@@ -57,7 +57,9 @@ func TestAttachmentPreventsPostDeletion(t *testing.T) {
 func foreignKeyViolation(err error) bool {
 	var postgres interface{ SQLState() string }
 	if errors.As(err, &postgres) {
-		return postgres.SQLState() == "23503"
+		// PostgreSQL 18 changed ON DELETE RESTRICT from 23503 to 23001.
+		state := postgres.SQLState()
+		return state == "23503" || state == "23001"
 	}
 	// SQLite implements ON DELETE RESTRICT with a trigger. Its code alone
 	// would also match unrelated trigger failures.
