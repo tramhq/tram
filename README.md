@@ -635,7 +635,9 @@ Starting a version with `jobs.Cron` for that name resumes recurrence. In the blo
 
 Leave `go tool tram dev` running. Change “New post” in [the index view](blog/app/views/posts/index.html), save and refresh the posts page. Change “Posts” in [the controller](blog/app/controllers/posts.go) to change the page title. The address stays the same.
 
-Try a typo in a field name. The terminal shows the error and the last working page remains available. Save the correction and refresh. Before the first working build, the server returns HTTP 503. The server watches Go sources, HTML views, the schema dump and Go module files. It skips tests, generated Go and the app’s default upload directory, `var/storage/`. Custom storage paths inside the app may still be scanned. Run migrations explicitly.
+Try a typo in a field name. The terminal shows the error and the last working page remains available. Save the correction and refresh. If the first build fails, the server returns HTTP 503. The server watches Go sources, HTML views, the schema dump and Go module files. It skips tests, generated Go and the app’s default upload directory, `var/storage/`. Custom storage paths inside the app may still be scanned. Run migrations explicitly.
+
+Save another change while Go is compiling. If [the watcher](DECISIONS.md#keep-overlapping-saves-out-of-a-running-app) sees that a build is already out of date, it keeps the last working app and builds again. On the first visit the page can wait up to 30 seconds. If you supply your own `-overlay` in `GOFLAGS`, Go uses it in place of Tram’s private source copies. Finish the build before saving again in that case.
 
 On WSL2, keep your app on the Linux filesystem. When Go cannot find the optional `gccgo` compiler, `tram dev` can [avoid repeated Windows drive searches](DECISIONS.md#d29-linux-is-the-reference-environment) during rebuilds. It keeps your shell and the running app’s environment intact. Restart `tram dev` after changing toolchain settings.
 
