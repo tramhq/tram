@@ -9,10 +9,11 @@ import (
 )
 
 type Comment struct {
+	_         struct{} // Use named fields. Migrations can change their order.
 	ID        int64
-	PostID    int64
 	Body      string
 	CreatedAt time.Time
+	PostID    int64
 	UpdatedAt time.Time
 }
 
@@ -23,14 +24,16 @@ type CommentQuery struct {
 func (p Post) Comments() CommentQuery { return CommentQuery{postID: p.ID} }
 
 type CommentParams struct {
+	_    struct{} // Use named fields. Migrations can change their order.
 	Body string
 }
 
-const commentColumns = `"id", "post_id", "body", "created_at", "updated_at"`
+// Use commentProjection with readCommentProjection. SELECT * can return a different column order.
+const commentProjection = `"id", "body", "created_at", "post_id", "updated_at"`
 
-func scanComment(row db.Scanner) (Comment, error) {
+func readCommentProjection(row db.Scanner) (Comment, error) {
 	var c Comment
-	err := row.Scan(&c.ID, &c.PostID, &c.Body, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.Body, &c.CreatedAt, &c.PostID, &c.UpdatedAt)
 	return c, err
 }
 
@@ -41,20 +44,20 @@ func (q CommentQuery) Create(ctx db.Context, params CommentParams) (Comment, err
 	if err := db.ValidateText(params.Body); err != nil {
 		return Comment{}, err
 	}
-	return scanComment(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "comments" ("post_id", "body") VALUES ($1, $2) RETURNING `+commentColumns, q.postID, params.Body))
+	return readCommentProjection(ctx.DB().QueryRowContext(ctx,
+		`INSERT INTO "comments" ("body", "post_id") VALUES ($1, $2) RETURNING `+commentProjection, params.Body, q.postID))
 }
 
 func (q CommentQuery) Last(ctx db.Context) (Comment, error) {
-	return scanComment(ctx.DB().QueryRowContext(ctx,
-		`SELECT `+commentColumns+` FROM "comments" WHERE "post_id" = $1 ORDER BY id DESC LIMIT 1`, q.postID))
+	return readCommentProjection(ctx.DB().QueryRowContext(ctx,
+		`SELECT `+commentProjection+` FROM "comments" WHERE "post_id" = $1 ORDER BY id DESC LIMIT 1`, q.postID))
 }
 
 func (q CommentQuery) All(ctx db.Context) ([]Comment, error) {
 	rows, err := ctx.DB().QueryContext(ctx,
-		`SELECT `+commentColumns+` FROM "comments" WHERE "post_id" = $1 ORDER BY id`, q.postID)
+		`SELECT `+commentProjection+` FROM "comments" WHERE "post_id" = $1 ORDER BY id`, q.postID)
 	if err != nil {
 		return nil, err
 	}
-	return db.Collect(rows, scanComment)
+	return db.Collect(rows, readCommentProjection)
 }

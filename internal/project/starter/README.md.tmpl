@@ -184,7 +184,9 @@ Here `postParams` and `commentParams` contain the permitted values. If the actio
 
 ## Upgrade Tram
 
-Skip these steps if `go.mod` uses `replace` for a local Tram checkout. Back up the database and uploads together. On a development copy, set `TRAM_VERSION` to a version or commit.
+Stop every `tram dev` process watching this checkout before upgrading or switching back. An old watcher can regenerate models with the wrong tool. After testing, restart with `go tool tram dev`.
+
+For a local Tram checkout in `replace`, keep the prior checkout available and point `replace` at the revision you want to test. Skip the `go get` command and continue with `go mod tidy` and regeneration below. For a versioned dependency, set `TRAM_VERSION` to a version or commit. In both cases, back up the database and uploads together and work on a development copy.
 
 ```sh
 go get "github.com/tramhq/tram@${TRAM_VERSION:?set TRAM_VERSION}"
@@ -195,6 +197,10 @@ Choose the regeneration step by who owns the schema.
 
 * **Tram owns the schema.** Check `DATABASE_URL` points at your development copy, then run `go tool tram db:migrate`.
 * **This app only reads another app’s tables.** Leave `DATABASE_URL` and any source connection settings unset. Run `go tool tram generate`. It uses the checked-in schema and does not contact the source.
+
+A new nonempty `db/schema.json` includes `"$tram": 2`. If an older tool reports that it cannot read a number as a column list, keep the marker. Stop the watcher and regenerate with the app’s pinned tool. To switch back, restore the previous tool, schema dump and generated files together. Check any records written while versions were mixed.
+
+In model code, name the fields, for example `PostParams{Title: "June issue", Body: "Plant now"}` for a post with those two fields. Old positional calls can fail to compile after regeneration. Check the old definition before naming each value. If a custom query used `postColumns` or `scanPost`, use `postProjection` and `readPostProjection` together. The generated model shows the pair. Database columns can be in a different order. Avoid `SELECT *` and `RETURNING *` here.
 
 Finish the upgrade and run the app tests.
 

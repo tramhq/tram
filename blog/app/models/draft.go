@@ -24,8 +24,8 @@ func (p DraftParams) Validate() error {
 
 // ForAuthor returns an empty workspace at revision zero before the first save.
 func (DraftQuery) ForAuthor(ctx db.Context, authorID string) (Draft, error) {
-	draft, err := scanDraft(ctx.DB().QueryRowContext(ctx,
-		`SELECT `+draftColumns+` FROM drafts WHERE author_id = $1`, authorID))
+	draft, err := readDraftProjection(ctx.DB().QueryRowContext(ctx,
+		`SELECT `+draftProjection+` FROM drafts WHERE author_id = $1`, authorID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Draft{}, nil
 	}

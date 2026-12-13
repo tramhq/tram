@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -32,18 +31,43 @@ func TestGrowthChanges(t *testing.T) {
 }
 
 func TestReadingSchema(t *testing.T) {
-	const before = `{"posts":[{"name":"title","type":"text"}],"note01s":[{"name":"id","type":"integer"}]}`
+	const before = `{"$tram":2,"posts":[
+		{"name":"id","type":"integer","primary_key":true},
+		{"name":"body","type":"text"},
+		{"name":"created_at","type":"timestamp","default":"CURRENT_TIMESTAMP"},
+		{"name":"title","type":"text"},
+		{"name":"updated_at","type":"timestamp","default":"CURRENT_TIMESTAMP"}
+	],"note01s":[{"name":"id","type":"integer"}]}`
 	want, err := readingSchema(before, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got map[string][]schema.Column
-	if err := json.Unmarshal([]byte(want), &got); err != nil {
+	if !strings.Contains(want, `"$tram": 2,`) {
+		t.Fatal(want)
+	}
+	got, err := schema.Decode([]byte(want))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got["posts"], []schema.Column{{Name: "title", Type: "text"}, {Name: "reading_minutes", Type: "integer", Default: "0"}}) ||
+	posts := []schema.Column{
+		{Name: "id", Type: "integer", PrimaryKey: true},
+		{Name: "body", Type: "text"},
+		{Name: "created_at", Type: "timestamp", Default: "CURRENT_TIMESTAMP"},
+		{Name: "reading_minutes", Type: "integer", Default: "0"},
+		{Name: "title", Type: "text"},
+		{Name: "updated_at", Type: "timestamp", Default: "CURRENT_TIMESTAMP"},
+	}
+	if !slices.Equal(got["posts"], posts) ||
 		!slices.Equal(got["note01s"], []schema.Column{{Name: "id", Type: "integer"}}) {
 		t.Fatalf("unexpected schema %s", want)
+	}
+	for _, marker := range []string{"", `"version":2,`, `"$tram":1,`} {
+		if _, err := readingSchema(strings.Replace(before, `"$tram":2,`, marker, 1), 2); err == nil {
+			t.Errorf("accepted marker %q", marker)
+		}
+	}
+	if _, err := readingSchema(`{"$tram":2,"posts":[]}`, 1); err == nil {
+		t.Fatal("accepted missing posts.title")
 	}
 	if _, err := readingSchema(before, 32); err == nil {
 		t.Fatal("accepted undersized app")

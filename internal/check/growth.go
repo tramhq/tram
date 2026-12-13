@@ -142,14 +142,31 @@ func growPost(ctx context.Context, dir, tram string, edited map[string]string, n
 }
 
 func readingSchema(before string, n int) (string, error) {
-	var tables map[string][]schema.Column
+	var tables map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(before), &tables); err != nil {
 		return "", err
 	}
-	if len(tables) != n || tables["posts"] == nil {
-		return "", fmt.Errorf("expected %d tables including posts, got %d", n, len(tables))
+	if string(tables["$tram"]) != "2" {
+		return "", errors.New("expected schema version 2")
 	}
-	tables["posts"] = append(tables["posts"], schema.Column{Name: "reading_minutes", Type: "integer", Default: "0"})
+	if len(tables) != n+1 || tables["posts"] == nil {
+		return "", fmt.Errorf("expected %d tables including posts, got %d", n, len(tables)-1)
+	}
+	// Predict the scaffold's new field position independently of the dumper.
+	var posts []schema.Column
+	if err := json.Unmarshal(tables["posts"], &posts); err != nil {
+		return "", err
+	}
+	title := slices.IndexFunc(posts, func(c schema.Column) bool { return c.Name == "title" })
+	if title < 0 {
+		return "", errors.New("expected posts.title in scaffold")
+	}
+	posts = slices.Insert(posts, title, schema.Column{Name: "reading_minutes", Type: "integer", Default: "0"})
+	updated, err := json.Marshal(posts)
+	if err != nil {
+		return "", err
+	}
+	tables["posts"] = updated
 	want, err := json.MarshalIndent(tables, "", "  ")
 	return string(want) + "\n", err
 }

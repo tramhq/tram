@@ -2,7 +2,6 @@ package generate
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"go/format"
 	"os"
@@ -42,8 +41,8 @@ func AddColumn(ctx context.Context, dir, table, field string, registered func(co
 	if err != nil {
 		return "", fmt.Errorf("check the development database and run go tool tram db:migrate to refresh db/schema.json: %w", err)
 	}
-	var tables map[string][]schema.Column
-	if err := json.Unmarshal([]byte(dump), &tables); err != nil {
+	tables, err := schema.Decode([]byte(dump))
+	if err != nil {
 		return "", fmt.Errorf("db/schema.json: %w", err)
 	}
 	columns, ok := tables[table]

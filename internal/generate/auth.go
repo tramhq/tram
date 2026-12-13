@@ -3,13 +3,13 @@ package generate
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"strings"
 
+	"github.com/tramhq/tram/internal/schema"
 	"github.com/tramhq/tram/route"
 )
 
@@ -54,13 +54,13 @@ func Auth(ctx context.Context, dir string, keepCustomStartup bool) (*AuthResult,
 	plan.next["config/routes.go"] = config
 	// A form cannot share a table name. The dump may be stale or
 	// missing, so only check existing names, never require a migration.
-	schema, err := root.ReadFile("db/schema.json")
+	dump, err := root.ReadFile("db/schema.json")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	if err == nil {
-		var tables map[string]json.RawMessage
-		if err := json.Unmarshal(schema, &tables); err != nil {
+		tables, err := schema.RawTables(dump)
+		if err != nil {
 			return nil, fmt.Errorf("db/schema.json: %w", err)
 		}
 		for name := range tables {

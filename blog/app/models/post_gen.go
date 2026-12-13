@@ -9,16 +9,17 @@ import (
 )
 
 type Post struct {
+	_              struct{} // Use named fields. Migrations can change their order.
 	ID             int64
-	Title          string
-	Body           string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Byline         string
 	AuthorID       string
+	Body           string
+	Byline         string
+	CreatedAt      time.Time
 	ReadingMinutes int64
-	TitleRevision  int64
 	RepliesClosed  bool
+	Title          string
+	TitleRevision  int64
+	UpdatedAt      time.Time
 }
 
 type PostQuery struct{}
@@ -26,20 +27,22 @@ type PostQuery struct{}
 func Posts() PostQuery { return PostQuery{} }
 
 type PostParams struct {
-	Title          string
+	_              struct{} // Use named fields. Migrations can change their order.
+	AuthorID       string
 	Body           string
 	Byline         string
-	AuthorID       string
 	ReadingMinutes int64
-	TitleRevision  int64
 	RepliesClosed  bool
+	Title          string
+	TitleRevision  int64
 }
 
-const postColumns = `"id", "title", "body", "created_at", "updated_at", "byline", "author_id", "reading_minutes", "title_revision", "replies_closed"`
+// Use postProjection with readPostProjection. SELECT * can return a different column order.
+const postProjection = `"id", "author_id", "body", "byline", "created_at", "reading_minutes", "replies_closed", "title", "title_revision", "updated_at"`
 
-func scanPost(row db.Scanner) (Post, error) {
+func readPostProjection(row db.Scanner) (Post, error) {
 	var p Post
-	err := row.Scan(&p.ID, &p.Title, &p.Body, &p.CreatedAt, &p.UpdatedAt, &p.Byline, &p.AuthorID, &p.ReadingMinutes, &p.TitleRevision, &p.RepliesClosed)
+	err := row.Scan(&p.ID, &p.AuthorID, &p.Body, &p.Byline, &p.CreatedAt, &p.ReadingMinutes, &p.RepliesClosed, &p.Title, &p.TitleRevision, &p.UpdatedAt)
 	return p, err
 }
 
@@ -47,25 +50,25 @@ func (PostQuery) Create(ctx db.Context, params PostParams) (Post, error) {
 	if err := params.Validate(); err != nil {
 		return Post{}, err
 	}
-	if err := db.ValidateText(params.Title, params.Body, params.Byline, params.AuthorID); err != nil {
+	if err := db.ValidateText(params.AuthorID, params.Body, params.Byline, params.Title); err != nil {
 		return Post{}, err
 	}
-	return scanPost(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "posts" ("title", "body", "byline", "author_id", "reading_minutes", "title_revision", "replies_closed") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+postColumns, params.Title, params.Body, params.Byline, params.AuthorID, params.ReadingMinutes, params.TitleRevision, params.RepliesClosed))
+	return readPostProjection(ctx.DB().QueryRowContext(ctx,
+		`INSERT INTO "posts" ("author_id", "body", "byline", "reading_minutes", "replies_closed", "title", "title_revision") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+postProjection, params.AuthorID, params.Body, params.Byline, params.ReadingMinutes, params.RepliesClosed, params.Title, params.TitleRevision))
 }
 
 func (PostQuery) Find(ctx db.Context, id int64) (Post, error) {
-	return scanPost(ctx.DB().QueryRowContext(ctx, `SELECT `+postColumns+` FROM "posts" WHERE id = $1`, id))
+	return readPostProjection(ctx.DB().QueryRowContext(ctx, `SELECT `+postProjection+` FROM "posts" WHERE id = $1`, id))
 }
 
 func (PostQuery) Last(ctx db.Context) (Post, error) {
-	return scanPost(ctx.DB().QueryRowContext(ctx, `SELECT `+postColumns+` FROM "posts" ORDER BY id DESC LIMIT 1`))
+	return readPostProjection(ctx.DB().QueryRowContext(ctx, `SELECT `+postProjection+` FROM "posts" ORDER BY id DESC LIMIT 1`))
 }
 
 func (PostQuery) All(ctx db.Context) ([]Post, error) {
-	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+postColumns+` FROM "posts" ORDER BY id DESC`)
+	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+postProjection+` FROM "posts" ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
-	return db.Collect(rows, scanPost)
+	return db.Collect(rows, readPostProjection)
 }

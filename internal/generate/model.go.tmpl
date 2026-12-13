@@ -7,6 +7,7 @@ package models
 ){{else}}import "github.com/tramhq/tram/db"{{end}}
 
 type {{.Name}} struct {
+	_ struct{} // Use named fields. Migrations can change their order.
 	{{range .Fields}}{{.}}
 	{{end}}
 }
@@ -21,13 +22,15 @@ func (p {{.Parent}}) {{.Collection}}() {{.Name}}Query { return {{.Name}}Query{ {
 func {{.Collection}}() {{.Name}}Query { return {{.Name}}Query{} }
 {{end}}
 type {{.Name}}Params struct {
+	_ struct{} // Use named fields. Migrations can change their order.
 	{{range .Params}}{{.}}
 	{{end}}
 }
 
-const {{.Columns}} = `{{columns .Names}}`
+// Use {{.Projection}} with read{{.Name}}Projection. SELECT * can return a different column order.
+const {{.Projection}} = `{{columns .Names}}`
 
-func scan{{.Name}}(row db.Scanner) ({{.Name}}, error) {
+func read{{.Name}}Projection(row db.Scanner) ({{.Name}}, error) {
 	var {{.Var}} {{.Name}}
 	err := row.Scan({{join .Scan}})
 	return {{.Var}}, err
@@ -40,31 +43,31 @@ func ({{if .Parent}}q {{end}}{{.Name}}Query) Create(ctx db.Context, params {{.Na
 	{{if .TextArgs}}if err := db.ValidateText({{join .TextArgs}}); err != nil {
 		return {{.Name}}{}, err
 	}
-	{{end}}return scan{{.Name}}(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "{{.Table}}" ({{columns .Insert}}) VALUES ({{join .Placeholders}}) RETURNING `+{{.Columns}}, {{join .Args}}))
+	{{end}}return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx,
+		`INSERT INTO "{{.Table}}" ({{columns .Insert}}) VALUES ({{join .Placeholders}}) RETURNING `+{{.Projection}}, {{join .Args}}))
 }
 
 {{if .Parent}}func (q {{.Name}}Query) Last(ctx db.Context) ({{.Name}}, error) {
-	return scan{{.Name}}(ctx.DB().QueryRowContext(ctx,
-		`SELECT `+{{.Columns}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id DESC LIMIT 1`, q.{{.ParentID}}))
+	return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx,
+		`SELECT `+{{.Projection}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id DESC LIMIT 1`, q.{{.ParentID}}))
 }
 
 func (q {{.Name}}Query) All(ctx db.Context) ([]{{.Name}}, error) {
 	rows, err := ctx.DB().QueryContext(ctx,
-		`SELECT `+{{.Columns}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id`, q.{{.ParentID}})
+		`SELECT `+{{.Projection}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id`, q.{{.ParentID}})
 {{else}}func ({{.Name}}Query) Find(ctx db.Context, id int64) ({{.Name}}, error) {
-	return scan{{.Name}}(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Columns}}+` FROM "{{.Table}}" WHERE id = $1`, id))
+	return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Projection}}+` FROM "{{.Table}}" WHERE id = $1`, id))
 }
 
 func ({{.Name}}Query) Last(ctx db.Context) ({{.Name}}, error) {
-	return scan{{.Name}}(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Columns}}+` FROM "{{.Table}}" ORDER BY id DESC LIMIT 1`))
+	return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Projection}}+` FROM "{{.Table}}" ORDER BY id DESC LIMIT 1`))
 }
 
 func ({{.Name}}Query) All(ctx db.Context) ([]{{.Name}}, error) {
-	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+{{.Columns}}+` FROM "{{.Table}}" ORDER BY id DESC`)
+	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+{{.Projection}}+` FROM "{{.Table}}" ORDER BY id DESC`)
 {{end -}}
 	if err != nil {
 		return nil, err
 	}
-	return db.Collect(rows, scan{{.Name}})
+	return db.Collect(rows, read{{.Name}}Projection)
 }

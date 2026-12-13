@@ -29,11 +29,11 @@ var modelTemplate = template.Must(template.New("model").Funcs(template.FuncMap{
 }).Parse(modelSource))
 
 type model struct {
-	Table, Name, Collection, Var, Columns string
-	Parent, ParentID, ForeignKey          string
-	Fields, Params, TextArgs, Names, Scan []string
-	Insert, Placeholders, Args            []string
-	HasTime                               bool
+	Table, Name, Collection, Var, Projection string
+	Parent, ParentID, ForeignKey             string
+	Fields, Params, TextArgs, Names, Scan    []string
+	Insert, Placeholders, Args               []string
+	HasTime                                  bool
 }
 
 func models(in input, out files) error {
@@ -59,7 +59,7 @@ func describeModel(table string, columns []schema.Column) (model, error) {
 	}
 	m := model{
 		Table: table, Name: exported(singular(table)), Collection: exported(table),
-		Var: table[:1], Columns: singular(table) + "Columns",
+		Var: table[:1], Projection: singular(table) + "Projection",
 	}
 	hasID := false
 	for _, c := range columns {
