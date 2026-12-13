@@ -2020,3 +2020,14 @@ From an empty directory to a saved browser reply took 2.937 seconds with the mat
 | New app | — | — | 446 / 453 | 446 / 447 |
 
 From an empty directory to a saved browser reply took 3.002 seconds with the matching CLI already installed.
+
+## Leaving jobs for another app version
+
+[Exercise a queue with 50,000 older runs](README.md#upgrade-a-worker-with-pending-jobs). Test the worker and the migration on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 565 / 576 | 574 / 582 | 593 / 618 | 587 / 610 |
+| New app | — | — | 429 / 446 | 435 / 441 |
+
+From an empty directory to a saved browser reply took 2.813 seconds with the matching CLI already installed.

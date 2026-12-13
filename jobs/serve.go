@@ -27,6 +27,13 @@ func Serve(ctx context.Context, addr string, database *db.Database, handler http
 	if err := checkSchema(ctx, database); err != nil {
 		return err
 	}
+	// A mail-only application never claims scheduled work and can still
+	// serve with the previous version of the queues.
+	if len(schedules) > 0 {
+		if err := checkClaimIndex(ctx, database, database.IsPostgres()); err != nil {
+			return err
+		}
+	}
 	listener, err := serve.Listen(ctx, addr)
 	if err != nil {
 		return err

@@ -102,12 +102,52 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 		p.args = append(p.args, s.job.name, s.expression)
 		params = append(params, fmt.Sprintf("($%d,$%d)", len(p.args)-1, len(p.args)))
 	}
-	// Leave work for other versions of the app alone, even during a rollout.
-	p.candidate = `SELECT j.id FROM _tram_jobs j JOIN _tram_schedules s
-		ON j.queue = s.queue AND j.name = s.name
-		WHERE j.queue = $1 AND j.available_at <= ` + q.now() +
-		" AND (s.name, s.expression) IN (VALUES " + strings.Join(params, ",") + ") ORDER BY j.available_at, j.id LIMIT 1"
+	p.candidate = q.candidateSQL(strings.Join(params, ","), len(p.args))
 	return p, nil
+}
+
+// Find the earliest due run of each matching schedule, then the earliest
+// overall. A queue-wide scan can revisit another version's entire backlog
+// on every claim, even when this worker has nothing to do.
+func (q queue) candidateSQL(schedules string, nargs int) string {
+	if !q.database.IsPostgres() {
+		// Keep schedules on the outside of the SQLite join so each one
+		// needs just an index lookup and a fetch by primary key.
+		return `SELECT j.id FROM _tram_schedules s CROSS JOIN _tram_jobs j
+			WHERE s.queue = $1 AND (s.name, s.expression) IN (VALUES ` + schedules + `)
+			AND j.id = (
+				SELECT id FROM _tram_jobs
+				WHERE queue = s.queue AND name = s.name AND available_at <= ` + q.now() + `
+				ORDER BY available_at, id LIMIT 1
+			)
+			ORDER BY j.available_at, j.id LIMIT 1`
+	}
+	// Seek by the full index key. Testing name equality inside the seek
+	// can make PostgreSQL scan the queue-wide index for each schedule.
+	// The first row past the cursor may belong to the next name.
+	//
+	// Take up to the batch size from each name so a busy name can
+	// supply every candidate. Lock only the first available row in
+	// global order. If all are locked, return the end of the batch.
+	limit := nargs + 3
+	return fmt.Sprintf(`WITH batch AS (
+		SELECT j.available_at, j.id FROM _tram_schedules s
+		CROSS JOIN LATERAL (
+			SELECT name, available_at, id FROM _tram_jobs
+			WHERE queue = $1 AND (name, available_at, id) > (s.name, $%d, $%d)
+			ORDER BY name, available_at, id LIMIT $%d
+		) j
+		WHERE s.queue = $1 AND (s.name, s.expression) IN (VALUES %s)
+		AND j.name = s.name AND j.available_at <= %s
+		ORDER BY j.available_at, j.id LIMIT $%d
+	)
+	SELECT coalesce(locked.available_at, tail.available_at),
+		coalesce(locked.id, tail.id), locked.id IS NOT NULL
+	FROM (SELECT * FROM batch ORDER BY available_at DESC, id DESC LIMIT 1) tail
+	LEFT JOIN (
+		SELECT b.available_at, b.id FROM batch b JOIN _tram_jobs j ON j.id = b.id
+		ORDER BY b.available_at, b.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+	) locked ON true`, nargs+1, nargs+2, limit, schedules, q.now(), limit)
 }
 
 func (p *pool) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
