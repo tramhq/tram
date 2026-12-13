@@ -9,12 +9,13 @@ import (
 )
 
 type Draft struct {
+	_         struct{} // Use named fields. Migrations can change their order.
 	ID        int64
 	AuthorID  string
-	Title     string
 	Body      string
-	Revision  int64
 	CreatedAt time.Time
+	Revision  int64
+	Title     string
 	UpdatedAt time.Time
 }
 
@@ -23,17 +24,19 @@ type DraftQuery struct{}
 func Drafts() DraftQuery { return DraftQuery{} }
 
 type DraftParams struct {
+	_        struct{} // Use named fields. Migrations can change their order.
 	AuthorID string
-	Title    string
 	Body     string
 	Revision int64
+	Title    string
 }
 
-const draftColumns = `"id", "author_id", "title", "body", "revision", "created_at", "updated_at"`
+// Use draftProjection with readDraftProjection. SELECT * can return a different column order.
+const draftProjection = `"id", "author_id", "body", "created_at", "revision", "title", "updated_at"`
 
-func scanDraft(row db.Scanner) (Draft, error) {
+func readDraftProjection(row db.Scanner) (Draft, error) {
 	var d Draft
-	err := row.Scan(&d.ID, &d.AuthorID, &d.Title, &d.Body, &d.Revision, &d.CreatedAt, &d.UpdatedAt)
+	err := row.Scan(&d.ID, &d.AuthorID, &d.Body, &d.CreatedAt, &d.Revision, &d.Title, &d.UpdatedAt)
 	return d, err
 }
 
@@ -41,25 +44,25 @@ func (DraftQuery) Create(ctx db.Context, params DraftParams) (Draft, error) {
 	if err := params.Validate(); err != nil {
 		return Draft{}, err
 	}
-	if err := db.ValidateText(params.AuthorID, params.Title, params.Body); err != nil {
+	if err := db.ValidateText(params.AuthorID, params.Body, params.Title); err != nil {
 		return Draft{}, err
 	}
-	return scanDraft(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "drafts" ("author_id", "title", "body", "revision") VALUES ($1, $2, $3, $4) RETURNING `+draftColumns, params.AuthorID, params.Title, params.Body, params.Revision))
+	return readDraftProjection(ctx.DB().QueryRowContext(ctx,
+		`INSERT INTO "drafts" ("author_id", "body", "revision", "title") VALUES ($1, $2, $3, $4) RETURNING `+draftProjection, params.AuthorID, params.Body, params.Revision, params.Title))
 }
 
 func (DraftQuery) Find(ctx db.Context, id int64) (Draft, error) {
-	return scanDraft(ctx.DB().QueryRowContext(ctx, `SELECT `+draftColumns+` FROM "drafts" WHERE id = $1`, id))
+	return readDraftProjection(ctx.DB().QueryRowContext(ctx, `SELECT `+draftProjection+` FROM "drafts" WHERE id = $1`, id))
 }
 
 func (DraftQuery) Last(ctx db.Context) (Draft, error) {
-	return scanDraft(ctx.DB().QueryRowContext(ctx, `SELECT `+draftColumns+` FROM "drafts" ORDER BY id DESC LIMIT 1`))
+	return readDraftProjection(ctx.DB().QueryRowContext(ctx, `SELECT `+draftProjection+` FROM "drafts" ORDER BY id DESC LIMIT 1`))
 }
 
 func (DraftQuery) All(ctx db.Context) ([]Draft, error) {
-	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+draftColumns+` FROM "drafts" ORDER BY id DESC`)
+	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+draftProjection+` FROM "drafts" ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
-	return db.Collect(rows, scanDraft)
+	return db.Collect(rows, readDraftProjection)
 }

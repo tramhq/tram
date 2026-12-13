@@ -3,7 +3,6 @@ package generate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/format"
@@ -164,8 +163,13 @@ func readInput(src fs.FS) (input, error) {
 	if err != nil {
 		return in, err
 	}
-	if err = json.Unmarshal(data, &in.Tables); err != nil {
+	in.Tables, err = schema.Decode(data)
+	if err != nil {
 		return in, fmt.Errorf("db/schema.json: %w", err)
+	}
+	// Older dumps list columns in physical order.
+	for _, columns := range in.Tables {
+		schema.SortColumns(columns)
 	}
 	in.Routes, err = loadRoutes(src)
 	if err != nil {

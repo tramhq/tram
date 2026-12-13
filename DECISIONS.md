@@ -11,7 +11,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | Can I change the views? | [Required feel](#d30-views-are-written-as-html-escaped-by-default) · [compiler choice](#d36-compiled-html-views) · [conditions](#d76-give-a-view-one-condition-for-two-outcomes) |
 | What does the app own? | [Regeneration](#d34-regeneration-inputs-and-ownership) · [stale builds](#d42-migrate-regenerate-and-test-from-the-app-root) · [scaffolds](#d45-seed-editable-resources-before-migration) · [Go filenames](#d120-keep-scaffold-files-in-the-go-build) |
 | Which action handles a request? | [CLI help](#d102-find-the-right-command-in-a-broken-app) · [generated registrations](#d116-register-each-resource-in-its-own-function) · [error logs](#d103-diagnose-an-action-without-logging-its-inputs) · [pending routes](#d97-read-the-routes-of-a-broken-app) · [path helpers](#d2-path-helpers-and-router-wiring-are-separate-packages) · [public URLs](#d109-choose-a-public-path-without-renaming-the-model) · [bookmarks](#d69-give-an-existing-bookmark-a-typed-route) |
-| Where does data access live? | [Queries](#d31-the-query-surface) · [validation](#d40-validate-create-parameters-in-the-model-package) · [transactions](#d54-pass-the-transaction-to-the-same-model-methods) · [amounts](#d80-scaffold-an-invoice-with-an-amount-in-cents) |
+| Where does data access live? | [Model field order](#d131-keep-field-meanings-across-branches) · [Queries](#d31-the-query-surface) · [validation](#d40-validate-create-parameters-in-the-model-package) · [transactions](#d54-pass-the-transaction-to-the-same-model-methods) · [amounts](#d80-scaffold-an-invoice-with-an-amount-in-cents) |
 | How do I change a table or recover a migration? | [Merged migrations](#d130-keep-a-fresh-install-in-step-with-an-upgrade) · [Add a column](#d119-add-a-column-after-the-migrations-the-app-registered) · [Keep IDs](#d121-keep-older-links-valid-on-an-existing-table) · [Status](#d111-inspect-migration-status-in-a-broken-app) · [History checks](#d126-use-the-checked-migration-history) · [SQLite path](#d110-open-the-selected-sqlite-file) · [older build](#d107-stop-an-older-build-before-it-migrates) · [rollback with queued replies](#d113-keep-saves-and-pending-replies-across-a-rollback) · [existing data](#protect-the-existing-database-on-first-migration) · [rejected fields](#d92-retry-a-rejected-migration) · [model names](#d93-reserve-generated-package-names-before-recording-a-new-table) |
 | How do I keep a list private? | [Saved posts](#d104-keep-a-private-reading-list) · [stable older links](#d105-keep-older-links-stable-after-a-list-is-cleared) · [long discussions](#d122-keep-a-long-discussion-readable) · [open discussions](#d112-filter-saved-posts-before-paging) |
 | How does an author edit safely? | [Public title](#d81-correct-a-published-title-without-losing-a-newer-edit) · [private draft](#d90-resume-a-private-draft) · [publication](#d91-publish-the-reviewed-revision-once) · [replies](#d98-close-replies-without-losing-a-draft) |
@@ -186,7 +186,7 @@ The **Round 1 status** lines link to the new evidence. The original proposal sta
 
 ## D17. Migration and schema handoff
 
-* **Status:** Confirmed for the runnable parts of [D3](#d3-migrations-build-on-their-own-codegen-reads-a-schema-file).
+* **Status:** Confirmed for the runnable parts of [D3](#d3-migrations-build-on-their-own-codegen-reads-a-schema-file). [D131](#d131-keep-field-meanings-across-branches) replaces the column order.
 * **Question:** which state survives a stale build, failed migration or missing dump?
 * **Decision:** `go run ./cmd/migrate` imports the app's registration package and Tram's `db`. Versions sort lexically. A version's DDL and ledger insert commit together. After success, including a no-op, introspect the current database and replace `db/schema.json` via a same-directory temporary file. A failed dump can be retried without replaying successful steps.
 * **Why:** replaying DSL callbacks to infer columns could describe a different database. A native SQL dump would require two generator inputs. Instead, sort the JSON table keys, keep declaration order within tables, normalize engine-specific types and omit the ledger. Within this DSL, `integer` means signed 64-bit, `String` and `Text` both mean unbounded text, and timestamps default to the current time on insert. A reference targets the singular name plus `s`, column `id`. This round covers simple foreign keys and creation only.
@@ -2069,3 +2069,51 @@ Keep the [restore rehearsal](README.md#when-the-backup-is-older-than-the-live-si
 [Check the whole generated operation](internal/generate/migration.go). Creating `HowToCreateWindow` should not block `Window`. An early attempt treated any timestamp as proof of a generated name. Independent review got a duplicate column after `21000101000000_manual_add_clicks_to_posts`. Keep the conservative suffix check on custom names. A hand-written version that looks exactly like a generated one remains indistinguishable. No name check can verify a migration body.
 
 **Try it.** Run [the starter check](cmd/tram/main_test.go) with `go test -count=1 ./cmd/tram -run '^TestBlogStarter$'` and [the split cases](internal/generate/add_column_test.go) with `go test ./internal/generate -run 'TestAmbiguousAdditions|TestScaffold'`. Independent fresh and upgrade trials with 14 registrations produced identical dumps on both databases and kept the saved post. For an older ambiguous version, [inspect both the records and the table](README.md#check-merged-migrations). This does not settle the order of fields added by independent branches. Follows from sections 2, 3, 5, 9 and 13.
+
+## D131. Keep field meanings across branches
+
+**Supersedes the column order in [D17](#d17-migration-and-schema-handoff).** Two newsletter changes landed independently. On one database the preview arrived before the subject. A new database got the subject first. Running `go tool tram db:migrate` on each changed the same Go type back and forth. Code in `app/models` compiled both ways. On one it wrote “Plant now” into the subject instead of “June issue”. The same-package `go vet`, generation check and existing tests passed.
+
+**Make both installations give us the same Go.** [Rails developers reported the same source of noisy schema diffs](https://github.com/rails/rails/pull/53281). In Go the order also determines what a [positional literal](https://go.dev/ref/spec#Composite_literals) means. [Read the database](db/schema.go) as before and [order the dump](internal/schema/column.go) by column name with `id` first. Use the same rule [when generating from an older dump](internal/generate/generate.go). Keep the form’s permitted fields and app validation in the order the developer chose. No extra file, callback replay or data migration. Preserving a prior dump’s order worked when both fields were in it but diverged from a common dump missing both.
+
+```go
+params := models.PostParams{Title: "June issue", Body: "Plant now"}
+```
+
+* **Catch the old calls.** In [both generated structs](blog/app/models/post_gen.go) start with `_ struct{}`. [Named fields](https://go.dev/doc/go1compat#struct_literals) work as before. A positional literal written for the previous generator can no longer compile by accident. A caller inside the model package can still deliberately fill the blank position. Equality and JSON values survived. JSON key order can change, and `%+v` now shows the blank field.
+* **Catch both ends of hand-written queries.** Given a table created with title before body, reading `SELECT *` with the new scanner returned the body as the title with no error. Using the generated column list with old manual scan destinations did the same. Rename both package-private helpers together so either use stops at compile time. An early scanner name for posts was the old helper for `post_projections`. Start with `read` to keep them distinct. Pair [the full selection with its reader](blog/app/models/draft.go), including [on writes](blog/app/models/reply_settings.go). A new hand-written mismatch can still compile.
+* **Recover.** [Regenerate, then fix the callers](README.md#upgrade-generated-models). Generation works even with broken model methods. Keep the old app and its own files together for rollback. A prior writer with only one new field still wrote to both upgraded and fresh tables on SQLite and PostgreSQL 18. This shows compatibility for these additive migrations with defaults.
+
+**Reproduce.** [Apply two migrations in two orders](db/column_order_test.go) and [compile old callers against the new output](internal/project/column_order_test.go). From the repository root run `go test -count=1 ./db ./internal/project -run 'TestIndependentColumnMigrations|TestUpgradeFromDeclarationOrder'` on each engine. The tests compare dumps, check a saved preview, force each build failure and check the named insert against the table. The earlier layout failed the dump comparison. Generated code against a saved dump can pass `go tool tram test` even when another database would have produced different code.
+
+**An incoming maintainer.** Give a fresh reader the old app guide, five synthetic posts and a local dependency upgrade. The first test after regeneration failed on two missing pairs of query helpers and the newsletter literal. The first step that needed Tram knowledge was finding the new names. Comments in the generated models and the `Find` implementation sufficed. The [app guide](blog/README.md#upgrade-tram) now includes both the pairing and local replacements. The reader fixed the three callers and tested a July newsletter against new and upgraded SQLite databases. All 15 tables matched after the upgrade. One post already had its subject and preview reversed. It stayed that way. An upgrade cannot infer a writer’s intent.
+
+The [growth check](internal/check/growth.go) had its own assumption about column order. An explicit [six-column fixture](internal/check/growth_test.go) failed with the new integer at the end. Insert the expected field before the title independently of the dumper. Keep the byte comparison. Follows from sections 1, 2, 5, 9 and 13.
+
+### Stop an older tool before it rewrites a model
+
+**Confirmed on SQLite.** Leave the previous `tram dev` running on a Post scaffold with title then body. Put `PostParams{title, body}` behind the form in the model package. Change the pinned dependency and run `go tool tram db:migrate` without any pending migrations. The first prototype added the blank field. The old watcher then regenerated without it, now with body first. Submitting “June issue” with body “Plant now” gave HTTP 303 and stored “Plant now” as the title. The old generation check passed.
+
+**Mark the input.** A new generated-file header protected a completed upgrade. A broken view stopped generation after the dump changed. Fixing just the view let the old watcher reverse the values again. Running the migration command separately exposed the same gap. [Add `"$tram": 2`](internal/schema/dump.go) to a nonempty dump when writing it. The previous generator expects a list of columns at each key. It cannot decode the number, so it stops before replacing files. A wrapper around all the tables would change every line of the dump. This adds one entry outside the allowed table names. An empty reader stays `{}`. The new tool accepts earlier dumps and rejects unknown versions.
+
+**Reproduce.** Run `go test -count=1 ./db ./internal/generate -run 'TestOrderedDumpVersion|TestSchemaReaders'` on each engine. [Read the new dump with the old Go type](db/dump_version_test.go) and require a failure. Check [each reader](internal/generate/version_test.go) before it writes. To try the real former tool with a clean checkout, run this in Bash at the repository root.
+
+```sh
+(
+  set -eu -o pipefail
+  old=$(mktemp -d)
+  printf 'Working in %s\n' "$old"
+  git archive c05d84d4d1fe5d5e4ab7b14cd652e1c4ffcd0ba7 | tar -xf - -C "$old"
+  go -C "$old/blog" tool tram generate --check
+  go -C "$old" build -o "$old/tram" ./cmd/tram
+  go -C blog tool tram generate --check
+  cd blog
+  "$old/tram" generate --check
+)
+```
+
+The final command should fail at `db/schema.json` decoding the number into a column list. It should leave the blog alone.
+
+An independent maintainer repeated the upgrade on SQLite with [the previous CLI](https://github.com/tramhq/tram/tree/c05d84d4d1fe5d5e4ab7b14cd652e1c4ffcd0ba7) still watching. The watcher rejected the new dump after a complete migration, after running `go run ./cmd/migrate` alone and after fixing a broken view. In each case the last working app still saved title and body correctly. Switching back to the entire older checkout preserved three rows and saved a fourth. A request made before the listener opened could not connect and wrote nothing.
+
+**Recover.** [Stop watchers before upgrading](README.md#upgrade-an-installed-app). An old process may keep serving the previous app. A marked dump cannot stop a generation already in progress or protect an old unmarked dump. Regenerate with the matching tool and check the callers. In the trial the next correctly named write stored both values in the intended columns. The previously reversed row needed separate review. Any other tool reading the dump must now account for the format key.

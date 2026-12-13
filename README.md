@@ -104,6 +104,8 @@ Check `go tool tram db:status` on a development copy, run `go tool tram db:migra
 
 ## Upgrade an installed app
 
+Stop every `tram dev` process watching this checkout before upgrading or switching back. An old watcher can regenerate models with the wrong tool. After testing, restart with `go tool tram dev`.
+
 Use this path for a versioned dependency. Check `go.mod` first. If it points to a local Tram checkout with `replace`, that checkout still controls the build.
 
 [Back up the database and uploads together](#verify-a-backup). Work on a development copy. Set `TRAM_VERSION` to an available version or commit, then run these commands from the app.
@@ -128,6 +130,18 @@ go tool tram test
 ```
 
 The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
+
+### Upgrade generated models
+
+A guest should see the title they submitted whichever branch added a column first. After [regeneration](#upgrade-an-installed-app), a model lists `id` first, then columns by name. A database’s physical column order can differ. Review compiler errors in your own code.
+
+A new nonempty `db/schema.json` includes `"$tram": 2`. If an older tool reports that it cannot read a number as a column list, keep the marker. Stop the watcher and regenerate with the app’s pinned tool. To switch back, restore the previous tool, schema dump and generated files together. Check any records written while versions were mixed.
+
+* For a positional literal, look up the old field meanings before changing it. Write `models.PostParams{Title: "June issue", Body: "Plant now"}`. A blank field in the generated type makes the compiler flag old positional calls. Leave it out.
+* In a hand-written query inside `app/models`, use the new pair together. For example, replace `scanDraft` and `draftColumns` with [`readDraftProjection` and `draftProjection`](blog/app/models/draft.go). Avoid `SELECT *` and `RETURNING *`. For a subset, name the columns and scan in exactly that order.
+* Test with distinct values. Read them back by column name from the table. Compare the upgrade with an [empty install](#check-merged-migrations). If you compare JSON bytes or printed structs, review those too. Check earlier data independently. Neither generation nor migration can recognize two text values that were already swapped.
+
+[The change](DECISIONS.md#d131-keep-field-meanings-across-branches) leaves stored rows in place. For rollback keep the previous app, pinned tool, dump and generated sources together. Check database compatibility separately.
 
 ### Keep a guest reply during maintenance
 

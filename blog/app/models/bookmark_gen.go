@@ -9,10 +9,11 @@ import (
 )
 
 type Bookmark struct {
+	_         struct{} // Use named fields. Migrations can change their order.
 	ID        int64
+	CreatedAt time.Time
 	PostID    int64
 	ReaderID  string
-	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
@@ -23,14 +24,16 @@ type BookmarkQuery struct {
 func (p Post) Bookmarks() BookmarkQuery { return BookmarkQuery{postID: p.ID} }
 
 type BookmarkParams struct {
+	_        struct{} // Use named fields. Migrations can change their order.
 	ReaderID string
 }
 
-const bookmarkColumns = `"id", "post_id", "reader_id", "created_at", "updated_at"`
+// Use bookmarkProjection with readBookmarkProjection. SELECT * can return a different column order.
+const bookmarkProjection = `"id", "created_at", "post_id", "reader_id", "updated_at"`
 
-func scanBookmark(row db.Scanner) (Bookmark, error) {
+func readBookmarkProjection(row db.Scanner) (Bookmark, error) {
 	var b Bookmark
-	err := row.Scan(&b.ID, &b.PostID, &b.ReaderID, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.CreatedAt, &b.PostID, &b.ReaderID, &b.UpdatedAt)
 	return b, err
 }
 
@@ -41,20 +44,20 @@ func (q BookmarkQuery) Create(ctx db.Context, params BookmarkParams) (Bookmark, 
 	if err := db.ValidateText(params.ReaderID); err != nil {
 		return Bookmark{}, err
 	}
-	return scanBookmark(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "bookmarks" ("post_id", "reader_id") VALUES ($1, $2) RETURNING `+bookmarkColumns, q.postID, params.ReaderID))
+	return readBookmarkProjection(ctx.DB().QueryRowContext(ctx,
+		`INSERT INTO "bookmarks" ("post_id", "reader_id") VALUES ($1, $2) RETURNING `+bookmarkProjection, q.postID, params.ReaderID))
 }
 
 func (q BookmarkQuery) Last(ctx db.Context) (Bookmark, error) {
-	return scanBookmark(ctx.DB().QueryRowContext(ctx,
-		`SELECT `+bookmarkColumns+` FROM "bookmarks" WHERE "post_id" = $1 ORDER BY id DESC LIMIT 1`, q.postID))
+	return readBookmarkProjection(ctx.DB().QueryRowContext(ctx,
+		`SELECT `+bookmarkProjection+` FROM "bookmarks" WHERE "post_id" = $1 ORDER BY id DESC LIMIT 1`, q.postID))
 }
 
 func (q BookmarkQuery) All(ctx db.Context) ([]Bookmark, error) {
 	rows, err := ctx.DB().QueryContext(ctx,
-		`SELECT `+bookmarkColumns+` FROM "bookmarks" WHERE "post_id" = $1 ORDER BY id`, q.postID)
+		`SELECT `+bookmarkProjection+` FROM "bookmarks" WHERE "post_id" = $1 ORDER BY id`, q.postID)
 	if err != nil {
 		return nil, err
 	}
-	return db.Collect(rows, scanBookmark)
+	return db.Collect(rows, readBookmarkProjection)
 }

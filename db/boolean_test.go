@@ -1,7 +1,6 @@
 package db
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -73,15 +72,15 @@ func TestBooleanMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var tables map[string][]dumpformat.Column
-			if err := json.Unmarshal(data, &tables); err != nil {
+			tables, err := dumpformat.Decode(data)
+			if err != nil {
 				t.Fatal(err)
 			}
 			want := []dumpformat.Column{
 				{Name: "id", Type: "integer", PrimaryKey: true},
 				{Name: "false", Type: "text"},
-				{Name: "true", Type: "boolean"},
 				{Name: "replies_closed", Type: "boolean", Default: "false"},
+				{Name: "true", Type: "boolean"},
 			}
 			if !slices.Equal(tables["posts"], want) {
 				t.Fatalf("unexpected boolean columns: %s", data)

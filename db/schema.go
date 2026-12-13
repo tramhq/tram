@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -72,8 +71,9 @@ func schema(ctx context.Context, database *Database, internal ...string) ([]byte
 		if err := normalize(table, tables[table], database.postgres); err != nil {
 			return nil, err
 		}
+		dumpformat.SortColumns(tables[table])
 	}
-	return json.MarshalIndent(tables, "", "  ")
+	return dumpformat.Encode(tables)
 }
 
 // Inspect only the new fields. A parent gaining a collection method may

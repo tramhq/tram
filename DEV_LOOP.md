@@ -2115,3 +2115,51 @@ An intermediate version reusing private files at 128 resources measured 876 / 90
 | New app | — | — | 444 / 453 | 429 / 452 |
 
 From an empty directory to a saved browser reply took 3.666 seconds with the matching CLI already installed.
+
+## Growing with merged fields
+
+[Keep field meanings across branches](DECISIONS.md#d131-keep-field-meanings-across-branches). These figures and the next table come from the first field-order trial before the [watcher change](#saving-during-a-build). Run `go run ./internal/check growth` alone on SQLite. In one WSL2 run with Go 1.27.5 all 50 warm saves passed at the first attempt. For each heading, five saves give median / worst milliseconds to the new HTTP response. Controller saves include repairing a broken edit. Setup in seconds runs from each size announcement to the start of its first timed save. The last two columns time the same focused test in milliseconds.
+
+| Resources | Setup (s) | Controller | View | After migration | Unchanged repeat |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.49 | 424 / 426 | 428 / 445 | 638 | 467 |
+| 8 | 4.49 | 463 / 483 | 447 / 457 | 743 | 480 |
+| 32 | 15.21 | 532 / 544 | 500 / 514 | 1,108 | 512 |
+| 64 | 30.27 | 657 / 666 | 574 / 580 | 1,635 | 575 |
+| 128 | 63.37 | 859 / 873 | 729 / 730 | 2,758 | 765 |
+
+At 128 resources [scaffolding](DECISIONS.md#d130-keep-a-fresh-install-in-step-with-an-upgrade) runs the migration inspector once per resource. The five setups together took 114.83 of 165.58 seconds. The last schema change affected two of 1,428 files. Migration including generation took 649 ms, unchanged generation 109 ms. Every size read back 4,294,967,303.
+
+## Upgrading generated models
+
+[Name the fields and pair the query helpers](README.md#upgrade-generated-models) in a blog with the new generated model order. The larger app exercise is [above](#growing-with-merged-fields). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 581 / 627 | 575 / 587 | 600 / 611 | 593 / 606 |
+| New app | — | — | 441 / 451 | 435 / 464 |
+
+From an empty directory to a saved browser reply took 3.623 seconds with the matching CLI already installed.
+
+## Growing with a versioned dump
+
+Repeat [the same growth check](#growing-with-merged-fields) after the [watcher change](#saving-during-a-build) and [marking the generated dump](DECISIONS.md#stop-an-older-tool-before-it-rewrites-a-model). On WSL2 with Go 1.27.5 and SQLite all 50 warm saves passed at the first attempt. The setup column measures seconds to the start of the first timed save at each size. Save columns give median / worst milliseconds over five edits. Time the first focused test after migration and its unchanged repeat separately in milliseconds. Each size saved and read back 4,294,967,303.
+
+| Resources | Setup (s) | Controller | View | After migration | Unchanged repeat |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.49 | 423 / 444 | 426 / 428 | 643 | 491 |
+| 8 | 4.52 | 452 / 464 | 445 / 456 | 737 | 464 |
+| 32 | 15.25 | 555 / 555 | 503 / 517 | 1,121 | 494 |
+| 64 | 30.43 | 652 / 653 | 588 / 620 | 1,614 | 572 |
+| 128 | 63.52 | 880 / 893 | 745 / 749 | 2,783 | 765 |
+
+## Saving after the generator upgrade
+
+The [upgrade trial](DECISIONS.md#stop-an-older-tool-before-it-rewrites-a-model) tested mixed versions separately. These timings use matching tools throughout. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 574 / 591 | 577 / 587 | 615 / 625 | 593 / 597 |
+| New app | — | — | 431 / 447 | 427 / 455 |
+
+From an empty directory to a saved browser reply took 3.560 seconds with the matching CLI already installed.

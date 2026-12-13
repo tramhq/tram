@@ -26,6 +26,6 @@ func (p Post) SetRepliesClosed(ctx db.Context, closed bool) error {
 // Take the writer lock before reading on SQLite and lock this post until
 // commit on PostgreSQL, serializing replies with settings changes.
 func (PostQuery) FindForReply(tx *app.Tx, id int64) (Post, error) {
-	return scanPost(tx.DB().QueryRowContext(tx, `
-		UPDATE posts SET replies_closed = replies_closed WHERE id = $1 RETURNING `+postColumns, id))
+	return readPostProjection(tx.DB().QueryRowContext(tx, `
+		UPDATE posts SET replies_closed = replies_closed WHERE id = $1 RETURNING `+postProjection, id))
 }

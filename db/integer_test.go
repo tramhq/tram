@@ -1,7 +1,6 @@
 package db
 
 import (
-	"encoding/json"
 	"math"
 	"slices"
 	"strings"
@@ -65,8 +64,8 @@ func invoiceColumns(t *testing.T, database *Database) []dumpformat.Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tables map[string][]dumpformat.Column
-	if err := json.Unmarshal(data, &tables); err != nil {
+	tables, err := dumpformat.Decode(data)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return tables["invoices"]
