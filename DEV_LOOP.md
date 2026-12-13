@@ -2009,3 +2009,14 @@ From an empty directory to a saved browser reply took 2.819 seconds with the mat
 | New app | — | — | 471 / 516 | 457 / 482 |
 
 From an empty directory to a saved browser reply took 2.937 seconds with the matching CLI already installed.
+
+## Finishing an editor digest without scheduling another
+
+[Drain a schedule](README.md#retire-the-daily-digest) and check queued replies through a restart on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 568 / 595 | 579 / 591 | 606 / 609 | 596 / 600 |
+| New app | — | — | 446 / 453 | 446 / 447 |
+
+From an empty directory to a saved browser reply took 3.002 seconds with the matching CLI already installed.
