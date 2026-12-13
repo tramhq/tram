@@ -21,24 +21,30 @@ import (
 	"github.com/tramhq/tram/internal/testsmtp"
 )
 
-var (
-	previousBlog = flag.String("previous-blog", "", "absolute path to the trusted blog executable before drafts")
-	draftBlog    = flag.String("draft-blog", "", "absolute path to the trusted blog executable with drafts")
-)
+func init() {
+	flag.String("previous-blog", "", "absolute path to the trusted blog executable before drafts")
+	flag.String("draft-blog", "", "absolute path to the trusted blog executable with drafts")
+}
 
 func TestDraftHandoff(t *testing.T) {
+	runHandoff(t, "previous-blog", "draft-blog", draftHandoff)
+}
+
+func runHandoff(t *testing.T, before, after string, trial func(*testing.T, journal, journal, string)) {
+	t.Helper()
 	requested := false
 	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "previous-blog" || f.Name == "draft-blog" {
+		if f.Name == before || f.Name == after {
 			requested = true
 		}
 	})
 	if !requested {
-		t.Skip("supply -previous-blog and -draft-blog to test switching binaries")
+		t.Skipf("supply -%s and -%s to test switching binaries", before, after)
 	}
-	load := func(path string) journal {
+	load := func(name string) journal {
+		path := flag.Lookup(name).Value.String()
 		if !filepath.IsAbs(path) {
-			t.Fatal("both -previous-blog and -draft-blog must be absolute paths")
+			t.Fatalf("both -%s and -%s must be absolute paths", before, after)
 		}
 		image, err := os.ReadFile(path)
 		if err != nil || len(image) == 0 {
@@ -46,16 +52,26 @@ func TestDraftHandoff(t *testing.T) {
 		}
 		return journal{binary: path, hash: sha256.Sum256(image)}
 	}
-	old, next := load(*previousBlog), load(*draftBlog)
+	old, next := load(before), load(after)
 	if old.hash == next.hash {
 		t.Fatal("the two blog executables are identical")
 	}
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" {
-		t.Fatal("draft handoff needs TRAM_TEST_POSTGRES_URL")
+		t.Fatal("handoff needs TRAM_TEST_POSTGRES_URL")
 	}
 	postgres := testdb.URL(t)
-	t.Run("SQLite", func(t *testing.T) { draftHandoff(t, old, next, filepath.Join(t.TempDir(), "blog.sqlite3")) })
-	t.Run("PostgreSQL", func(t *testing.T) { draftHandoff(t, old, next, postgres) })
+	t.Run("SQLite", func(t *testing.T) { trial(t, old, next, filepath.Join(t.TempDir(), "blog.sqlite3")) })
+	t.Run("PostgreSQL", func(t *testing.T) { trial(t, old, next, postgres) })
+}
+
+func (j journal) migrate(t *testing.T) {
+	t.Helper()
+	cmd := command(t.Context(), j.cwd, j.binary, "migrate")
+	cmd.Env = append(cmd.Env, "DATABASE_URL="+j.database)
+	cmd.Stdout, cmd.Stderr = nil, nil
+	if err := cmd.Run(); err != nil {
+		t.Fatal("migrate:", err)
+	}
 }
 
 func draftHandoff(t *testing.T, old, next journal, database string) {
@@ -73,13 +89,6 @@ func draftHandoff(t *testing.T, old, next journal, database string) {
 		check(err)
 		return s
 	}
-	migrate := func(j journal) {
-		t.Helper()
-		cmd := command(ctx, dir, j.binary, "migrate")
-		cmd.Env = append(cmd.Env, "DATABASE_URL="+database)
-		cmd.Stdout, cmd.Stderr = nil, nil
-		check(cmd.Run())
-	}
 	match := func(pattern, page string) string {
 		t.Helper()
 		m := regexp.MustCompile(pattern).FindStringSubmatch(page)
@@ -94,7 +103,7 @@ func draftHandoff(t *testing.T, old, next journal, database string) {
 	const contents = "Original upload"
 	var post, archive, markdown string
 	t.Log("Publish and attach a file before the upgrade")
-	migrate(old)
+	old.migrate(t)
 	check(old.run(ctx, pending, func(s *server, _ *testsmtp.Recorder) error {
 		author, token, err := signIn(ctx, s, old.binary, database, first)
 		check(err)
@@ -236,7 +245,7 @@ func draftHandoff(t *testing.T, old, next journal, database string) {
 	var author *server
 	var open url.Values
 	t.Log("Upgrade in place, save, sign out and check both accounts")
-	migrate(next)
+	next.migrate(t)
 	check(next.run(ctx, delivery, func(s *server, inbox *testsmtp.Recorder) error {
 		a := owner(s)
 		values := draft(a, "0", title, body)
