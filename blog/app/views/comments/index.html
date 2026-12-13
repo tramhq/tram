@@ -6,5 +6,13 @@
   {{ if post.Byline != "" }}
     <p>By {{ post.Byline }}</p>
   {{ end }}
-  {{ render partials.Discussion(post, replies, message, draft) }}
+  {{ if replies.Earlier }}
+    <h2>Earlier comments</h2>
+    <section>
+      {{ render partials.Replies(post.ID, replies) }}
+    </section>
+    <a href="{{ routes.PostCommentsPath(post.ID) }}">Latest comments</a>
+  {{ else }}
+    {{ render partials.Discussion(post, replies, message, draft) }}
+  {{ end }}
 </div>

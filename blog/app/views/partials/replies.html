@@ -1,6 +1,16 @@
-{{ view Replies(replies models.Discussion) }}
+{{ view Replies(postID int64, replies models.Discussion) }}
 <div data-tram-revision="{{ replies.Revision }}">
-  {{ if len(replies.Items) == 0 }}
+  {{ if replies.NextBefore != "" }}
+    {{ if replies.Earlier }}
+      <a href="{{ routes.PostCommentsPath(postID) + "?before=" + replies.NextBefore }}">Earlier comments</a>
+    {{ else }}
+      <a id="earlier-comments" href="{{ routes.PostCommentsPath(postID) + "?before=" + replies.NextBefore }}" target="_blank" rel="noopener" data-turbo="false">Earlier comments (opens in a new tab)</a>
+    {{ end }}
+  {{ end }}
+  {{ if len(replies.Items) == 0 && replies.Earlier }}
+    <p>No earlier comments.</p>
+  {{ end }}
+  {{ if len(replies.Items) == 0 && !replies.Earlier }}
     <p>No comments yet.</p>
   {{ end }}
   {{ for _, reply := range replies.Items }}

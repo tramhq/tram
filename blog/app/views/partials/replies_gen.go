@@ -4,38 +4,76 @@ package partials
 
 import (
 	"example.com/blog/app/models"
+	"example.com/blog/routes"
 	"github.com/tramhq/tram/view"
 )
 
 //line replies.html:1
-func Replies(replies models.Discussion) view.HTML {
+func Replies(postID int64, replies models.Discussion) view.HTML {
 	var data0 view.Data
 //line replies.html:2
 	data0.Text(view.Text(replies.Revision))
 	add1 := data0.Group()
 //line replies.html:3
-	if len(replies.Items) == 0 {
+	if replies.NextBefore != "" {
 		var data1 view.Data
+		add2 := data1.Group()
+//line replies.html:4
+		if replies.Earlier {
+			var data2 view.Data
+//line replies.html:5
+			data2.Text(view.Text(routes.PostCommentsPath(postID) + "?before=" + replies.NextBefore))
+			add2(data2)
+			data1.Group() // empty else branch
+		} else {
+			add3 := data1.Group()
+			var data2 view.Data
+//line replies.html:7
+			data2.Text(view.Text(routes.PostCommentsPath(postID) + "?before=" + replies.NextBefore))
+			add3(data2)
+		}
 		add1(data1)
 	}
-	add2 := data0.Group()
-//line replies.html:6
+	add4 := data0.Group()
+//line replies.html:10
+	if len(replies.Items) == 0 && replies.Earlier {
+		var data1 view.Data
+		add4(data1)
+	}
+	add5 := data0.Group()
+//line replies.html:13
+	if len(replies.Items) == 0 && !replies.Earlier {
+		var data1 view.Data
+		add5(data1)
+	}
+	add6 := data0.Group()
+//line replies.html:16
 	for _, reply := range replies.Items {
 		var data1 view.Data
-//line replies.html:7
+//line replies.html:17
 		data1.Text(view.Text(reply.Published))
-//line replies.html:7
+//line replies.html:17
 		data1.Text(view.Text(reply.Body))
-		add2(data1)
+		add6(data1)
 	}
 	return templateReplies.Render(data0)
 }
 
 var templateReplies = view.MustParse("replies.html", `<div data-tram-revision="{{index . 0}}">
   {{range index . 1}}
-    <p>No comments yet.</p>
+    {{range index . 0}}
+      <a href="{{index . 0}}">Earlier comments</a>
+    {{end}}{{range index . 1}}
+      <a id="earlier-comments" href="{{index . 0}}" target="_blank" rel="noopener" data-turbo="false">Earlier comments (opens in a new tab)</a>
+    {{end}}
   {{end}}
   {{range index . 2}}
+    <p>No earlier comments.</p>
+  {{end}}
+  {{range index . 3}}
+    <p>No comments yet.</p>
+  {{end}}
+  {{range index . 4}}
     <p data-tram-item><time>{{index . 0}}</time>{{index . 1}}</p>
   {{end}}
 </div>

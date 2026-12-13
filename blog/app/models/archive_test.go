@@ -94,6 +94,11 @@ func TestArchiveRead(t *testing.T) {
 
 func (r *summaryRead) summaryCount(t *testing.T, extra ...string) int {
 	t.Helper()
+	return r.rowCount(t, append([]string{"id", "title", "created_at"}, extra...))
+}
+
+func (r *summaryRead) rowCount(t *testing.T, want []string) int {
+	t.Helper()
 	rows, err := r.Executor.QueryContext(r, r.query, r.args...)
 	if err != nil {
 		t.Fatal(err)
@@ -103,8 +108,8 @@ func (r *summaryRead) summaryCount(t *testing.T, extra ...string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(columns, append([]string{"id", "title", "created_at"}, extra...)) {
-		t.Errorf("unexpected summary columns %v", columns)
+	if !slices.Equal(columns, want) {
+		t.Errorf("unexpected columns %v, want %v", columns, want)
 	}
 	n := 0
 	for rows.Next() {

@@ -866,18 +866,54 @@ ctx.Broadcast(routes.PostCommentsPath(post.ID))
 
 Use `data-tram-append-only` only on a list that can grow but never shrink. Mark each entry with `data-tram-item`. A late response with fewer entries cannot replace a longer list. Mark a public textarea with `data-tram-draft` to keep edits made while a submission is in flight. Never put credentials or private controls in a shared stream.
 
-The blog broadcasts within one process. Preserve the browser’s Host, including its port, and support WebSocket upgrades through your reverse proxy. The browser origin must match the host over HTTPS, with HTTP allowed for local loopback. Each subscriber reads and renders the full list. Evaluate that cost before using this pattern for large discussions.
+The blog broadcasts within one process. Preserve the browser’s Host, including its port, and support WebSocket upgrades through your reverse proxy. The browser origin must match the host over HTTPS, with HTTP allowed for local loopback. Each subscriber renders the latest page.
+
+The post and its live **Comments** page show the latest 25 replies, oldest first. With 26 replies, follow **Earlier comments** to read the first in a new tab. Keep a draft in the original tab. Another live reply should move the window forward without moving focus or losing the draft. Further history links stay in the new tab. **Latest comments** opens a live page there. A saved link selects replies by ID, so a new reply doesn’t shift the starting position.
+
+Try this on an open post in a disposable blog with no replies. Adjust the URL for the post you created.
+
+```sh
+post=http://127.0.0.1:3000/posts/1
+for i in $(seq 1 26); do
+  curl -fsS --data-urlencode "body=Reply $i" "$post/comments" -o /dev/null || break
+done
+```
+
+### Check the work behind 25 replies
+
+From the repository root run the same [query check](blog/app/models/reply_page_test.go) on SQLite and again with the [PostgreSQL test URL](#checks).
+
+```sh
+go -C blog test ./app/models -run '^TestReplyPageRead$' -count=1 -v -reply-skew
+```
+
+It creates 60,027 synthetic replies in an isolated test database. A quiet post returns two. The busiest post returns 26 from SQL to show 25 and offer an earlier page. Look at the plans for work on unrelated rows. A backward scan of the primary key can discard thousands. On SQLite look for a table scan or a row ID search. [D122](DECISIONS.md#d122-keep-a-long-discussion-readable) records the data and limits.
+
+A page can still be large. In the same disposable blog, send a reply larger than the 128 KiB cache entry limit. It should appear on the page even though the public list no longer fits in the cache.
+
+```sh
+head -c 131073 /dev/zero | tr '\0' x | curl -fsS --data-urlencode body@- "$post/comments" -o /dev/null
+curl -fsS "$post" | wc -c
+```
+
+### Upgrade a long discussion
+
+Rehearse on a restored copy. Stop writers and migrate before serving a single page with older links. [Keep existing IDs](#keep-older-links-valid-after-deletes) first. The next version creates an index on `comments(post_id, id)`. On PostgreSQL even waiting for a writer can make a new reply to a different post wait behind the index build. Inspect [migration status](#inspect-migrations-before-applying-them) after a timeout. An earlier version can already be applied. Clear the cause and retry the same binary.
+
+Do not prebuild the index under the migration’s name. Tram refuses a name collision. PostgreSQL [concurrent builds](https://www.postgresql.org/docs/18/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY) run outside a migration transaction and can leave an invalid index behind. Rehearse [switching binaries](#when-a-build-lacks-an-applied-migration) separately. The old blog shows all replies even for an earlier link. Keep the upgraded schema. Returning to the new version restores paging.
 
 ### Reuse public replies
 
-The blog caches each post’s [public reply text and display dates](blog/app/models/reply.go) for up to ten minutes. The owner’s upload form and token, current session and [file details](blog/app/controllers/posts.go) are computed separately on every request. A reply committed by the app updates open discussions. A database write outside the app changes the next read.
+The blog caches the [latest 25 public replies](blog/app/models/reply.go) for up to ten minutes. It stores only their text, display dates and one boundary for the next page. Earlier pages bypass the cache. The owner’s upload form and token, current session and [file details](blog/app/controllers/posts.go) are computed separately on every request. A reply committed by the app updates open discussions. A database write outside the app changes the next read.
 
 From `blog/`, run `go tool tram db:migrate` to install the [tracking triggers](blog/db/setup/cache.go). Run `go tool tram dev` for the default in-memory store or `BLOG_CACHE=database go tool tram dev` to reuse replies across restarts. Each app test starts with an empty memory store. Run `go run ./internal/check cache` from the repository root to verify both stores. Its temporary database deliberately makes uncached reads fail.
 
 ```go
 func (p Post) PublicReplies(ctx db.Context) (Discussion, error) {
-    items, revision, err := cache.FetchVersioned(ctx, setup.Discussion.Key(p.ID, "public-replies-v1"), 10*time.Minute, p.loadPublicReplies)
-    return Discussion{Items: items, Revision: revision}, err
+    page, revision, err := cache.FetchVersioned(ctx, setup.Discussion.Key(p.ID, "public-replies-v2"), 10*time.Minute, func(ctx db.Context) (ReplyPage, error) {
+        return p.replyPage(ctx, 0)
+    })
+    return Discussion{ReplyPage: page, Revision: revision}, err
 }
 ```
 
@@ -893,7 +929,7 @@ From the repo root, run `go -C blog tool tram generate --check` [before testing]
 
 **Upgrading an older blog.** Stop the old binary before enabling author-only publishing. If a rollback needs the old pages, block all writes to the older version before routing any requests back. Its forms still offer guest publishing and it can still run scheduled work. The [upgrade trial](DECISIONS.md#d59-let-an-author-sign-in-and-publish) checked reads through a proxy with writes blocked. It did not downgrade the schema.
 
-In PowerShell the equivalent build is `$env:CGO_ENABLED = '0'` followed by `go -C blog build -o blog.exe .`. Deploy `blog/blog.exe` and run `.\blog.exe migrate`, `.\blog.exe author:add` and `.\blog.exe`.
+**Upgrading a discussion.** [Migrate before enabling older links](#upgrade-a-long-discussion). Use a Linux shell for these builds, including on WSL2.
 
 ### Stop a Linux service
 

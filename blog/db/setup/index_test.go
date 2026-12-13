@@ -16,6 +16,10 @@ func TestBookmarkOrderIndex(t *testing.T) {
 	checkIndex(t, "bookmarks", "index_bookmarks_on_reader_id_and_id", "reader_id,id")
 }
 
+func TestReplyPageIndex(t *testing.T) {
+	checkIndex(t, "comments", "index_comments_on_post_id_and_id", "post_id,id")
+}
+
 func checkIndex(t *testing.T, table, index, want string) {
 	t.Helper()
 	t.Parallel()

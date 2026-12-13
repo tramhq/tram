@@ -3,6 +3,7 @@ package controllers
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"example.com/blog/app/mailers"
 	"example.com/blog/app/models"
@@ -55,6 +56,22 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 	if err != nil {
 		return err
 	}
+	query, err := ctx.Query()
+	if err != nil {
+		return err
+	}
+	if values := query["before"]; len(values) > 0 {
+		before, err := strconv.ParseUint(values[0], 10, 63)
+		if len(values) != 1 || err != nil || before == 0 || ctx.StreamRequested() {
+			return ctx.TextStatus(http.StatusBadRequest, "Invalid comment page")
+		}
+		replies, err := post.EarlierReplies(ctx, int64(before))
+		if err != nil {
+			return err
+		}
+		ctx.NoStore()
+		return ctx.HTML(comments.Index(post, replies, "", ""))
+	}
 	if ctx.StreamRequested() {
 		return ctx.StreamUpdates(routes.PostCommentsPath(post.ID), func() ([]app.Update, error) {
 			replies, err := post.PublicReplies(ctx)
@@ -65,7 +82,7 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 			if err != nil {
 				return nil, err
 			}
-			updates := []app.Update{{Target: post.RepliesID(), Content: partials.Replies(replies)}}
+			updates := []app.Update{{Target: post.RepliesID(), Content: partials.Replies(post.ID, replies)}}
 			if file.Name != "" {
 				updates = append(updates, app.Update{
 					Target: post.AttachmentID(), Content: partials.Attachment(post.ID, file.Name),

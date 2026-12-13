@@ -1987,3 +1987,14 @@ The blog now upgrades an existing table before testing replies. Both databases a
 | New app | — | — | 445 / 460 | 460 / 497 |
 
 From an empty directory to a saved browser reply took 2.9 seconds with the matching CLI already installed.
+
+## Paging a live discussion
+
+[Keep the latest 25 replies live](DECISIONS.md#d122-keep-a-long-discussion-readable). Both databases also passed the separate [restart with a blocked delivery](README.md#keep-replying-while-mail-is-stuck). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 607 / 684 | 595 / 646 | 587 / 599 | 590 / 597 |
+| New app | — | — | 449 / 478 | 437 / 446 |
+
+From an empty directory to a saved browser reply took 2.819 seconds with the matching CLI already installed.
