@@ -18,7 +18,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | How do I move a read and switch back? | [Old addresses](#d69-give-an-existing-bookmark-a-typed-route) · [rollback](#d71-check-the-old-address-through-the-switch-back) · [changed access](#change-who-may-follow-a-rails-bookmark) · [reader](#d77-open-an-existing-database-for-one-read) · [test schema](#d78-test-a-reader-against-the-old-schema) · [Rails dates](#d99-read-rails-timestamps-in-the-monthly-archive) · [reader starter](#d101-start-a-reader-without-a-migration-program) |
 | Can Rails resume writing after Tram? | [One title](#d100-hand-one-title-correction-back-to-rails) · [change history](#d108-keep-the-title-and-its-history-together) |
 | What should an installed app prove? | [Independent app](#d57-exercise-tram-from-a-separate-app) · [install](#start-without-a-checkout) · [Linux shutdown](#d95-finish-a-reply-when-a-linux-service-stops) · [unused connections](#d106-stop-with-an-unused-connection-open) · [restore](#d94-check-recorded-attachments-against-a-stopped-backup) · [guide](#d70-leave-the-next-maintainer-a-starting-point-in-the-app) · [author access](#d62-generate-account-access-without-choosing-the-apps-policy) · [browser privacy](#d79-let-an-editor-supply-a-reading-time) |
-| How do I check the promises? | [Development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
+| How do I check the promises? | [Test two people](#d114-keep-two-people-signed-in-to-one-test-app) · [Development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
 
 **Rules for this log**
 
@@ -192,6 +192,8 @@ The **Round 1 status** lines link to the new evidence. The original proposal sta
 * **Follows from:** section 2, questions 3 and 4, invariants 3, 6 and 9.
 
 ## D18. Test isolation
+
+* **Update:** [D114](#d114-keep-two-people-signed-in-to-one-test-app) keeps each test app isolated and lets multiple browsers share it.
 
 * **Status:** Confirmed for [D4](#d4-test-isolation-is-a-guarantee-not-a-transaction) with an empty starting state.
 * **Question:** what owns test data when sessions overlap?
@@ -533,6 +535,8 @@ Retain the build and link measurements. Separately measure actual controller and
 An app may log a message without a newline or announce a different listener. Use a fresh marker per child so only the matching loopback announcement from the shared server switches the proxy. The development CLI and app need a matching readiness convention. `go tool tram dev` uses the version pinned in the app module. The standalone server's public output stays unchanged.
 
 ## D50. Name records in the test session
+
+**Update.** Browsers in the same test app [share named records](#d114-keep-two-people-signed-in-to-one-test-app).
 
 **Confirmed on SQLite and PostgreSQL.** Extend [D14](#d14-d6-tests-and-fixtures) and [D18](#d18-test-isolation). The blog and an independently written controller test both failed to compile at `s.Fixtures()`. The intended call is `post := s.Fixtures().Post("first")`. Its result is a normal `models.Post`, including the app's methods and associations.
 
@@ -1669,3 +1673,24 @@ page, err := models.Posts().SavedPage(ctx, session.ID, filter)
 [The handoff](internal/check/saved_post_handoff_test.go) keeps both sessions, checks ownership and public replies at each switch, and verifies the private list when it is available. It reads the stopped queue before and after migration. It checks the envelope and matches each delivered notification to a single expected reply in any order, including a fresh reply after restart. It checks for extra deliveries and leftover rows. A handoff test now knows the queue schema. That cost buys a check that can catch an undelivered retry even when the receiver has gone quiet.
 
 On SQLite and PostgreSQL, the three pending replies arrived once each and only the fourth arrived after restart. Substituting a queued body, duplicating a delivery, changing a recipient, hiding earlier replies or dropping the save failed the exercise. This run leaves delivery off during the switch. It does not cover simultaneous writers, incompatible schema changes or a crash during acknowledgement. Keep the [draft trial](README.md#check-a-rollback-with-a-private-draft) for an older server that cannot enforce closed replies. Follows from sections 4, 5, 11 and 13.
+
+## D114. Keep two people signed in to one test app
+
+**Confirmed on SQLite and PostgreSQL.** The author closes a discussion while a reader is writing. Can the reader get their draft back and post it once after the author reopens replies? Rails integration tests can [open another session](https://api.rubyonrails.org/classes/ActionDispatch/Integration/Runner.html#method-i-open_session). The blog should be able to name both browsers and send ordinary requests.
+
+```go
+author := apptest.New(t)
+author.As(author.LoginAccount("first"))
+reader := author.NewBrowser()
+reader.As(reader.LoginAccount("other"))
+```
+
+Calling `As` twice on one browser replaced the first login. The author’s next request returned 403. Changing `As` to return a new browser would silently break callers that ignore the result. Two calls to `New(t)` isolate the data. A maintainer had to inspect how the harness builds a router. Their 125-line test managed cookies and form tokens by hand and bypassed the cache, mail and storage wrappers for one browser.
+
+Keep [D18](#d18-test-isolation) and [D50](#d50-name-records-in-the-test-session) at the test app boundary. Every `New(t)` owns one app. Its browsers share the router, database, cache, fixtures and fakes. Each starts signed out with its own Go cookie jar and no token helper. Use them in turn. Tests can run in parallel.
+
+The [adapter](blog/apptest/app_gen.go) gains one forwarding method, first tried by hand. Without it, the promoted Go method returns a framework session, losing `As` and `LoginAccount`. Run `go tool tram generate` even when tests no longer compile. A handwritten `NewBrowser` survived regeneration. The drift check passed and the compiler named both declarations. Rename the handwritten helper and update its callers.
+
+[Check both identities](blog/app/controllers/browsers_test.go) because a guest can also get a 409. [Two logins to one account](blog/app/controllers/browsers_test.go) reject each other’s form tokens. Giving each browser its own cache passed until [a test](apptest/session_test.go) counted two loads of the same entry.
+
+A second maintainer got the same app with the [guide](blog/README.md#test-two-people-in-one-app), generated adapter and a locally packaged dependency. They added a 50-line test in one file. It caught a lost draft, duplicate mail and an accepted late reply. Their first dependency lookup checked whether `AssertEmailEnqueued` rejects extra messages. The guide now explains that assertion and when to read a token. These individual trials cover sequential requests. They do not measure general productivity or a distributed upgrade. Follows from sections 3, 4, 6, 7 and 13 and invariants 1–3, 5–7, 9 and 10.

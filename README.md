@@ -99,6 +99,8 @@ Choose the regeneration step by who owns the schema.
 * **Tram owns the schema.** Check `DATABASE_URL` points at your development copy. On an existing database, [check the migration history](#inspect-migrations-before-applying-them) if the pinned version offers `db:status`. Review pending work before running `go tool tram db:migrate`.
 * **This app only reads another app’s tables.** Leave `DATABASE_URL` and any source connection settings unset. Run `go tool tram generate`. It uses the checked-in schema and does not contact the source.
 
+If your app already defines `NewBrowser` on its test session, rename that helper and its callers. The [generated method](#keep-two-people-signed-in) now has that name. Regeneration leaves both declarations intact. The compiler points to both files. See [the upgrade example](DECISIONS.md#d114-keep-two-people-signed-in-to-one-test-app).
+
 Finish the upgrade and run the app tests.
 
 ```sh
@@ -523,7 +525,7 @@ post := s.Fixtures().Post("first")
 s.Get(routes.PostPath(post.ID)).AssertContains(post.Published())
 ```
 
-Each session starts empty. The first lookup creates a validated record in that session. The next lookup returns the same record. Edit the names and values in [the post fixtures](blog/apptest/post_fixtures.go) and the parent in [the comment fixtures](blog/apptest/comment_fixtures.go). Scaffolds seed those files once. A child uses the parent's `"first"` fixture by default. If an older app lacks that method, add it using the post example. A typo in a fixture name fails the test at the call site.
+Each `apptest.New(t)` starts with an empty app. The first lookup creates a validated record in that app. The next lookup returns the same record. Edit the names and values in [the post fixtures](blog/apptest/post_fixtures.go) and the parent in [the comment fixtures](blog/apptest/comment_fixtures.go). Scaffolds seed those files once. A child uses the parent's `"first"` fixture by default. If an older app lacks that method, add it using the post example. A typo in a fixture name fails the test at the call site.
 
 In the [post tests](blog/app/controllers/posts_test.go), `s.As` signs in through the app's form. It keeps the cookie in this test session and supplies the form token for later posts. Providing `_csrf` explicitly, even as an empty string, tests the submitted value.
 
@@ -560,6 +562,19 @@ s.AssertStored(post.Attachment())
 ```
 
 Each test session gets its own in-memory store. `AssertStored` reads the object and checks its length and digest. `s.FailStorageWrites()` simulates a failed upload. The form accepts strings, repeated values such as `"revision": []string{"0", "0"}` and `apptest.File` values. The [correction tests](blog/app/controllers/corrections_test.go) reject the same revision sent twice, including when the form contains a file. When upgrading a test using a bare `map[string]string`, construct an `apptest.Form` instead. Reading the map directly now returns `any`.
+
+### Keep two people signed in
+
+To test a discussion from both sides, use two browsers in one test app. In the blog, try [the reader’s late reply](blog/app/controllers/browsers_test.go).
+
+```go
+author := apptest.New(t)
+author.As(author.LoginAccount("first"))
+reader := author.NewBrowser()
+reader.As(reader.LoginAccount("other"))
+```
+
+`NewBrowser()` starts signed out. It shares the data, named fixtures, cache and test fakes. Make requests in turn. Each browser keeps its own cookies and form tokens. Calling `As` twice on one browser switches that browser’s account. Calling `apptest.New(t)` twice gives you two separate apps.
 
 ### Test a read from another app
 

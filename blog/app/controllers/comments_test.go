@@ -154,6 +154,10 @@ func TestNamedFixtures(t *testing.T) {
 			if s.Fixtures().Post("first") != post || s.Fixtures().Comment("first") != comment {
 				t.Fatal("a repeated lookup returned a different record")
 			}
+			other := s.NewBrowser()
+			if other.Fixtures().Post("first") != post || other.Fixtures().Comment("first") != comment {
+				t.Fatal("another browser should see the same named records")
+			}
 			posts, err := models.Posts().All(s)
 			if err != nil || len(posts) != 1 || posts[0].ID != post.ID {
 				t.Fatalf("want only the named post, got %v, %v", posts, err)

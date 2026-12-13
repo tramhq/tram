@@ -39,6 +39,7 @@ func TestJobIsolationAndCommit(t *testing.T) {
 	first.AssertNoJobEnqueued()
 	first.Post("/schedule", nil).AssertStatus(http.StatusOK)
 	first.AssertJobEnqueued(digest)
+	first.NewBrowser().AssertJobEnqueued(digest)
 	second.AssertNoJobEnqueued()
 	if err := digest.PerformLater(second); err != nil {
 		t.Fatal(err)

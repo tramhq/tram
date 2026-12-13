@@ -4,8 +4,11 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/apptest"
+	"github.com/tramhq/tram/cache"
 	"github.com/tramhq/tram/db"
 )
 
@@ -35,9 +38,59 @@ func TestSessionCookies(t *testing.T) {
 	a.GetWithHeader("/private", "Accept", "text/plain").AssertStatus(http.StatusOK)
 	a.Post("/private", nil).AssertStatus(http.StatusOK)
 	a.Get("/public").AssertStatus(http.StatusUnauthorized)
+	other := a.NewBrowser()
+	other.Get("/private").AssertStatus(http.StatusUnauthorized)
+	other.Get("/start").AssertStatus(http.StatusOK)
 	b.Get("/private").AssertStatus(http.StatusUnauthorized)
 	a.Post("/end", nil).AssertStatus(http.StatusOK)
 	a.Get("/private").AssertStatus(http.StatusUnauthorized)
+	other.Get("/private").AssertStatus(http.StatusOK)
+}
+
+func TestBrowserFormTokens(t *testing.T) {
+	t.Parallel()
+	first := apptest.New(t, func(*db.Database) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(r.PostFormValue("_csrf")))
+		})
+	})
+	first.UseFormToken(func(*app.Context) (string, error) { return "first", nil })
+	second := first.NewBrowser()
+	second.Post("/", nil).AssertBody("")
+	second.UseFormToken(func(*app.Context) (string, error) { return "second", nil })
+	first.Post("/", nil).AssertBody("first")
+	second.Post("/", nil).AssertBody("second")
+}
+
+func TestBrowsersShareAppCache(t *testing.T) {
+	t.Parallel()
+	comments := cache.Group{Table: "comments", By: "post_id"}
+	schema := func(ctx context.Context, database *db.Database) ([]string, error) {
+		_, err := database.ExecContext(ctx, "CREATE TABLE comments (id BIGINT PRIMARY KEY, post_id BIGINT NOT NULL)")
+		return nil, err
+	}
+	loads := 0
+	router := func(database *db.Database) http.Handler {
+		r := app.NewRouter(database)
+		r.Handle("GET /", func(ctx *app.Context) error {
+			_, err := cache.Fetch(ctx, comments.Key(1, "replies"), time.Hour, func(db.Context) (string, error) {
+				loads++
+				return "shared", nil
+			})
+			return err
+		})
+		return r
+	}
+	first := apptest.New(t, router, schema, cache.Schema(comments))
+	first.Get("/").AssertStatus(http.StatusOK)
+	first.NewBrowser().Get("/").AssertStatus(http.StatusOK)
+	if loads != 1 {
+		t.Fatalf("want one load across browsers, got %d", loads)
+	}
+	apptest.New(t, router, schema, cache.Schema(comments)).Get("/").AssertStatus(http.StatusOK)
+	if loads != 2 {
+		t.Fatalf("want a fresh cache for each test app, got %d loads", loads)
+	}
 }
 
 func TestSessionInstallsSystemsBeforeRouter(t *testing.T) {

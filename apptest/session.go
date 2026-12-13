@@ -21,36 +21,51 @@ import (
 
 type Session struct {
 	context.Context
-	t         testing.TB
-	database  *db.Database
-	handler   http.Handler
-	queue     *testQueue
-	store     *testStore
+	t testing.TB
+	*testApp
 	jar       *cookiejar.Jar
-	fixtures  map[any]any
 	formToken func(*app.Context) (string, error)
+}
+
+type testApp struct {
+	database *db.Database
+	handler  http.Handler
+	queue    *testQueue
+	store    *testStore
+	fixtures map[any]any
 }
 
 func New(t *testing.T, router func(*db.Database) http.Handler, systems ...db.SystemSchema) *Session {
 	t.Helper()
 	database := NewDatabase(t, systems...)
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	queue := newTestQueue(t, database)
 	store := &testStore{objects: make(map[string][]byte)}
 	handler := app.WithStorage(app.WithMailQueue(router(database), queue), store)
-	return &Session{
-		Context:  t.Context(),
-		t:        t,
+	shared := &testApp{
 		database: database,
 		handler:  cache.WithStore(handler, cache.Memory()),
 		store:    store,
 		queue:    queue,
-		jar:      jar,
 		fixtures: make(map[any]any),
 	}
+	return shared.newBrowser(t)
+}
+
+// NewBrowser starts with empty cookies and no form token helper. It shares
+// the app, database, fixtures and test fakes with the original browser.
+// Make requests and look up fixtures in turn.
+func (s *Session) NewBrowser() *Session {
+	s.t.Helper()
+	return s.testApp.newBrowser(s.t)
+}
+
+func (a *testApp) newBrowser(t testing.TB) *Session {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Session{Context: t.Context(), t: t, testApp: a, jar: jar}
 }
 
 // Keep jobs and mail in the session database so both follow real transaction
@@ -165,7 +180,8 @@ type Response struct {
 	statusChecked bool
 }
 
-// FormToken reads the hidden _csrf input from a Tram form.
+// FormToken reads the first nonempty hidden _csrf input on the page.
+// It fails the test if the page has none.
 func (r Response) FormToken() string {
 	r.t.Helper()
 	r.assertPage()
