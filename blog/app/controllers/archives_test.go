@@ -1,6 +1,7 @@
 package controllers_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -80,4 +81,42 @@ func TestArchiveFromExistingPosts(t *testing.T) {
 
 	source.Exec("DELETE FROM posts WHERE id = 83")
 	reader.Get(path).AssertStatus(http.StatusNotFound).AssertNotContains("Revised")
+}
+
+func TestMonthlyArchivePages(t *testing.T) {
+	t.Parallel()
+	reader, source := apptest.NewReader(t)
+	source.Exec("CREATE TABLE posts (id BIGINT PRIMARY KEY, title TEXT, created_at TIMESTAMP)")
+	publish := func(id int64) {
+		source.Exec("INSERT INTO posts VALUES ($1, $2, '2024-02-29 12:00:00')", id, fmt.Sprintf("Entry %d", id))
+	}
+	for id := int64(-21); id <= 19; id++ {
+		publish(id)
+	}
+
+	const path = "/archive/2024/02"
+	first := reader.Get(path).AssertStatus(http.StatusOK)
+	first.AssertContains("Entry 19</a>")
+	first.AssertContains("Entry 0</a>")
+	first.AssertNotContains("Entry -1</a>")
+	first.AssertContains(`href="/archive/2024/02?before=0">Older posts</a>`)
+
+	publish(20)
+	second := reader.Get(path + "?before=0").AssertStatus(http.StatusOK)
+	second.AssertNotContains("Entry 20</a>")
+	second.AssertNotContains("Entry 0</a>")
+	second.AssertContains("Entry -1</a>")
+	second.AssertContains("Entry -20</a>")
+	second.AssertNotContains("Entry -21</a>")
+	second.AssertContains(`href="/archive/2024/02?before=-20">Older posts</a>`)
+
+	last := reader.Get(path + "?before=-20").AssertStatus(http.StatusOK)
+	last.AssertContains("Entry -21</a>")
+	last.AssertNotContains("Entry -20</a>")
+	last.AssertNotContains("Older posts")
+	reader.Get(path + "?before=-21").AssertStatus(http.StatusNotFound)
+	for _, query := range []string{"before", "before=", "before=%2B1", "before=x", "before=9223372036854775808",
+		"before=-9223372036854775809", "before=1&before=1", "before=1&before=%zz"} {
+		reader.Get(path + "?" + query).AssertStatus(http.StatusBadRequest)
+	}
 }

@@ -2,15 +2,16 @@ package archive
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"time"
 
 	"example.com/blog/app/models/monthly"
 	"example.com/blog/app/views/archives"
+	"example.com/blog/routes"
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/view"
 )
@@ -40,8 +41,8 @@ func Run(ctx context.Context, args []string, stdout io.Writer) error {
 }
 
 func Export(ctx db.Context, date time.Time, stdout io.Writer) error {
-	page, err := Page(ctx, date)
-	if errors.Is(err, sql.ErrNoRows) {
+	entries, err := monthly.Posts(ctx, date)
+	if err == nil && len(entries) == 0 {
 		return fmt.Errorf("archive: no posts for %s", date.Format("2006-01"))
 	}
 	if errors.Is(err, monthly.ErrArchiveTime) {
@@ -50,7 +51,7 @@ func Export(ctx db.Context, date time.Time, stdout io.Writer) error {
 	if err != nil {
 		return errors.New("archive: cannot read posts, check access to id, title and created_at")
 	}
-	return writeArchive(ctx, stdout, page)
+	return writeArchive(ctx, stdout, Render(date, monthly.Page{Posts: entries}))
 }
 
 func writeArchive(ctx context.Context, stdout io.Writer, page view.HTML) error {
@@ -72,13 +73,10 @@ func ParseMonth(month string) (time.Time, bool) {
 	return date, err == nil && date.Year() != 0
 }
 
-func Page(ctx db.Context, date time.Time) (view.HTML, error) {
-	entries, err := monthly.Posts(ctx, date)
-	if err != nil {
-		return view.HTML{}, err
+func Render(date time.Time, page monthly.Page) view.HTML {
+	var older string
+	if page.NextBefore != nil {
+		older = routes.ArchivePath(date.Format("2006"), date.Format("01")) + "?before=" + strconv.FormatInt(*page.NextBefore, 10)
 	}
-	if len(entries) == 0 {
-		return view.HTML{}, sql.ErrNoRows
-	}
-	return archives.Show(date.Format("January 2006"), entries), nil
+	return archives.Show(date.Format("January 2006"), page.Posts, older)
 }

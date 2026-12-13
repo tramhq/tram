@@ -1058,6 +1058,8 @@ The [generated app test](internal/project/conditional_test.go) exercises both si
 
 ## D77. Open an existing database for one read
 
+**Update.** [D137](#d137-page-the-website-and-export-the-whole-month) pages the website when the month has more than 20 posts. The command still exports them all.
+
 **Decision from the newspaper trial.** A team wants to check a saved month's archive against an older database before switching a route. With an explicit `DATABASE_URL`, run `./blog archive 2024-02` and compare the HTML with the same month from the running blog. Use the existing month query, public view and original links. No listener, migration, jobs, account or asset store is required. The app owns the command and assumes this blog's public posts. An unrelated publication needs its own access rules.
 
 ```go
@@ -1534,6 +1536,8 @@ On both databases this means non-null with a false default. SQLite also checks t
 Follows sections 3 to 6, especially typed generation, explicit transaction errors, consistent database behavior and safe defaults.
 
 ## D99. Read Rails timestamps in the monthly archive
+
+**Update.** [D137](#d137-page-the-website-and-export-the-whole-month) distinguishes dates reached on one page from those read by the full export.
 
 A Rails SQLite table with `t.timestamps` and a readable post failed [the archive command](blog/internal/archive/export.go). The driver returned the `datetime(6)` value as text. Scanning it into a Go time failed and the command suggested checking permissions. The same archive worked on PostgreSQL.
 
@@ -2232,3 +2236,20 @@ For supported keys, [defer the checks](https://www.sqlite.org/pragma.html#pragma
 **Time with writers stopped.** [GitLab reports timeouts on deletes](https://docs.gitlab.com/development/database/foreign_keys/#indexes) when a referencing column lacks an index. SQLite can [scan a child table](https://www.sqlite.org/foreignkeys.html#fk_indexes) for every parent row. On a copy with 10,000 posts, 20,000 replies and 10,000 bookmarks, the reader-first indexes on bookmarks still gave an 8.32 s rebuild. Adding an index on `post_id` ahead of time gave 85 ms. Creating and removing it inside the transaction took 103 ms including the rebuild. These individual prototype trials used short stories, a title index and an insert trigger. [Repeat with just the keys](README.md#keep-older-links-valid-after-deletes) on the current code. If no suitable leading key exists, build an index in the main database and drop it in the same transaction. Allow space for the extra table, indexes and journal. Checking all foreign keys can also read unrelated tables.
 
 **[Rehearse the upgrade](README.md#keep-older-links-valid-after-deletes).** In independent trials on SQLite and PostgreSQL 17 an error recording the version rolled back the change. A failure at SQLite commit also left the original schema and a usable connection. Retry and fresh installs passed. The old and new apps could read the original reply, bookmark and attachment bytes. Writers built either way advanced past a deleted ID. The old migrator still stopped at the unknown version. The [guest test](blog/app/controllers/posts_test.go) checks both requests and rejects stray replies and mail. The counter protects future generated IDs. It cannot recover a high ID already deleted before this change. Follows from sections 1, 4, 5 and 13.
+
+## D137. Page the website and export the whole month
+
+**Extends [D77](#d77-open-an-existing-database-for-one-read), [D99](#d99-read-rails-timestamps-in-the-monthly-archive) and [D134](#d134-test-the-monthly-export-in-isolation).** The [website](blog/app/controllers/archives.go) shows 20 links at a time. The [offline command](blog/internal/archive/export.go) keeps every entry. Use one view. A month of up to 20 valid posts still gives the same HTML on both paths. Rebuild the blog to change the web behavior. No new schema, reader permissions or setup.
+
+A maintainer followed the app guide and the posts example to page the web route without changing the command. Inserting a post between clicks worked. But collecting 20 links and stopping in Go still took in all 25,000 PostgreSQL rows, about 3.58 MB in a trial with long titles. [The driver reads remaining messages on close](https://github.com/lib/pq/blob/v1.12.3/rows.go#L40).
+
+**Decide where to stop.** Read below the last visible ID. An optional integer keeps a missing boundary distinct from zero, even when an older source has negative keys. The blog’s own detail routes still need positive IDs. Check the source’s actual link destinations before switching a route. In an independent trial with 2,000 signed IDs across 12 months, the reader visited all of them in order over 106 pages on each engine.
+
+* On PostgreSQL [use UTC bounds](https://www.postgresql.org/docs/18/datatype-datetime.html) in the query with `LIMIT 21`. A timestamp without zone must represent UTC. Test a different session zone and the last microsecond before the next month.
+* On SQLite, timestamps can have offsets and different precision. SQLite’s [date functions](https://www.sqlite.org/lang_datefunc.html) can lose submillisecond distinctions. Keep the margin and compare instants in Go. Retrying an ordered query in batches of 21 repeatedly sorted the same 25,000 March dates in a trial with a date index. One replay counted almost 30 million visits. Instead stream IDs and dates in order once and fetch only the visible titles in [the same transaction](https://www.sqlite.org/isolation.html). A writer moved a story to March between the two reads. In a WAL trial the current page kept it in February and the next visit found it in March.
+
+**Check both pages.** [GitLab recommends inspecting the second query too](https://docs.gitlab.com/development/database/keyset_pagination/). A deliberate first-page over-read passed the original checks because the second page replaced the record of the first. [Record each query](blog/app/models/monthly/month_test.go) and check the first result before following its link. Removing the first PostgreSQL limit, fetching titles with the SQLite dates or adding a discarded query now fails. This counts `QueryContext` calls and replays their results. It cannot measure all work inside a database.
+
+[Repeat the uneven workload](README.md#open-a-busy-monthly-archive). With 400,046 rows, a PostgreSQL 17 run took 5,013 shared buffer hits on page one and four on page two. It returned 21 summaries each time. Replaying the two SQLite date queries returned 25,044 and 24 rows. An independent count at the driver saw just 25,021 and 22 consumed. Both pages fetched 20 titles.
+
+**Keep the limits visible.** A date index helped sparse months in a different SQLite trial, but raised visits on page two from 41 to 25,061. Adding ID to that index increased storage without fixing the first-page PostgreSQL scan in that trial. Leave the schema alone. No scan, byte or latency guarantee. A malformed date after the web page stops can still fail a later visit or the entire export. The [command tests](blog/internal/archive/export_test.go) require zero output on that error. Follows from sections 1, 4, 5 and 13.
