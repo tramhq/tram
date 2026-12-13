@@ -182,7 +182,17 @@ func (m *Migrator) addColumn(table, column, definition string) error {
 // For example, AddIndex("posts", "author_id", "id") names the index
 // index_posts_on_author_id_and_id.
 func (m *Migrator) AddIndex(table string, columns ...string) error {
-	return m.addIndex(table, columns, false)
+	return m.addIndex(table, "", columns, false)
+}
+
+// AddIndexAs creates a non-unique index with an explicit name when the
+// conventional name would collide or exceed the 63-byte limit.
+// The sqlite_ prefix is reserved on both databases.
+func (m *Migrator) AddIndexAs(table, name string, columns ...string) error {
+	if !identifier.MatchString(name) || strings.HasPrefix(name, "sqlite_") {
+		return fmt.Errorf("invalid index name %q", name)
+	}
+	return m.addIndex(table, name, columns, false)
 }
 
 // AddUniqueIndex enforces uniqueness across the given columns together.
@@ -190,10 +200,10 @@ func (m *Migrator) AddIndex(table string, columns ...string) error {
 // It uses the same name as AddIndex and fails if that name is taken
 // or existing rows violate uniqueness.
 func (m *Migrator) AddUniqueIndex(table string, columns ...string) error {
-	return m.addIndex(table, columns, true)
+	return m.addIndex(table, "", columns, true)
 }
 
-func (m *Migrator) addIndex(table string, columns []string, unique bool) error {
+func (m *Migrator) addIndex(table, name string, columns []string, unique bool) error {
 	if !identifier.MatchString(table) {
 		return fmt.Errorf("invalid table name %q", table)
 	}
@@ -208,7 +218,9 @@ func (m *Migrator) addIndex(table string, columns []string, unique bool) error {
 			return fmt.Errorf("repeated index column %q", column)
 		}
 	}
-	name := "index_" + table + "_on_" + strings.Join(columns, "_and_")
+	if name == "" {
+		name = "index_" + table + "_on_" + strings.Join(columns, "_and_")
+	}
 	if len(name) > 63 {
 		return fmt.Errorf("index name %q exceeds 63 bytes", name)
 	}

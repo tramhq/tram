@@ -2231,3 +2231,14 @@ From an empty directory to a saved browser reply took 3.585 seconds with the mat
 From an empty directory to a saved browser reply took 3.944 seconds with the matching CLI already installed.
 
 **[Handover rehearsal](AGENTS.md#how-i-run-tram).** With only the working instructions changed, the same checks passed on the first run. Median / worst milliseconds in the same order were 551 / 566, 612 / 665, 585 / 590, 613 / 623 for the blog and 459 / 478 and 452 / 456 for a new app. From an empty directory to a saved browser reply took 3.823 seconds.
+
+## Finding a customer's latest order
+
+[Index new nested scaffolds by parent and position](DECISIONS.md#d138-index-the-orders-belonging-to-one-customer). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 552 / 558 | 597 / 608 | 574 / 579 | 618 / 640 |
+| New app | — | — | 450 / 465 | 457 / 465 |
+
+From an empty directory to a saved browser reply took 3.838 seconds with the matching CLI already installed.

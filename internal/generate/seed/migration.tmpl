@@ -4,11 +4,15 @@ import "github.com/tramhq/tram/db"
 
 func init() {
 	db.Migration("[[.Version]]", func(m *db.Migrator) error {
-		return m.CreateTable("[[.Table]]", func(t *db.Table) {
+		[[if .Parent]]if err := [[else]]return [[end]]m.CreateTable("[[.Table]]", func(t *db.Table) {
 			t.NoIDReuse()
 			[[if .Parent]]t.References("[[.ParentKey]]").Null(false).ForeignKey(true)
 			[[end]][[range .Fields]]t.[[.Column]]("[[.Key]]").Null(false)
 			[[end]]t.Timestamps()
-		})
+		})[[if .Parent]]; err != nil {
+			return err
+		}
+		[[with .ExplicitIndexName]]return m.AddIndexAs("[[$.Table]]", "[[.]]", "[[$.ParentKey]]_id", "id")
+		[[else]]return m.AddIndex("[[.Table]]", "[[.ParentKey]]_id", "id")[[end]][[end]]
 	})
 }

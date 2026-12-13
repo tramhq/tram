@@ -176,3 +176,43 @@ func TestUniqueIndexDoesNotReplaceIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNamedIndex(t *testing.T) {
+	t.Parallel()
+	ctx, database := t.Context(), isolated(t)
+	const table = "warehouse_delivery_confirmations"
+	const column = "international_shipping_customer_id"
+	create := migration{"01", func(m *Migrator) error {
+		return m.CreateTable(table, func(t *Table) { t.References("international_shipping_customer") })
+	}}
+	if err := apply(ctx, database, []migration{create}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "bad name", "Invalid", "sqlite_foo", "sqlite_autoindex_posts_1", strings.Repeat("a", 64)} {
+		bad := migration{"02", func(m *Migrator) error {
+			return m.AddIndexAs(table, name, "id")
+		}}
+		if err := apply(ctx, database, []migration{bad}); err == nil {
+			t.Fatalf("accepted index name %q", name)
+		}
+	}
+	add := func(m *Migrator) error {
+		return m.AddIndexAs(table, "index_deliveries", column, "id")
+	}
+	abort := errors.New("abort after named index")
+	broken := migration{"02", func(m *Migrator) error {
+		if err := add(m); err != nil {
+			return err
+		}
+		return abort
+	}}
+	if err := apply(ctx, database, []migration{broken}); !errors.Is(err, abort) {
+		t.Fatalf("expected rollback, got %v", err)
+	}
+	if err := apply(ctx, database, []migration{{"02", add}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(ctx, database, []migration{{"03", add}}); err == nil {
+		t.Fatal("duplicate index accepted")
+	}
+}

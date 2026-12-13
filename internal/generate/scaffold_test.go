@@ -36,6 +36,22 @@ func TestSameSecondMigrations(t *testing.T) {
 	}
 }
 
+func TestScaffoldAmbiguousIndex(t *testing.T) {
+	for _, tc := range []struct{ table, parent, want string }{
+		// Either table could already own index_orders_on_users_on_account_id_and_id.
+		{"orders", "users_on_account", "index_orders_81fe583209dbde47"},
+		{"orders_on_users", "account", "index_orders_on_users_e558252a86749a94"},
+		{"orders", "users_on", "index_orders_30385a80ee368d5a"},
+		{"orders", "on_account", "index_orders_daa8c1e054f460da"},
+		{"on_orders", "account", ""},
+	} {
+		s := scaffold{Table: tc.table, ParentKey: tc.parent}
+		if got := s.ExplicitIndexName(); got != tc.want {
+			t.Errorf("%s with parent %s: got %q, want %q", tc.table, tc.parent, got, tc.want)
+		}
+	}
+}
+
 func TestInvalidScaffold(t *testing.T) {
 	routes := route.Map{{Name: "posts", Only: route.Index | route.Show | route.Create, Permit: []string{"title"}}}
 	for _, tc := range []struct{ name, fields string }{

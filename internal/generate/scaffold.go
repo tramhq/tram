@@ -2,6 +2,7 @@ package generate
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"fmt"
 	"go/format"
@@ -59,6 +60,17 @@ func pagePackage(table string) string {
 }
 
 func (s scaffold) Pages() string { return pagePackage(s.Table) }
+
+// An existing index may use any "_on_" as the table/column separator.
+// Check for overlapping separators too, as in orders_on_on_account_id_and_id.
+func (s scaffold) ExplicitIndexName() string {
+	name := s.Table + "_on_" + s.ParentKey + "_id_and_id"
+	if len("index_")+len(name) <= 63 && strings.Index(name, "_on_") == strings.LastIndex(name, "_on_") {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(s.Table + "\x00" + s.ParentKey))
+	return fmt.Sprintf("index_%.40s_%x", s.Table, sum[:8])
+}
 
 func (s scaffold) RefillInteger() bool {
 	return slices.ContainsFunc(s.Fields, func(f seedField) bool { return f.Integer() && f.Refill() })
