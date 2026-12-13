@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
+	"github.com/tramhq/tram/db"
 )
 
 // Schedule registers a recurring or draining job.
@@ -77,12 +78,14 @@ type pool struct {
 	queue
 	entries   map[string]entry
 	candidate string
+	dueSQL    string
 	args      []any
 }
 
 func (q queue) register(schedules []Schedule) (*pool, error) {
 	p := &pool{queue: q, entries: make(map[string]entry), args: []any{q.name}}
 	var params []string
+	var hasClock bool
 	for _, s := range schedules {
 		if err := s.job.Validate(); err != nil {
 			return nil, err
@@ -97,12 +100,21 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 				return nil, err
 			}
 			e.clock = clock
+			hasClock = true
 		}
 		p.entries[s.job.name] = e
 		p.args = append(p.args, s.job.name, s.expression)
 		params = append(params, fmt.Sprintf("($%d,$%d)", len(p.args)-1, len(p.args)))
 	}
-	p.candidate = q.candidateSQL(strings.Join(params, ","), len(p.args))
+	pairs := strings.Join(params, ",")
+	p.candidate = q.candidateSQL(pairs, len(p.args))
+	if hasClock {
+		// A draining job can claim old work but must never advance a clock.
+		p.dueSQL = `SELECT name, next_at FROM _tram_schedules
+			WHERE queue = $1 AND (name, expression) IN (VALUES ` + pairs + `)
+			AND expression <> '` + drainExpression + `' AND next_at <= ` + q.now() + `
+			ORDER BY next_at, name`
+	}
 	return p, nil
 }
 
@@ -202,39 +214,74 @@ func (p *pool) install(ctx context.Context) error {
 }
 
 func (p *pool) tick(ctx context.Context) error {
-	for name, e := range p.entries {
-		if e.draining {
-			continue
-		}
-		var due, now int64
-		err := p.database.QueryRowContext(ctx, "SELECT next_at, "+p.now()+` FROM _tram_schedules
-			WHERE queue = $1 AND name = $2 AND expression = $3`, p.name, name, e.expression).Scan(&due, &now)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
+	if p.dueSQL == "" {
+		return nil
+	}
+	// Collect closes the rows before advance needs SQLite's single
+	// connection for a write transaction.
+	rows, err := p.database.QueryContext(ctx, p.dueSQL, p.args...)
+	if err != nil {
+		return err
+	}
+	type deadline struct {
+		name string
+		due  int64
+	}
+	deadlines, err := db.Collect(rows, func(s db.Scanner) (deadline, error) {
+		var d deadline
+		err := s.Scan(&d.name, &d.due)
+		return d, err
+	})
+	if err != nil {
+		return err
+	}
+	// A rejected occurrence must not starve every later schedule.
+	var firstErr error
+	for _, d := range deadlines {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if due <= now {
-			if err := p.advance(ctx, e, due, now); err != nil {
+		if err := p.advance(ctx, p.entries[d.name], d.due); err != nil {
+			// SQLite has one writer. Don't wait out the same busy timeout
+			// for every due schedule. The low byte is the primary result code.
+			var sqlite interface{ Code() int }
+			if !p.database.IsPostgres() && errors.As(err, &sqlite) && sqlite.Code()&0xff == 5 { // SQLITE_BUSY
 				return err
+			}
+			if firstErr == nil {
+				firstErr = err
 			}
 		}
 	}
-	return nil
+	return firstErr
 }
 
 // Only the winner of the conditional update can enqueue this occurrence.
 // Coalesce downtime into one run, including while a prior run is retrying.
-func (p *pool) advance(ctx context.Context, e entry, due, now int64) error {
+func (p *pool) advance(ctx context.Context, e entry, due int64) error {
 	tx, err := p.database.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// Earlier advances may have taken longer than this job's interval.
+	// A table-free clock read keeps SQLite's first table access a write.
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT "+p.now()).Scan(&now); err != nil {
+		return err
+	}
 	next := e.clock.Next(time.Unix(now, 0).UTC())
-	result, err := tx.ExecContext(ctx, `UPDATE _tram_schedules SET next_at = $1
-		WHERE queue = $2 AND name = $3 AND expression = $4 AND next_at = $5`,
+	update := `UPDATE _tram_schedules SET next_at = $1
+		WHERE queue = $2 AND name = $3 AND expression = $4 AND next_at = $5`
+	if p.database.IsPostgres() {
+		// A running handler holds a shared lock on its schedule. Leave
+		// that deadline for another tick instead of waiting on every name.
+		update += ` AND EXISTS (
+			SELECT 1 FROM _tram_schedules WHERE queue = $2 AND name = $3
+			FOR UPDATE SKIP LOCKED
+		)`
+	}
+	result, err := tx.ExecContext(ctx, update,
 		next.Unix(), p.name, e.job.name, e.expression, due)
 	if err != nil {
 		return err

@@ -264,3 +264,127 @@ func TestUpgradeScheduledClaims(t *testing.T) {
 		}
 	}
 }
+
+func TestIdleClockPoll(t *testing.T) {
+	ctx := t.Context()
+	database := open(t, databaseURL(t))
+	must(t, db.Migrate(ctx, "", Schema))
+	q := queue{database, mailQueue}
+	work := func(*app.Tx) error { return nil }
+	retired := Drain(Define("retired", work))
+	p := start(t, q, retired, Cron("@daily", Define("first", work)), Cron("@weekly", Define("second", work)))
+	draining := start(t, q, retired)
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 4102444800 WHERE expression <> 'drain'")
+	// databaseURL uses a file for SQLite, so closing connections preserves
+	// the database. With no idle connections, each standalone query closes
+	// one connection on this private pool.
+	database.SetMaxIdleConns(0)
+	check := func(p *pool, want int64) {
+		t.Helper()
+		before := database.Stats().MaxIdleClosed
+		must(t, p.tick(ctx))
+		if got := database.Stats().MaxIdleClosed - before; got != want {
+			t.Fatalf("idle poll closed %d connections, want %d", got, want)
+		}
+	}
+	check(p, 1)
+	check(draining, 0)
+}
+
+func TestRejectedOccurrenceDoesNotBlockOtherSchedules(t *testing.T) {
+	ctx := t.Context()
+	database := open(t, databaseURL(t))
+	must(t, db.Migrate(ctx, "", Schema))
+	work := func(*app.Tx) error { return nil }
+	p := start(t, queue{database, mailQueue}, Cron("@daily", Define("broken", work)), Cron("@daily", Define("healthy", work)))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = CASE WHEN name = 'broken' THEN 1 ELSE 2 END")
+	if database.IsPostgres() {
+		exec(t, database, "ALTER TABLE _tram_jobs ADD CONSTRAINT reject_broken CHECK (name <> 'broken')")
+	} else {
+		exec(t, database, `CREATE TRIGGER reject_broken BEFORE INSERT ON _tram_jobs
+			WHEN NEW.name = 'broken' BEGIN SELECT RAISE(ABORT, 'rejected'); END`)
+	}
+	if p.tick(ctx) == nil {
+		t.Fatal("did not report rejected occurrence")
+	}
+	if integer(t, database, "SELECT next_at FROM _tram_schedules WHERE name = 'broken'") != 1 {
+		t.Fatal("advanced a rejected occurrence")
+	}
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs WHERE name = 'healthy' AND scheduled") != 1 {
+		t.Fatal("withheld the healthy job")
+	}
+}
+
+type clockFunc func(time.Time) time.Time
+
+func (f clockFunc) Next(now time.Time) time.Time { return f(now) }
+
+func TestTickRefreshesTimeBetweenAdvances(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	database := open(t, url)
+	observer := open(t, url)
+	must(t, db.Migrate(ctx, "", Schema))
+	work := func(*app.Tx) error { return nil }
+	p := start(t, queue{database, mailQueue}, Cron("@every 2s", Define("first", work)), Cron("@every 2s", Define("second", work)))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = CASE WHEN name = 'first' THEN 1 ELSE 2 END")
+
+	// Hold the first advance across a database second. The second job
+	// should get its own enqueue time and its next deadline two seconds later.
+	first := p.entries["first"]
+	clock := first.clock
+	var later int64
+	first.clock = clockFunc(func(now time.Time) time.Time {
+		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		for later <= now.Unix() {
+			time.Sleep(10 * time.Millisecond)
+			must(t, observer.QueryRowContext(wait, "SELECT "+p.now()).Scan(&later))
+		}
+		return clock.Next(now)
+	})
+	p.entries["first"] = first
+	must(t, p.tick(ctx))
+	at := integer(t, database, "SELECT available_at FROM _tram_jobs WHERE name = 'second'")
+	next := integer(t, database, "SELECT next_at FROM _tram_schedules WHERE name = 'second'")
+	if later == 0 || at < later || next != at+2 {
+		t.Fatalf("after observing %d, second run queued at %d with deadline %d", later, at, next)
+	}
+}
+
+func TestTickStopsAtBusySQLiteWriter(t *testing.T) {
+	ctx := t.Context()
+	url := databaseURL(t)
+	database := open(t, url)
+	if database.IsPostgres() {
+		t.Skip("SQLite has a single writer")
+	}
+	must(t, db.Migrate(ctx, "", Schema))
+	work := func(*app.Tx) error { return nil }
+	p := start(t, queue{database, mailQueue}, Cron("@daily", Define("first", work)), Cron("@daily", Define("second", work)))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 1")
+	exec(t, database, "PRAGMA busy_timeout = 1")
+	writer, err := open(t, url).BeginTx(ctx, nil)
+	must(t, err)
+	defer writer.Rollback()
+	_, err = writer.ExecContext(ctx, "UPDATE _tram_schedules SET next_at = 2")
+	must(t, err)
+
+	attempts := 0
+	for name, e := range p.entries {
+		clock := e.clock
+		e.clock = clockFunc(func(now time.Time) time.Time {
+			attempts++
+			return clock.Next(now)
+		})
+		p.entries[name] = e
+	}
+	if err := p.tick(ctx); err == nil || attempts != 1 {
+		t.Fatalf("busy writer: %d advances, error %v", attempts, err)
+	}
+	must(t, writer.Rollback())
+	must(t, p.tick(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs") != 2 {
+		t.Fatal("lost work after releasing the writer")
+	}
+}
