@@ -1965,3 +1965,14 @@ The [filename check](DECISIONS.md#d120-keep-scaffold-files-in-the-go-build) runs
 | New app | — | — | 445 / 451 | 451 / 456 |
 
 From an empty directory to a saved browser reply took 2.926 seconds with the matching CLI already installed.
+
+## Adding native checkboxes to a new app
+
+The [installed journal check](internal/check/consumer_history.go) tries a checkbox and a radio button in the starter’s layout. This runs separately from the empty-directory benchmark. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 586 / 587 | 589 / 635 | 606 / 609 | 605 / 626 |
+| New app | — | — | 445 / 466 | 451 / 475 |
+
+From an empty directory to a saved browser reply took 2.922 seconds with the matching CLI already installed.

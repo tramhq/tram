@@ -22,8 +22,8 @@
     pre,form { padding: 1.35rem; background: #edf0e9; border-radius: .5rem }
     pre { overflow-x: auto }
     label { display: block; margin-bottom: 1rem; font-weight: 600 }
-    input,textarea,button { display: block; font: inherit; font-weight: 400; padding: .6rem; border-radius: .25rem }
-    input,textarea { width: 100%; margin-top: .25rem; border: 1px solid #88928d; resize: vertical }
+    input:where(:not([type="checkbox"], [type="radio"])),textarea,button { display: block; font: inherit; font-weight: 400; padding: .6rem; border-radius: .25rem }
+    input:where(:not([type="checkbox"], [type="radio"])),textarea { width: 100%; margin-top: .25rem; border: 1px solid #88928d; resize: vertical }
     button { border: none; background: #96371d; color: white; font-weight: 600; padding-inline: 1.25rem; cursor: pointer }
     button:hover { background: #702813 }
     turbo-frame { display: block }
