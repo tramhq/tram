@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -39,13 +40,18 @@ func run(ctx context.Context, args []string) error {
 	if slices.Equal(args, []string{"digest:remaining"}) {
 		return digestRemaining(ctx, os.Stdout)
 	}
+	if slices.Equal(args, []string{"maintenance"}) {
+		ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+		defer stop()
+		return app.Serve(ctx, os.Getenv("ADDR"), http.HandlerFunc(maintenance))
+	}
 	if slices.Equal(args, []string{"migrate"}) {
 		return db.Migrate(ctx, "", setup.Systems...)
 	}
 	development := slices.Equal(args, []string{"author:add", "--dev"})
 	addAuthor := development || slices.Equal(args, []string{"author:add"})
 	if len(args) != 0 && !addAuthor {
-		return fmt.Errorf("usage: blog [migrate | author:add [--dev] | archive YYYY-MM | attachments:check | digest:remaining]")
+		return fmt.Errorf("usage: blog [maintenance | migrate | author:add [--dev] | archive YYYY-MM | attachments:check | digest:remaining]")
 	}
 	database, err := db.Open(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {

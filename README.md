@@ -127,6 +127,18 @@ go tool tram test
 
 The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
 
+### Keep a guest reply during maintenance
+
+A guest may be typing when you take the journal down. Stop the [standalone blog](#deploy-one-file) and its other writers. Let accepted requests finish. Run the same binary on the old listener, using its usual address.
+
+```sh
+ADDR=127.0.0.1:3000 ./blog maintenance
+```
+
+This mode needs no database, uploads or workers. It returns 503. If you use a proxy, pass through the 503 body and content type. A guest who tries to reply from an open post or discussion sees **Your reply was not saved. Copy it before leaving this page.** With Turbo the original field stays editable. Without Turbo the normal guest form returns a read-only copy of the submitted text. The copy requires a single valid body field and a URL-encoded form of at most 1 MiB. Other forms get a plain notice. Copy long drafts and private edits before submitting. Going Back may lose the draft.
+
+Stop maintenance before restarting the journal. Open a fresh tab, check the story and look for an already saved reply before posting once. A request accepted just before shutdown might already have committed. [Try the browser check](internal/check/browser_maintenance.go) on Linux with `go run ./internal/check browser` from the repository root. See [D129](DECISIONS.md#d129-keep-an-unsent-reply-during-maintenance) for the limits of the check.
+
 ### Verify a backup
 
 For the local blog, stop the server, workers and any other writers. Close all database connections cleanly. Keep the SQLite database and any of its [journal files](https://sqlite.org/howtocorrupt.html) together. Save the local uploads from `var/storage` at the same time. If the app uses different paths, a bucket or PostgreSQL, take a matching backup of the configured stores.
@@ -134,6 +146,14 @@ For the local blog, stop the server, workers and any other writers. Close all da
 Restore into a separate, empty location. Before connecting the app, isolate outgoing mail and background work from production. Verify a recent post and reply by URL and compare an attachment's bytes with the original. A database integrity check alone [missed 1,301 lost rows](DECISIONS.md#check-the-restore-before-changing-sqlite).
 
 For a running SQLite database, use a [SQLite backup method](https://sqlite.org/backup.html) such as `VACUUM INTO` with a fresh destination. Copying only a live `.sqlite3` file can lose committed data. A database snapshot does not include uploaded files.
+
+#### When the backup is older than the live site
+
+Rehearse on an isolated host with no public traffic or delivery. Keep the old address [in maintenance](#keep-a-guest-reply-during-maintenance) or offline. Do not redirect it to an earlier snapshot. Record numbers, discussion revisions, account state and pending jobs can go backwards. A new process alone cannot tell which operations were accepted after the backup.
+
+On disposable data, take a stopped backup including a discussion. Restart, add a second story and leave a guest reply unsent. Stop writers again. Serve the checked backup on a different host. On Linux loopback try `127.0.0.1` for the original and `127.0.0.2` for the copy. Check an old tab and a fresh tab. No reply or notification should move automatically. Check the story before manually copying a reply.
+
+Reconcile changes since the backup before resuming service at the original address. Include issued links and sequence values, access, sessions, uploads, accepted writes and work that may already have been delivered. If you cannot establish continuity, keep the sites separate. Changing the address alone cannot recover lost work.
 
 #### Match each attachment to its post
 
@@ -1087,7 +1107,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
 | `watchtrace` | Run separately to [break down a live build](DECISIONS.md#trace-a-running-build) on each save. Recording Go’s action graph adds work. Regular checks and app builds leave it off. |
 | `growth` | [Time a growing app](#time-the-same-edit-as-an-app-grows) with 1 to 128 resources on SQLite. Run separately from other builds. |
-| `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. |
+| `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |

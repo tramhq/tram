@@ -1,0 +1,14 @@
+{{ view Maintenance(message string, draft string) }}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Journal maintenance</title>
+</head>
+<body>
+  <p role="alert">{{ message }}</p>
+  <label>Your reply<textarea readonly autocomplete="off" rows="6">
+{{ draft }}</textarea></label>
+</body>
+</html>
