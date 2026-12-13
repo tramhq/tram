@@ -11,14 +11,33 @@ import (
 	"github.com/tramhq/tram/mail"
 )
 
-// Tx runs queries and queues work in one transaction. Use it only within
-// the Transaction callback, and write the HTTP response after that returns.
+// Store only the reason to refuse an independent transaction. Derived
+// contexts must not keep a request or SQL transaction alive through this key.
+type beginTxErrorKey struct{}
+
+var (
+	errRequestTx = errors.New("app: use Context.Transaction in a request, or use tx inside its callback")
+	errNestedTx  = errors.New("app: transaction already active, use tx for queries and delivery")
+)
+
+// Tx runs queries and queues work in one transaction. In a request, use it only
+// within the Transaction callback and write the response after that returns.
 type Tx struct {
 	context.Context
-	tx *sql.Tx
+	tx       *sql.Tx
+	database *db.Database
 }
 
 func (tx *Tx) DB() db.Executor { return tx.tx }
+
+// IsPostgres reports whether this transaction uses PostgreSQL.
+// It returns an error for transactions adapted with NewTx.
+func (tx *Tx) IsPostgres() (bool, error) {
+	if tx.database == nil {
+		return false, errors.New("app: transaction database unknown, use app.BeginTx")
+	}
+	return tx.database.IsPostgres(), nil
+}
 
 // Transaction commits only if work succeeds and the request is still active.
 // Pass tx to every query and enqueue inside work. Nested transactions and
@@ -36,7 +55,9 @@ func (c *Context) Transaction(work func(tx *Tx) error) error {
 		tx.Rollback()
 		c.activeTx = nil
 	}()
-	if err := work(&Tx{Context: c.Context, tx: tx}); err != nil {
+	scoped := NewTx(c.Context, tx, nil)
+	scoped.database = c.database
+	if err := work(scoped); err != nil {
 		return err
 	}
 	if err := c.Err(); err != nil {
@@ -49,7 +70,7 @@ func (c *Context) beginTransaction() (*sql.Tx, error) {
 	c.txMu.Lock()
 	defer c.txMu.Unlock()
 	if c.activeTx != nil {
-		return nil, errors.New("app: transaction already active, use tx for queries and delivery")
+		return nil, errNestedTx
 	}
 	tx, err := c.database.BeginTx(c, nil)
 	if err != nil {
@@ -91,12 +112,48 @@ func (tx *Tx) EnqueueMail(message mail.Message) error {
 	return queue.EnqueueMail(tx, tx.tx, message)
 }
 
+// Transaction owns a database transaction started outside a request.
+// Pass only Tx() to code that should not decide whether to commit.
+type Transaction struct {
+	raw  *sql.Tx // The caller of Tx can overwrite the handle it receives.
+	work *Tx
+}
+
+// BeginTx starts an independent transaction. Pass nil for queue if work
+// needs no delivery. On success, defer transaction.Rollback() immediately
+// and return transaction.Commit() when work succeeds.
+// BeginTx rejects request and transaction contexts, including their children.
+// In a controller use Context.Transaction. In a job use the supplied Tx.
+func BeginTx(ctx context.Context, database *db.Database, queue mail.Queue) (*Transaction, error) {
+	if err, ok := ctx.Value(beginTxErrorKey{}).(error); ok {
+		return nil, err
+	}
+	raw, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	tx := NewTx(ctx, raw, queue)
+	tx.database = database
+	return &Transaction{raw: raw, work: tx}, nil
+}
+
+// Tx returns the transaction used by models and enqueues until commit or rollback.
+func (t *Transaction) Tx() *Tx { return t.work }
+
+// Commit commits the transaction and returns any commit error.
+func (t *Transaction) Commit() error { return t.raw.Commit() }
+
+// Rollback abandons the transaction.
+func (t *Transaction) Rollback() error { return t.raw.Rollback() }
+
 // NewTx adapts an existing SQL transaction for background work. The caller
 // owns rollback and commit. Give it the context used to begin the transaction.
+// Use BeginTx instead if a model needs to call Tx.IsPostgres.
 func NewTx(ctx context.Context, tx *sql.Tx, queue mail.Queue) *Tx {
 	if queue != nil {
 		ctx = context.WithValue(ctx, mailQueueKey{}, queue)
 	}
+	ctx = context.WithValue(ctx, beginTxErrorKey{}, errNestedTx)
 	return &Tx{Context: ctx, tx: tx}
 }
 

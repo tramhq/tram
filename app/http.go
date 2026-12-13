@@ -283,6 +283,7 @@ func (r *Router) Handle(pattern string, action func(*Context) error) {
 			ctx.Context, ctx.cancelStream = context.WithCancel(req.Context())
 			defer ctx.cancelStream()
 		}
+		ctx.Context = context.WithValue(ctx.Context, beginTxErrorKey{}, errRequestTx)
 		defer func() {
 			if req.MultipartForm != nil {
 				req.MultipartForm.RemoveAll()

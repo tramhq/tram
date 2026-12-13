@@ -18,7 +18,15 @@ func TestJobFailureRollsBackAndRetries(t *testing.T) {
 	exec(t, database, "CREATE TABLE effects (id INTEGER PRIMARY KEY)")
 	attempt := 0
 	job := Define("summary", func(tx *app.Tx) error {
+		if pg, err := tx.IsPostgres(); err != nil || pg != database.IsPostgres() {
+			t.Fatalf("job database: postgres=%v, err=%v", pg, err)
+		}
 		attempt++
+		if attempt == 1 {
+			// The worker must retain its own handle to commit the retry.
+			*tx = app.Tx{}
+			panic("private detail")
+		}
 		if _, err := tx.DB().ExecContext(tx, "INSERT INTO effects VALUES (1)"); err != nil {
 			return err
 		}
@@ -26,9 +34,9 @@ func TestJobFailureRollsBackAndRetries(t *testing.T) {
 			return err
 		}
 		switch attempt {
-		case 1:
-			panic("private detail")
 		case 2:
+			panic("private detail")
+		case 3:
 			// On PostgreSQL this also poisons the transaction.
 			_, err := tx.DB().ExecContext(tx, "INSERT INTO effects VALUES (1)")
 			return err
@@ -38,7 +46,7 @@ func TestJobFailureRollsBackAndRetries(t *testing.T) {
 	p := start(t, queue{database, previewQueue}, Cron("@daily", job))
 	exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
 	must(t, p.tick(ctx))
-	for i := int64(1); i <= 2; i++ {
+	for i := int64(1); i <= 3; i++ {
 		before := integer(t, database, "SELECT "+p.now())
 		must(t, p.perform(ctx))
 		var attempts, due, after int64

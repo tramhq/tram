@@ -528,6 +528,17 @@ The [owner’s form](blog/app/views/reply_settings/index.html) sends an explicit
 
 **Rolling back.** Pause reply submissions and let in-flight requests finish before switching back. Keep submissions away from older servers, even if they show a form. Resume after the new writers are back and the saved setting is visible. Keep the new schema and use the newer migration tools. [Rehearse the switch](#check-a-rollback-with-a-private-draft) with disposable data.
 
+### Keep the post history accurate
+
+A guest reply should create one comment and one notification without editing the post. Closing replies twice should record a single change. Try this at the repository root with SQLite, then with `TRAM_TEST_POSTGRES_URL` set to [a dedicated PostgreSQL test database](#checks).
+
+```sh
+go -C blog test -count=1 ./app/controllers ./app/models \
+  -run 'TestReplyDoesNotEditPost|TestReplyHoldsPostUntilCommit|TestSetRepliesClosedRechecksPost'
+```
+
+[The tests](blog/app/controllers/comments_test.go) add triggers in a disposable database. The author and guest use [the same locking read](blog/app/models/reply_settings.go) as the first operation in a transaction. Repeating the same setting leaves the post alone. Changing it requires a successful write. See [why the second guest waits](DECISIONS.md#d133-keep-guest-replies-out-of-the-post-history).
+
 ### Download the post source
 
 On a post, choose **Download Markdown**. Open the saved `post-<id>.md` in a text editor. It contains the original body, including spaces, line breaks and markup. The page still escapes the text for HTML. The download has no title, replies, account details or attachment. Correcting the title leaves the download’s address and contents unchanged.

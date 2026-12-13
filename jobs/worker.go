@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
 )
 
 func (p *pool) run(ctx context.Context, schedule bool) {
@@ -47,11 +48,12 @@ func (p *pool) perform(parent context.Context) error {
 			return err
 		}
 	}
-	tx, err := p.database.BeginTx(ctx, nil)
+	transaction, err := app.BeginTx(ctx, p.database, p)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer transaction.Rollback()
+	tx := transaction.Tx().DB()
 	if p.database.IsPostgres() {
 		id, err = p.lockNext(ctx, tx)
 		if err != nil {
@@ -76,11 +78,11 @@ func (p *pool) perform(parent context.Context) error {
 	if err := tx.QueryRowContext(ctx, check, p.name, name, e.expression).Scan(&current); err != nil {
 		return err
 	}
-	err = p.commit(ctx, tx, id, attempts, e.job)
+	err = p.commit(ctx, transaction, id, attempts, e.job)
 	if err != nil && parent.Err() == nil {
 		// A timeout or a deferred constraint can roll back even our claim.
 		// Release the connection before trying to record the failure.
-		tx.Rollback()
+		transaction.Rollback()
 		return errors.Join(err, p.retry(parent, id, attempts))
 	}
 	return err
@@ -94,7 +96,7 @@ func (p *pool) initialArgs() []any {
 // Look for one job first. After a collision, skip up to 16 locked runs
 // per round trip under the original deadline. The cursor advances only
 // when no row in the batch was available.
-func (p *pool) lockNext(ctx context.Context, tx *sql.Tx) (int64, error) {
+func (p *pool) lockNext(ctx context.Context, tx db.Executor) (int64, error) {
 	args := p.initialArgs()
 	for {
 		var at, id int64
@@ -119,14 +121,15 @@ func (p *pool) retry(ctx context.Context, id, attempts int64) error {
 	return err
 }
 
-func (p *pool) commit(ctx context.Context, tx *sql.Tx, id, attempts int64, job Job) error {
+func (p *pool) commit(ctx context.Context, transaction *app.Transaction, id, attempts int64, job Job) error {
+	tx := transaction.Tx().DB()
 	// A failed SQL statement aborts a PostgreSQL transaction. Roll back
 	// just the handler's work to keep the claim while recording backoff.
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT tram_job"); err != nil {
 		return err
 	}
 	var err error
-	if execute(job, app.NewTx(ctx, tx, p)) {
+	if execute(job, transaction.Tx()) {
 		_, err = tx.ExecContext(ctx, "DELETE FROM _tram_jobs WHERE id = $1", id)
 	} else {
 		if _, err := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT tram_job"); err != nil {
@@ -138,7 +141,7 @@ func (p *pool) commit(ctx context.Context, tx *sql.Tx, id, attempts int64, job J
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return transaction.Commit()
 }
 
 // A panic has the same rollback and retry policy as a handler error. Neither

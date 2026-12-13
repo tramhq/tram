@@ -2,6 +2,7 @@ package controllers_test
 
 import (
 	"net/http"
+	"os"
 	"strconv"
 	"testing"
 
@@ -212,5 +213,66 @@ func TestReplyToLegacyPost(t *testing.T) {
 	s.AssertEmailEnqueued(want)
 	if stored, err := models.Posts().Find(s, post.ID); err != nil || stored.Title != title {
 		t.Fatalf("legacy title changed: %q, %v", stored.Title, err)
+	}
+}
+
+func TestReplyDoesNotEditPost(t *testing.T) {
+	for _, policy := range []string{"audit", "skip unchanged updates"} {
+		t.Run(policy, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.New(t)
+			owner := s.LoginAccount("first")
+			post, err := models.Posts().Create(s, models.PostParams{Title: "A walk", Body: "By the sea", AuthorID: owner.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec := func(query string) {
+				t.Helper()
+				if _, err := s.DB().ExecContext(s, query); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec("CREATE TABLE post_edits (edited INTEGER)")
+			if os.Getenv("TRAM_TEST_POSTGRES_URL") != "" {
+				// Even a zero-row UPDATE fires a statement trigger.
+				exec(`CREATE FUNCTION log_edit() RETURNS trigger AS $$
+					BEGIN INSERT INTO post_edits VALUES (1); RETURN NULL; END;
+					$$ LANGUAGE plpgsql`)
+				exec("CREATE TRIGGER audit AFTER UPDATE ON posts FOR EACH STATEMENT EXECUTE FUNCTION log_edit()")
+				if policy == "skip unchanged updates" {
+					exec("CREATE TRIGGER skip BEFORE UPDATE ON posts FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()")
+				}
+			} else {
+				exec("CREATE TRIGGER audit AFTER UPDATE ON posts BEGIN INSERT INTO post_edits VALUES (1); END")
+				if policy == "skip unchanged updates" {
+					exec(`CREATE TRIGGER skip BEFORE UPDATE OF replies_closed ON posts
+						WHEN OLD.replies_closed = NEW.replies_closed BEGIN SELECT RAISE(IGNORE); END`)
+				}
+			}
+			checkEdits := func(want int) {
+				t.Helper()
+				var n int
+				if err := s.DB().QueryRowContext(s, "SELECT count(*) FROM post_edits").Scan(&n); err != nil || n != want {
+					t.Fatalf("post edits = %d, want %d: %v", n, want, err)
+				}
+			}
+			path := routes.PostCommentsPath(post.ID)
+			guest := s.NewBrowser()
+			guest.Post(path, apptest.Form{"body": "What time?"}).AssertRedirect(routes.PostPath(post.ID))
+			checkEdits(0)
+			if after, err := models.Posts().Find(s, post.ID); err != nil || after != post {
+				t.Fatalf("post changed after reply: %+v, %v", after, err)
+			}
+			for range 2 {
+				s.As(owner).Post(routes.PostReplySettingsPath(post.ID), apptest.Form{"closed": "true"}).AssertRedirect(routes.PostPath(post.ID))
+			}
+			guest.Post(path, apptest.Form{"body": "Late draft"}).AssertStatus(http.StatusConflict).AssertContains("Late draft")
+			checkEdits(1)
+			replies, err := post.Comments().All(s)
+			if err != nil || len(replies) != 1 || replies[0].Body != "What time?" {
+				t.Fatalf("replies = %v, %v", replies, err)
+			}
+			s.AssertEmailEnqueued(mailers.CommentNotification(post, replies[0]))
+		})
 	}
 }
