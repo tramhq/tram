@@ -411,7 +411,7 @@ The [form](blog/app/views/saves/index.html) submits the desired state. The [acti
 page, err := models.Posts().SavedPage(ctx, session.ID, filter)
 ```
 
-For an existing blog, use the matching framework and [apply the migration](blog/db/migrate/2026121204_create_bookmarks.go) before starting the new binary. Test rollback on a copy. The previous binary could still serve posts without a reading list. Switch binaries without running the older migration commands. An older CLI can overwrite its schema dump with a newer table it cannot use. Updated tools [check for missing versions](#when-a-build-lacks-an-applied-migration). See [D104](DECISIONS.md#d104-keep-a-private-reading-list) and [D105](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared).
+For an existing blog, use the matching framework and [apply the migration](blog/db/migrate/2026121204_create_bookmarks.go) before starting the new binary. [Test rollback with saves and queued replies](#check-a-rollback-with-saved-posts-and-queued-replies) on a copy. Switch binaries without running the older migration commands. An older CLI can overwrite its schema dump with a newer table it cannot use. Updated tools [check for missing versions](#when-a-build-lacks-an-applied-migration). See [D104](DECISIONS.md#d104-keep-a-private-reading-list) and [D105](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared).
 
 ### Correct a published title
 
@@ -982,6 +982,33 @@ From a clean clone with [the initial commit](https://github.com/tramhq/tram/comm
 ```
 
 [The check](internal/check/draft_handoff_test.go) upgrades the blog, saves a private draft and switches back to the earlier server with the same data. The old server rejects the open draft form and can still publish a different post. Returning to the new server recovers the draft, both posts, a reply and the original attachment. It also checks the editor’s mail. For a second rollback the author closes replies first. Only public reads go to the older version. Once the new server is back, a late submission must show a conflict and the unsent text must stay off the public page. This tests these two versions on SQLite and PostgreSQL, one running at a time. The test chooses which requests to make. Check your own routing separately.
+
+### Check a rollback with saved posts and queued replies
+
+Start in a clean clone with [the last revision before saved posts](https://github.com/tramhq/tram/commit/06dae55138e2b3be5b33bd708c0b0802952d64ae) and a [dedicated PostgreSQL test database](#checks). This Bash example uses two trusted local builds, temporary data and a local mail receiver.
+
+```sh
+(
+  set -eu -o pipefail
+  : "${TRAM_TEST_POSTGRES_URL:?set a dedicated PostgreSQL test URL}"
+  export CGO_ENABLED=0 GOWORK=off
+  lab=$(mktemp -d)
+  trap 'rm -r -- "$lab"' EXIT
+  git archive 06dae55138e2b3be5b33bd708c0b0802952d64ae | tar -xf - -C "$lab"
+  go -C "$lab/blog" tool tram generate --check
+  go -C blog tool tram generate --check
+  go -C "$lab/blog" build -o "$lab/older" .
+  go -C blog build -o "$lab/current" .
+  go test -count=1 -v -run '^TestSavedPostHandoff$' ./internal/check -args \
+    -before-saves-blog="$lab/older" -saves-blog="$lab/current"
+)
+```
+
+Look for both SQLite and PostgreSQL to pass. [The check](internal/check/saved_post_handoff_test.go) keeps the same two signed-in readers across restarts. One publishes a post. The other saves it privately after the upgrade. With mail delivery off, the blog accepts one reply before the upgrade, one after the save and one while the older binary is back in service.
+
+Switch back **only the server**. Leave the new table in place. The old app has no saved list. Keep its migration tools away from the upgraded database. When the newer app returns, only the reader who saved the post should see it in their list. The mail receiver should see one message for each reply. On the next restart, submit a fourth reply and expect just that message.
+
+This covers switching one server at a time after requests finish. An interruption after the receiver accepts mail and before the worker records success can still cause a second delivery. See [the rollback decision](DECISIONS.md#d113-keep-saves-and-pending-replies-across-a-rollback).
 
 ## Round 2
 

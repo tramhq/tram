@@ -1754,3 +1754,12 @@ On WSL2 with Go 1.27.5 and a warm cache, [the baseline](https://github.com/tramh
 | Filtered blog unchanged repeat | 627 / 642 | 717 / 800 | 704 / 809 | 627 / 653 |
 
 Two edits failed. Direct controller save 1 spent 637 ms building outside the link action, including 574 ms from the first build action to link. Linking took 411 ms and restart through HTTP took 11 ms. Live view save 5 spent 1,036 ms in the build. Both writes rounded to zero. All 20 blog saves passed on the unchanged repeat. Both runs recovered after a broken edit and a missing view. These samples do not isolate a cause for the misses.
+
+## Switching back with saved posts and pending replies
+
+The [rollback exercise](DECISIONS.md#d113-keep-saves-and-pending-replies-across-a-rollback) changes test code only. With the same app and CLI as [e4e32d1](https://github.com/tramhq/tram/commit/e4e32d1b5e3f04776aa84ef5f453d8d6e96fc2d5), a separate warm run on WSL2 with Go 1.27.5 reached a saved browser reply in 3.420 seconds from an empty directory. All 30 saves passed on the first run. Each cell gives median / worst milliseconds over five saves.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 660 / 755 | 747 / 823 | 693 / 748 | 680 / 704 |
+| New app | — | — | 498 / 766 | 484 / 509 |
