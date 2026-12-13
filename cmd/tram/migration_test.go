@@ -17,6 +17,7 @@ func TestMissingMigrationCommand(t *testing.T) {
 		{"db:status"},
 		{"db:migrate"},
 		{"generate", "scaffold", "Post", "title:string"},
+		{"generate", "migration", "add", "posts", "reading_minutes:integer"},
 		{"generate", "auth"},
 		{"generate", "auth", "--keep-custom-startup"},
 	} {

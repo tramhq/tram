@@ -12,7 +12,7 @@ func TestHelpOutsideApp(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, command := range []string{
 		"", "new", "new --reader", "routes", "generate", "generate --check",
-		"generate auth", "generate scaffold", "generate dockerfile",
+		"generate auth", "generate migration", "generate migration add", "generate scaffold", "generate dockerfile",
 		"db:status", "db:migrate", "dev", "test",
 	} {
 		for _, flag := range []string{"-h", "--help"} {
@@ -37,6 +37,7 @@ func TestHelpInBlog(t *testing.T) {
 		{"new --help", []string{"lower_case", "--reader", "README.md", "SOURCE_DATABASE_URL"}},
 		{"routes --help", []string{"config/routes.go", "schema", "PERMIT", "dash", "controller", "uploads"}},
 		{"generate --help", []string{"--check", "auth", "scaffold", "dockerfile"}},
+		{"generate migration add --help", []string{"db/schema.json", "db/migrate", "reading_minutes:integer", "db:migrate", "go tool tram test"}},
 	} {
 		cmd := exec.CommandContext(t.Context(), "go", append([]string{"-C", "../../blog", "tool", "tram"}, strings.Fields(tc.args)...)...)
 		out, err := cmd.Output()
@@ -57,6 +58,9 @@ func TestHelpOnlyForKnownCommands(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"", "--help"}, {"unknown", "--help"}, {"--help", "extra"}, {"routes", "extra", "-h"},
 		{"db:status", "extra"}, {"db:status", "extra", "--help"},
+		{"generate", "migration", "add", "posts"},
+		{"generate", "migration", "add", "posts", "tag:string", "slug:string"},
+		{"generate", "migration", "drop", "posts", "tag:string"},
 		{"generate", "unknown", "--help"}, {"generate auth", "--help"}, {"new", "--help", "blog"},
 	} {
 		if err := run(t.Context(), args); !errors.Is(err, usage) || !strings.Contains(err.Error(), "tram --help") {

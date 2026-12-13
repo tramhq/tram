@@ -104,13 +104,45 @@ If the app has no sign-in yet, `go tool tram generate auth` prints the next step
 
 For one private row per signed-in account, set the owner from the session and check it on every read and write. In the migration, make the owner column non-null and add a unique index after creating the table, for example `return m.AddUniqueIndex("drafts", "author_id")`. Two tabs can both see an empty form. Let the database enforce the limit and handle the losing save in the app. See `go doc github.com/tramhq/tram/db.Migrator.AddUniqueIndex`.
 
-For an existing table, `return m.AddBoolean("invoices", "recurring")` adds a Go `bool` with a false default. Write the migration by hand, then run `go tool tram db:migrate`. Permit a checkbox only when visitors may set the value. Set its `value="true"` and let an unchecked box omit the field. For a required yes or no decision, send exactly one `true` or `false`. See `go doc github.com/tramhq/tram/app.Context.FormBool`.
+For a checkbox, `go tool tram generate migration add invoices recurring:boolean` adds a Go `bool` with a false default. [Review and apply the migration](#add-a-column). Permit a checkbox only when visitors may set the value. Set its `value="true"` and let an unchecked box omit the field. For a required yes or no decision, send exactly one `true` or `false`. See `go doc github.com/tramhq/tram/app.Context.FormBool`.
 
 For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
 
 When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. For a resource named `pairs`, put `PairsController` and `PairParams` in the controllers package. A permitted `draft_id` field maps to `DraftID`. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. For an action that reads a boolean by hand, use `Form: true`, check access and call `ctx.FormBool(form, "saved", false)` on the form. This requires a single `true` or `false`. Leave `Permit` out if the action needs no generated fields. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
 
 When handing off a change, give the path to try, what a visitor can see or do, the files you edited, the checks you ran and anything still unverified.
+
+## Add a column
+
+Try this in a development app with a scaffolded Post whose `posts` table appears in `db/schema.json` without `reading_minutes`. Use the exact table name.
+
+```sh
+go tool tram generate migration add posts reading_minutes:integer
+```
+
+Tram writes one editable file in [db/migrate](db/migrate/). It builds and initializes that package and its imports without a database connection. Use trusted code that only registers migrations at startup. Review the file and check pending migrations and custom model methods for conflicts the generator can miss.
+
+The version string in `db.Migration` determines the order even if you rename the file. If Tram cannot choose a later timestamp, write a migration by hand with a version that sorts after all registered versions. Never edit an applied migration.
+
+To check the upgrade, point `DATABASE_URL` at a development copy with existing records. Run `go tool tram db:migrate` to apply the migration and regenerate. Check the records and the generated diff. Run `go tool tram test` to check a fresh install in isolation.
+
+Existing rows and old writers that omit the field get zero for `integer`, false for `boolean` or an empty string for `string` and `text`.
+
+### Let authors enter optional minutes
+
+The migration leaves forms and permissions alone. If visitors may set this field, add `"reading_minutes"` to the posts route’s `Permit` in `config/routes.go`. For a scaffolded Post, add `ReadingMinutes string` to `app/views/posts/input.go` and put this control inside the form in `app/views/posts/index.html`.
+
+```html
+<label>Reading time in minutes (optional)
+  <input type="text" name="reading_minutes" inputmode="numeric"
+         pattern="[+]?[0-9]+" title="Enter zero or a positive whole number."
+         data-tram-integer value="{{ input.ReadingMinutes }}">
+</label>
+```
+
+The pattern catches `4.0` before the browser sends the form. The starter’s script checks the signed 64-bit range. On the server, missing or blank input binds to zero for this column. A fraction, overflow or repeated value returns 400 before the action runs.
+
+If zero means no estimate, show only positive values. Reject negative minutes in `PostParams.Validate` with `db.Invalid`. The scaffolded controller returns 422 for that error. To keep the original spelling, including a blank or `007`, call `form, err := ctx.Form()` in the validation error branch, check the error and set `ReadingMinutes: form.Get("reading_minutes")` in `posts.Input`. Run `go tool tram test` after the route and view changes.
 
 ## Save two changes together
 

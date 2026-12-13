@@ -284,6 +284,22 @@ The deployed command passes `""` for the dump. For SQLite, use a plain filename 
 
 On a conflict, verify the database and restore any misplaced files from backup before continuing. Never delete a live journal. If only the dump is missing or stale, correct the paths and run `go tool tram db:migrate` again. The command can rebuild the dump after a version has committed.
 
+### Add a column without rebuilding the app
+
+In a development app with a scaffolded Post, suppose `db/schema.json` lists `posts` without `reading_minutes`. Use the exact table name.
+
+```sh
+go tool tram generate migration add posts reading_minutes:integer
+```
+
+Review the new Go file in `db/migrate/`. It calls `m.AddInteger("posts", "reading_minutes")`. You can edit it. Forms and permissions stay as they were. The command needs trusted code. It builds and initializes the migration package and its imports to find registered versions. These packages should only register migrations at startup. Tram needs no database connection and skips the rest of the app. Readers skip this command.
+
+The field is non-null. Existing rows and inserts that omit the value get zero for `integer`, false for `boolean` or an empty string for `string` and `text`. If the old rows need a different value, plan the change by hand. [Check the form separately](blog/README.md#let-authors-enter-optional-minutes).
+
+1. Review all pending migrations. On an existing database [inspect status](#inspect-migrations-before-applying-them) on a development copy. For a missing table, first check the spelling and whether the migration creating it has run.
+2. Check `DATABASE_URL`, run `go tool tram db:migrate` and review the schema and model changes. Run `go tool tram test` for a fresh install too.
+3. For a manual change, pick a version that sorts after all registered versions. The string in `db.Migration` determines order. Copying the [blog’s earlier version](blog/db/migrate/2026121105_add_reading_minutes.go) into a newer scaffold can pass an upgrade but fail on an empty database. See [the example and tradeoffs](DECISIONS.md#d119-add-a-column-after-the-migrations-the-app-registered).
+
 ### Inspect migrations before applying them
 
 From an app that owns its schema, point the app’s pinned tool at an **existing** database copy. In a migrated blog with the default SQLite file, run this from the blog directory.
@@ -681,7 +697,7 @@ The generator covers the reference app's conventions. Use regular plurals ending
 
 ### Store a whole number
 
-An author can give a post a reading time. Leave it blank to hide the estimate. For an existing table, add a [migration](blog/db/migrate/2026121105_add_reading_minutes.go) with `return m.AddInteger("posts", "reading_minutes")`. It stores a signed 64-bit integer with a zero default. Old rows and writers that omit the column get zero. For a required value in a new table, use `t.Integer("amount_cents").Null(false)` without a default. Use `t.References("account")` for a parent.
+An author can give a post a reading time. Leave it blank to hide the estimate. For an existing table, [add a column](#add-a-column-without-rebuilding-the-app) with `return m.AddInteger("posts", "reading_minutes")`. It stores a signed 64-bit integer with a zero default. Old rows and writers that omit the column get zero. For a required value in a new table, use `t.Integer("amount_cents").Null(false)` without a default. Use `t.References("account")` for a parent.
 
 1. Add the field to `Permit` only if the user should supply it. Run `go tool tram db:migrate`. The generated model and parameters use `int64`.
 2. Set the business rule in [the model](blog/app/models/post.go). A negative reading time is a valid integer but gets a 422 response. An invalid decimal gets 400 before the action runs.
@@ -971,7 +987,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `notifications` | [The delivery check](internal/check/notifications.go) saves a reply, stops the binary, starts a local mail receiver and checks delivery from the restarted binary. Tests the development preview on the same database. |
 | `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
 | `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. |
-| `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency and adds a migration. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
+| `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
 | `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome and exercises the live edit loop. |
 
 Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner always starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `scheduled` and `consumer` checks on PostgreSQL when configured. Each session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.

@@ -19,6 +19,10 @@ func TestMigrationStatus(t *testing.T) {
 			return nil
 		})
 	}
+	names, err := RegisteredMigrationVersions()
+	if err != nil || !slices.Equal(names, []string{"01", "02", "03"}) {
+		t.Fatalf("registered versions = %v, %v", names, err)
+	}
 	want := []MigrationVersion{{"01", false}, {"02", false}, {"03", false}}
 	check := func() {
 		t.Helper()
@@ -77,6 +81,9 @@ func TestMigrationStatusInvalidRegistration(t *testing.T) {
 		{"bad\x00name", alreadyApplied}, {"bad\xff", alreadyApplied}, {"tram:test", alreadyApplied},
 	} {
 		migrations = []migration{{"01", alreadyApplied}, step}
+		if got, err := RegisteredMigrationVersions(); got != nil || err == nil {
+			t.Errorf("listed invalid registration %q", step.version)
+		}
 		if got, err := MigrationStatus(t.Context()); got != nil || err == nil {
 			t.Errorf("accepted invalid registration %q", step.version)
 		}

@@ -15,6 +15,20 @@ type MigrationVersion struct {
 	Applied bool
 }
 
+// RegisteredMigrationVersions returns the app's validated versions in
+// migration order without connecting to a database or running migrations.
+func RegisteredMigrationVersions() ([]string, error) {
+	steps := slices.Clone(migrations)
+	if err := validateSteps(steps); err != nil {
+		return nil, err
+	}
+	names := make([]string, len(steps))
+	for i, step := range steps {
+		names[i] = step.version
+	}
+	return names, nil
+}
+
 // MigrationStatus lists app versions in migration order without running them.
 // DATABASE_URL must name an existing database (default tram.sqlite3). As with
 // OpenReader, SQLite may create WAL side files. Run in a separate process
@@ -58,13 +72,13 @@ func MigrationStatus(ctx context.Context) ([]MigrationVersion, error) {
 	if err != nil {
 		return nil, statusError(ctx, err)
 	}
-	steps := slices.Clone(migrations)
-	if err := validateSteps(steps); err != nil {
+	names, err := RegisteredMigrationVersions()
+	if err != nil {
 		return nil, err
 	}
-	versions := make([]MigrationVersion, len(steps))
-	for i, step := range steps {
-		versions[i] = MigrationVersion{Version: step.version, Applied: applied[step.version]}
+	versions := make([]MigrationVersion, len(names))
+	for i, name := range names {
+		versions[i] = MigrationVersion{Version: name, Applied: applied[name]}
 	}
 	return versions, nil
 }
