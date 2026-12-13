@@ -18,7 +18,7 @@ When picking up existing work, read [the roadmap](NEXT.md) first. It shows what 
 | How do I move a read and switch back? | [Old addresses](#d69-give-an-existing-bookmark-a-typed-route) · [rollback](#d71-check-the-old-address-through-the-switch-back) · [changed access](#change-who-may-follow-a-rails-bookmark) · [reader](#d77-open-an-existing-database-for-one-read) · [test schema](#d78-test-a-reader-against-the-old-schema) · [Rails dates](#d99-read-rails-timestamps-in-the-monthly-archive) · [reader starter](#d101-start-a-reader-without-a-migration-program) · [after the switch](#d118-follow-the-next-chapter-after-the-handoff) |
 | Can Rails resume writing after Tram? | [One title](#d100-hand-one-title-correction-back-to-rails) · [change history](#d108-keep-the-title-and-its-history-together) |
 | What should an installed app prove? | [Independent app](#d57-exercise-tram-from-a-separate-app) · [install](#start-without-a-checkout) · [Linux shutdown](#d95-finish-a-reply-when-a-linux-service-stops) · [unused connections](#d106-stop-with-an-unused-connection-open) · [restore](#d94-check-recorded-attachments-against-a-stopped-backup) · [guide](#d70-leave-the-next-maintainer-a-starting-point-in-the-app) · [author access](#d62-generate-account-access-without-choosing-the-apps-policy) · [browser privacy](#d79-let-an-editor-supply-a-reading-time) |
-| How do I check the promises? | [Test two people](#d114-keep-two-people-signed-in-to-one-test-app) · [Blocked mail](#d117-keep-replies-and-ready-mail-moving) · [Growing app](#d115-reuse-unchanged-work-on-a-live-save) · [development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
+| How do I check the promises? | [Test a job](#d123-test-a-job-while-a-page-is-broken) · [Test two people](#d114-keep-two-people-signed-in-to-one-test-app) · [Blocked mail](#d117-keep-replies-and-ready-mail-moving) · [Growing app](#d115-reuse-unchanged-work-on-a-live-save) · [development speed](DEV_LOOP.md) · [new app](#d48-exercise-the-rest-of-phase-1-in-the-benchmark) · [author journey](#d65-check-a-whole-day-at-the-blog) · [container](#d68-put-a-single-binary-in-a-container) |
 
 **Rules for this log**
 
@@ -657,6 +657,8 @@ In a separate rehearsal, Field Notes used [one public commit](https://github.com
 The app ran unprivileged on loopback without a checkout in either VM. Field Notes chose private attachments. The reference blog has public downloads. PostgreSQL passed a separate local restore using a database dump. These were untagged commits. The exercises did not cover a public endpoint or a release candidate. The [release requirement](VISION.md#4-the-reference-app-the-golden-path-executable) remains open.
 
 ## D58. Run the editor's digest on a schedule
+
+**Update.** [D123](#d123-test-a-job-while-a-page-is-broken) isolates the digest tests from web edits.
 
 **Confirmed locally on both databases.** Schedule a short job that queues an editor's activity summary in the same application as replies. Use the local preview to try the schedule before configuring SMTP. Tests queue, inspect and run this job without a clock, worker or real delivery. The deployed binary runs without HTTP requests and coordinates with a second copy using the same database.
 
@@ -1899,3 +1901,22 @@ Cache only the first page under a new key. [D67](#d67-share-public-replies-acros
 **Upgrade.** [Drain writers](README.md#upgrade-a-long-discussion). [D74](#d74-find-one-authors-posts-by-account-and-position) uses one transaction per index. In a trial, an uncommitted update to one comment on PostgreSQL held up index creation. Submitting a reply to another post waited 1.8 seconds for the migration’s lock timeout. A GET still worked. Only the counter version remained applied. On SQLite we provoked the same stopping point by rejecting the second history insert. Retrying offline succeeded. Keeping that schema across a binary rollback preserved replies and pending mail on both databases. Running the new app first on old SQLite let it issue a link that migrating later could not fix.
 
 [GitLab](https://docs.gitlab.com/development/database/avoiding_downtime_in_migrations/) uses concurrent builds outside migration transactions. In a separate PostgreSQL 17 trial concurrent creation let the unrelated insert through. Cancelling left an invalid index with the right name and columns. Even ordinary `CREATE INDEX IF NOT EXISTS` on a valid prebuilt index waited behind the writer. Keep explicit errors for name collisions. Follows from sections 4–6 and 13.
+
+## D123. Test a job while a page is broken
+
+**Confirmed.** A maintainer inherited [the editor digest](blog/app/jobs/digest_test.go) and an unfinished archive page. Add the number of posts without replies. Two replies on one of two posts should leave one unanswered. Count when the job runs.
+
+The job built. Its tests failed at `archives.Month` in the controller. [The app test adapter](blog/apptest/app_gen.go) imports the router, which reaches every controller and 13 view packages. The first maintainer read generated code and framework docs, wired an unused HTTP handler and replaced named fixtures to run the test. A second maintainer started from the same fault with [a helper in the blog](blog/internal/testdb/session.go). The first failure was the old digest text. Both solved the change on SQLite in three app files. This was a maintenance exercise. The published digest still has its original fields.
+
+```go
+s := testdb.New(t)
+s.Enqueue(jobs.EditorDigest)
+// Change the journal before the worker runs.
+s.PerformEnqueued(jobs.EditorDigest)
+```
+
+Keep the isolated database, migrations, app systems, [job transactions](apptest/jobs.go) and mail assertions. A web request fails with advice to use the blog’s `apptest.New(t)`. For a test that actually submits a form, [test the controller](blog/app/controllers/comments_test.go). Keep [named records](#d50-name-records-in-the-test-session) and [shared browsers](#d114-keep-two-people-signed-in-to-one-test-app) there. A trial shared typed fixtures across both test setups. It worked and required wiring each shared type twice. For the digest it is clearer to create the earlier post and its reply where the test needs them. Leave the starter and generator alone.
+
+[Shopify’s Packwerk retrospective](https://shopify.engineering/a-packwerk-retrospective) makes a case for checking actual dependencies. Go can show them directly with `go -C blog list -deps -test ./app/jobs`. Count each app package once, including the target and excluding test binaries and external test packages. Dependencies fell from 22 to 6 for jobs, 21 to 4 for models and 21 to 3 for mailers. Each went from 13 web views to zero. These counts measure reachability. They say nothing about elapsed time. The [attachment setup test](blog/db/setup/attachments_test.go) still drives the web app. A broken file inside the shared models package can still stop all three.
+
+[Break a controller](internal/check/migrate.go) on the disposable copy. Confirm the app build fails, then run the three packages. A mailer test that imported a compiled page still passed that check. Ask Go for all three dependency lists too, including tests. Both probes run in the blog’s [stale-build check](internal/check/migrate.go) on SQLite. Run the healthy tests on both databases. Regenerate as usual after a schema change. The helper belongs to the app and survives generation. Follows from sections 3, 5, 6 and 13.

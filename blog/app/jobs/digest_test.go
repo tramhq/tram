@@ -5,14 +5,27 @@ import (
 
 	"example.com/blog/app/jobs"
 	"example.com/blog/app/models"
-	"example.com/blog/apptest"
+	"example.com/blog/internal/testdb"
+	"github.com/tramhq/tram/apptest"
 	"github.com/tramhq/tram/mail"
 )
 
+func publishPost(t *testing.T, s *apptest.Session) models.Post {
+	t.Helper()
+	post, err := models.Posts().Create(s, models.PostParams{Title: "Yesterday", Body: "An earlier post"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return post
+}
+
 func TestEditorDigest(t *testing.T) {
 	t.Parallel()
-	s := apptest.New(t)
-	s.Fixtures().Comment("first")
+	s := testdb.New(t)
+	post := publishPost(t, s)
+	if _, err := post.Comments().Create(s, models.CommentParams{Body: "A reply"}); err != nil {
+		t.Fatal(err)
+	}
 	s.Enqueue(jobs.EditorDigest)
 	s.AssertJobEnqueued(jobs.EditorDigest)
 	s.AssertNoEmailEnqueued()
@@ -33,7 +46,7 @@ func TestEditorDigest(t *testing.T) {
 
 func TestEditorDigestSkipsEmptyJournal(t *testing.T) {
 	t.Parallel()
-	s := apptest.New(t)
+	s := testdb.New(t)
 	s.Enqueue(jobs.EditorDigest)
 	s.PerformEnqueued(jobs.EditorDigest)
 	s.AssertNoJobEnqueued()
@@ -43,8 +56,8 @@ func TestEditorDigestSkipsEmptyJournal(t *testing.T) {
 func TestEditorDigestWithLegacyTitle(t *testing.T) {
 	// Only SQLite allowed these bytes in posts before text validation.
 	t.Setenv("TRAM_TEST_POSTGRES_URL", "")
-	s := apptest.New(t)
-	post := s.Fixtures().Post("first")
+	s := testdb.New(t)
+	post := publishPost(t, s)
 	const title = "Montréal\x00to\xff東京"
 	if _, err := s.DB().ExecContext(s, "UPDATE posts SET title = $1 WHERE id = $2", title, post.ID); err != nil {
 		t.Fatal(err)

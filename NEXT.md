@@ -8,18 +8,19 @@
 | Inherited app | [Add a column](README.md#add-a-column-without-rebuilding-the-app), [resume a draft](README.md#resume-a-private-draft), [filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging), [follow earlier replies](README.md#watch-replies-arrive) and [test two people signed in](README.md#keep-two-people-signed-in). |
 | Operations | [Inspect migrations](README.md#inspect-migrations-before-applying-them), [restore uploads](README.md#match-each-attachment-to-its-post) and [switch back with saved posts and queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). [Keep replying while mail is stuck](README.md#keep-replying-while-mail-is-stuck) with one database connection. |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Growth | [Time a controller and view edit](README.md#time-the-same-edit-as-an-app-grows) with up to 128 resources. [Two runs passed all 100 saves](DEV_LOOP.md#live-saves-after-splitting-the-router) after [splitting router registration](DECISIONS.md#d116-register-each-resource-in-its-own-function). The first test after migration still takes nearly three seconds. |
-| Next | [Change the editor digest](#try-next) while another developer works on a page. |
+| Growth | [Test a job while a page is broken](README.md#test-a-job-without-building-the-web-pages). [Time a controller and view edit](README.md#time-the-same-edit-as-an-app-grows) with up to 128 resources. [Two runs passed all 100 saves](DEV_LOOP.md#live-saves-after-splitting-the-router) after [splitting router registration](DECISIONS.md#d116-register-each-resource-in-its-own-function). The first test after migration still takes nearly three seconds. |
+| Next | [Retire a scheduled job](#try-next) without abandoning accepted work. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go -C blog list -deps -test ./app/jobs | grep '^example.com/blog/app/views/'
-go -C blog test -count=1 ./app/jobs ./app/models ./app/mailers
+go test -count=1 ./jobs -run 'Test(CatchUpAfterRestartAndEdit|CompetingSchedulersAndWorkers)$'
 ```
 
-Testing the [editor digest](blog/app/jobs/digest_test.go) currently pulls in 13 view packages. In a disposable copy, leave an archive controller half edited. Give a fresh maintainer the [app guide](blog/README.md) and ask them to count posts without replies when the digest runs. Two posts, two replies on one, one unanswered. The job tests should run without compiling any views. The full app must still report the controller error.
+Check that two workers share work and that changing the schedule stops the old clock. Now [retire the daily digest](README.md#schedule-an-editors-digest). Deliver any accepted work, including a delayed retry. Keep normal notifications running and prove no new daily run appears after restart. Today, removing the registration strands queued jobs.
+
+Check the cost too. Leave 50,000 independent runs for the previous app version in the same queue. Can the current workers claim their own work or check an idle queue without revisiting those rows each time? Confirm the old version can resume the oldest pending run. Test a small app and an active queue before changing the default.
 
 ## Which app goes where
 
