@@ -3,4 +3,8 @@
 <html><head><title>{{ chapter.Title }} | {{ chapter.BookTitle }}</title></head>
 <body><h1>{{ chapter.Title }}</h1>
 <p>{{ chapter.Body }}</p>
-<a href="{{ chapter.BookPath() }}">{{ chapter.BookTitle }}</a></body></html>
+<a href="{{ chapter.BookPath() }}">{{ chapter.BookTitle }}</a>
+{{ if chapter.NextPath != "" }}
+<a rel="next" href="{{ chapter.NextPath }}">Next chapter: {{ chapter.NextTitle }}</a>
+{{ end }}
+</body></html>

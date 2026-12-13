@@ -1921,3 +1921,12 @@ Run `go run ./internal/check devloop viewloop watchloop` and then `go run ./inte
 | --- | --- | --- | --- | --- |
 | Blog | 573 / 581 | 581 / 590 | 595 / 614 | 600 / 620 |
 | New app | — | — | 441 / 466 | 445 / 458 |
+
+## Following a guest chapter link
+
+Run `go run ./internal/check devloop viewloop watchloop` and then `go run ./internal/check benchmark` separately with the matching CLI. These WSL2 runs used Go 1.27.5, SQLite and a warm build cache. All 30 saves passed on the first run. The empty-directory benchmark reached a saved browser reply in 2.802 seconds. Each cell gives median / worst milliseconds for five saves. The [chapter replay](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff) ran separately.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 574 / 587 | 585 / 601 | 597 / 605 | 583 / 600 |
+| New app | — | — | 446 / 459 | 451 / 454 |
