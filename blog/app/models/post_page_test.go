@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"example.com/blog/app/models"
+	"example.com/blog/internal/testdb"
 	"github.com/tramhq/tram/apptest"
 )
 
@@ -16,7 +17,7 @@ func TestPostPageRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	ctx := &summaryRead{Context: t.Context(), Executor: tx}
+	ctx := &testdb.Read{Context: t.Context(), Executor: tx}
 
 	const owner = "writer's account"
 	var all, mine []int64
@@ -46,7 +47,7 @@ func TestPostPageRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := ctx.summaryCount(t), min(21, len(ids)); got != want {
+			if got, want := ctx.SummaryCount(t), min(21, len(ids)); got != want {
 				t.Fatalf("before %d: database returned %d rows, want %d", before, got, want)
 			}
 			n := min(20, len(ids))

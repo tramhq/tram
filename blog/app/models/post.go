@@ -4,7 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/storage"
@@ -33,14 +32,6 @@ func (p Post) ExportSegments() (year, month, id string) {
 	return year, month, strconv.FormatInt(p.ID, 10)
 }
 
-func (p PostSummary) Published() string {
-	return p.CreatedAt.UTC().Format("2 Jan 2006")
-}
-
-func (p PostSummary) PublishedDate() string {
-	return p.CreatedAt.UTC().Format(time.DateOnly)
-}
-
 func (p Post) RepliesID() string {
 	return "post-" + strconv.FormatInt(p.ID, 10) + "-replies"
 }
@@ -59,11 +50,6 @@ func (p Post) Attachment() storage.Attachment {
 		MaxBytes: 5 << 20,
 		Types:    []string{"text/plain", "application/pdf", "image/jpeg", "image/png"},
 	}
-}
-
-func (p PostSummary) ArchiveMonth() (year, month string) {
-	date := p.CreatedAt.UTC()
-	return date.Format("2006"), date.Format("01")
 }
 
 // CorrectTitle returns false if the author or revision changed before the write.

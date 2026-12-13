@@ -1,4 +1,4 @@
-{{ view Show(title string, posts []models.PostSummary) }}
+{{ view Show(title string, posts Entries) }}
 {{ layout layouts.Page(title) }}
 <div class="story">
   <a href="{{ routes.PostsPath() }}">← All posts</a>

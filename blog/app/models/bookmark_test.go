@@ -4,12 +4,13 @@ import (
 	"testing"
 
 	"example.com/blog/app/models"
+	"example.com/blog/internal/testdb"
 	"github.com/tramhq/tram/apptest"
 )
 
 func TestSavedPage(t *testing.T) {
 	t.Parallel()
-	ctx := &summaryRead{Context: t.Context(), Executor: apptest.NewDatabase(t)}
+	ctx := &testdb.Read{Context: t.Context(), Executor: apptest.NewDatabase(t)}
 	create := func(title string) models.Post {
 		t.Helper()
 		post, err := models.Posts().Create(ctx, models.PostParams{Title: title, Body: "Story", AuthorID: "writer"})
@@ -57,7 +58,7 @@ func TestSavedPage(t *testing.T) {
 	if err != nil || len(page.Posts) != 20 || page.NextBefore == 0 {
 		t.Fatalf("first page: %v, %v", page, err)
 	}
-	if got := ctx.summaryCount(t, "bookmark_id"); got != 21 {
+	if got := ctx.SummaryCount(t, "bookmark_id"); got != 21 {
 		t.Fatalf("read %d rows, want 21 summaries", got)
 	}
 	for i, p := range page.Posts {
@@ -95,7 +96,7 @@ func TestSavedPage(t *testing.T) {
 
 func TestBookmarkNeedsReader(t *testing.T) {
 	t.Parallel()
-	ctx := &summaryRead{Context: t.Context(), Executor: apptest.NewDatabase(t)}
+	ctx := &testdb.Read{Context: t.Context(), Executor: apptest.NewDatabase(t)}
 	post, err := models.Posts().Create(ctx, models.PostParams{Title: "Story", Body: "First"})
 	if err != nil {
 		t.Fatal(err)
@@ -116,19 +117,19 @@ func TestBookmarkNeedsReader(t *testing.T) {
 func TestConcurrentSaves(t *testing.T) {
 	t.Parallel()
 	database := twoConnectionDatabase(t)
-	ctx := &summaryRead{Context: t.Context(), Executor: database}
+	ctx := &testdb.Read{Context: t.Context(), Executor: database}
 	post, err := models.Posts().Create(ctx, models.PostParams{Title: "Story", Body: "First"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tabs [2]*summaryRead
+	var tabs [2]*testdb.Read
 	for i := range tabs {
 		conn, err := database.Conn(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		tabs[i] = &summaryRead{Context: t.Context(), Executor: conn}
+		tabs[i] = &testdb.Read{Context: t.Context(), Executor: conn}
 	}
 	start := make(chan struct{})
 	done := make(chan error, 2)

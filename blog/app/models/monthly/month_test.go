@@ -1,43 +1,25 @@
-package models_test
+package monthly_test
 
 import (
-	"context"
-	"database/sql"
-	"slices"
 	"testing"
 	"time"
 
 	"example.com/blog/app/models"
-	_ "example.com/blog/db/migrate"
+	"example.com/blog/app/models/monthly"
+	"example.com/blog/db/setup"
+	"example.com/blog/internal/testdb"
 	"github.com/tramhq/tram/apptest"
-	"github.com/tramhq/tram/db"
 )
-
-// Capture the actual read so the test can inspect the columns and number
-// of rows returned by the database before processing in Go.
-type summaryRead struct {
-	context.Context
-	db.Executor
-	query string
-	args  []any
-}
-
-func (r *summaryRead) DB() db.Executor { return r }
-
-func (r *summaryRead) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	r.query, r.args = query, args
-	return r.Executor.QueryContext(ctx, query, args...)
-}
 
 func TestArchiveRead(t *testing.T) {
 	t.Parallel()
-	database := apptest.NewDatabase(t)
+	database := apptest.NewDatabase(t, setup.Systems...)
 	tx, err := database.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	ctx := &summaryRead{Context: t.Context(), Executor: tx}
+	ctx := &testdb.Read{Context: t.Context(), Executor: tx}
 	if database.IsPostgres() {
 		if _, err := tx.ExecContext(ctx, "SET LOCAL TIME ZONE 'Asia/Kathmandu'"); err != nil {
 			t.Fatal(err)
@@ -47,7 +29,7 @@ func TestArchiveRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	posts, err := models.PostsInMonth(ctx, post.CreatedAt.UTC())
+	posts, err := monthly.Posts(ctx, post.CreatedAt.UTC())
 	if err != nil || len(posts) != 1 || posts[0].ID != post.ID {
 		t.Fatalf("default timestamp: got %v, %v", posts, err)
 	}
@@ -67,7 +49,7 @@ func TestArchiveRead(t *testing.T) {
 	publish("First", first)
 	publish("Last", last)
 	for date, title := range map[time.Time]string{first: "First", last: "Last"} {
-		posts, err := models.PostsInMonth(ctx, date)
+		posts, err := monthly.Posts(ctx, date)
 		if err != nil || len(posts) != 1 || posts[0].Title != title {
 			t.Fatalf("archive for %v: got %v, %v", date, posts, err)
 		}
@@ -80,43 +62,14 @@ func TestArchiveRead(t *testing.T) {
 	publish("Leap day", end.Add(-time.Microsecond).In(east))
 	publish("Opening", start.In(west))
 	publish("March", end.In(west))
-	posts, err = models.PostsInMonth(ctx, start)
+	posts, err = monthly.Posts(ctx, start)
 	if err != nil || len(posts) != 2 || posts[0].Title != "Opening" || posts[1].Title != "Leap day" {
 		t.Fatalf("expected February in descending ID order, got %v, %v", posts, err)
 	}
 
-	n := ctx.summaryCount(t)
+	n := ctx.SummaryCount(t)
 	t.Logf("read %d summaries from six posts for two February entries", n)
 	if n < 2 || n > 4 {
 		t.Errorf("read %d rows, want the two February entries and at most their two neighbors", n)
 	}
-}
-
-func (r *summaryRead) summaryCount(t *testing.T, extra ...string) int {
-	t.Helper()
-	return r.rowCount(t, append([]string{"id", "title", "created_at"}, extra...))
-}
-
-func (r *summaryRead) rowCount(t *testing.T, want []string) int {
-	t.Helper()
-	rows, err := r.Executor.QueryContext(r, r.query, r.args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	columns, err := rows.Columns()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(columns, want) {
-		t.Errorf("unexpected columns %v, want %v", columns, want)
-	}
-	n := 0
-	for rows.Next() {
-		n++
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return n
 }

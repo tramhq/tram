@@ -4,18 +4,12 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
+	"example.com/blog/app/models/published"
 	"github.com/tramhq/tram/db"
 )
 
-type PostSummary struct {
-	ID        int64
-	Title     string
-	CreatedAt time.Time
-}
-
-const selectSummaries = "SELECT id, title, created_at FROM posts"
+type PostSummary = published.Summary
 
 type PostPage struct {
 	Posts      []PostSummary
@@ -53,7 +47,7 @@ type postList struct {
 
 func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
 	const size = 20
-	query := selectSummaries
+	query := published.SelectSummaries
 	var args []any
 	bind := func(value any) string {
 		args = append(args, value)

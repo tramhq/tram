@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	"example.com/blog/app/models"
+	"example.com/blog/internal/testdb"
 	"github.com/tramhq/tram/apptest"
 )
 
 // An older link can outlive every reply that was on the page.
 func TestClearDiscussion(t *testing.T) {
 	t.Parallel()
-	ctx := &summaryRead{Context: t.Context(), Executor: apptest.NewDatabase(t)}
+	ctx := &testdb.Read{Context: t.Context(), Executor: apptest.NewDatabase(t)}
 	post, err := models.Posts().Create(ctx, models.PostParams{Title: "Walk", Body: "Park"})
 	if err != nil {
 		t.Fatal(err)

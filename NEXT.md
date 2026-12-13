@@ -5,20 +5,20 @@
 | Where we are | What a developer can show |
 | --- | --- |
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
-| Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job while a page is broken](README.md#test-a-job-without-building-the-web-pages). |
+| Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job](README.md#test-a-job-without-building-the-web-pages) or [export](README.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
 | Growth | [Grow from one to 128 resources](DEV_LOOP.md#growing-with-a-versioned-dump). All 50 saves passed. At 128 the worst took 893 ms. The first test after migration took 2.78 s. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [run two mail workers](README.md#time-a-quiet-editors-mail), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Test the archive export](#try-next) during an unrelated model edit. |
+| Next | [Keep a saved link from showing a different story](#try-next) after a delete. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go -C blog test -count=1 -run '^TestArchiveRailsSQLite$' .
+go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$' -v
 ```
 
-[The export test](blog/archive_test.go) should check the real HTML from an old database. On a disposable copy leave an unfinished function call in [saved posts](blog/app/models/bookmark.go). Now the archive test cannot run. Can a maintainer change and test the export despite that error? Keep one deployable binary and [check the published result](internal/check/archive.go) against the web page.
+[This generated shop](internal/project/scaffold_test.go) already tests public links. Save a customer URL. Delete the customer during maintenance, confirm a 404 and create another customer. Does the old link stay missing? A maintainer tried this with a new announcement. The old link showed the second story on SQLite. Try the [one-line table option](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared) on a fresh app. Check [installed tables](DECISIONS.md#d121-keep-older-links-valid-on-an-existing-table) separately. Other tables already refer to the blog’s posts.
 
 ## Which app goes where
 
@@ -30,6 +30,7 @@ go -C blog test -count=1 -run '^TestArchiveRailsSQLite$' .
 
 * Verify the [four Linux jobs](AGENTS.md#which-checks-to-expect) before and after merging. Keep [WSL2 misses](DEV_LOOP.md#filtering-saved-posts-by-reply-availability) visible. Every Linux save must take less than a second.
 * [Check a long migration history](DECISIONS.md#d126-use-the-checked-migration-history). It records versions. It cannot establish ownership of a database or prove its schema matches the app.
+* The [archive test](blog/app/models/monthly/month_test.go) uses six posts. A separate trial showed 20 links but took in 25,000 rows from PostgreSQL. Reading in batches could sort the same March rows hundreds of times on SQLite. Keep the [export](README.md#read-an-existing-database) complete when paging the website.
 * [25 visible replies](README.md#check-the-work-behind-25-replies) can still cost thousands of unrelated reads. [Drain writers](README.md#upgrade-a-long-discussion) before building the index.
 * In a [long discussion](blog/app/models/reply_page_test.go), inserting 25 backdated replies with new IDs displaced every live reply on the first page. Keeping history on separate pages survived an interrupted import and a switch back to the old app in a trial. The archive’s foreign key blocked a post deletion. No importer ships.
 * [The query surface](DECISIONS.md#d31-the-query-surface) remains open. Look for independent uses of [the same filter](DECISIONS.md#d96-find-a-post-by-part-of-its-title) before adding framework methods.

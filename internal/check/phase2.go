@@ -187,11 +187,19 @@ func (j journal) run(ctx context.Context, mode mailMode, check func(*server, *te
 	return check(s, inbox)
 }
 
-// A missing or skipped example must not turn into a successful empty run.
 func checkFakes(ctx context.Context, dir string) error {
 	examples := []string{"TestEditorDigest", "TestCreateComment", "TestPostAttachment"}
-	cmd := command(ctx, dir, "go", "test", "-json", "-count=1",
-		"-run", "^("+strings.Join(examples, "|")+")$", "./app/jobs", "./app/controllers")
+	if err := requireExamples(ctx, dir, examples, "./app/jobs", "./app/controllers"); err != nil {
+		return err
+	}
+	fmt.Println("Verified blog tests with job, mail and storage fakes")
+	return nil
+}
+
+// A missing or skipped example must not turn into a successful empty run.
+func requireExamples(ctx context.Context, dir string, examples []string, packages ...string) error {
+	args := []string{"go", "test", "-json", "-count=1", "-run", "^(" + strings.Join(examples, "|") + ")$"}
+	cmd := command(ctx, dir, append(args, packages...)...)
 	var log bytes.Buffer
 	cmd.Stdout = &log
 	if err := cmd.Run(); err != nil {
@@ -213,6 +221,5 @@ func checkFakes(ctx context.Context, dir string) error {
 			return fmt.Errorf("%s did not pass", name)
 		}
 	}
-	fmt.Println("Verified blog tests with job, mail and storage fakes")
 	return nil
 }

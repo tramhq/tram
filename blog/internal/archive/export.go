@@ -1,4 +1,4 @@
-package main
+package archive
 
 import (
 	"context"
@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
-	"example.com/blog/app/controllers"
-	"example.com/blog/app/models"
+	"example.com/blog/app/models/monthly"
+	"example.com/blog/app/views/archives"
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/view"
 )
@@ -21,11 +22,11 @@ type archiveContext struct {
 
 func (c archiveContext) DB() db.Executor { return c.database.DB }
 
-func archive(ctx context.Context, args []string, stdout io.Writer) error {
+func Run(ctx context.Context, args []string, stdout io.Writer) error {
 	if len(args) != 1 {
 		return errors.New("usage: blog archive YYYY-MM")
 	}
-	date, ok := controllers.ParseArchiveMonth(args[0])
+	date, ok := ParseMonth(args[0])
 	if !ok {
 		return errors.New("archive: expected YYYY-MM with year 0001–9999 and month 01–12")
 	}
@@ -35,11 +36,15 @@ func archive(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	defer database.Close()
 
-	page, err := controllers.ArchivePage(archiveContext{ctx, database}, date)
+	return Export(archiveContext{ctx, database}, date, stdout)
+}
+
+func Export(ctx db.Context, date time.Time, stdout io.Writer) error {
+	page, err := Page(ctx, date)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("archive: no posts for %s", args[0])
+		return fmt.Errorf("archive: no posts for %s", date.Format("2006-01"))
 	}
-	if errors.Is(err, models.ErrArchiveTime) {
+	if errors.Is(err, monthly.ErrArchiveTime) {
 		return errors.New("archive: invalid created_at, expected a timestamp or UTC text in YYYY-MM-DD HH:MM:SS format with optional six-digit microseconds")
 	}
 	if err != nil {
@@ -60,4 +65,20 @@ func writeArchive(ctx context.Context, stdout io.Writer, page view.HTML) error {
 		return errors.New("archive: cannot write HTML to stdout")
 	}
 	return nil
+}
+
+func ParseMonth(month string) (time.Time, bool) {
+	date, err := time.Parse("2006-01", month)
+	return date, err == nil && date.Year() != 0
+}
+
+func Page(ctx db.Context, date time.Time) (view.HTML, error) {
+	entries, err := monthly.Posts(ctx, date)
+	if err != nil {
+		return view.HTML{}, err
+	}
+	if len(entries) == 0 {
+		return view.HTML{}, sql.ErrNoRows
+	}
+	return archives.Show(date.Format("January 2006"), entries), nil
 }

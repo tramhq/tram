@@ -2,11 +2,13 @@ package controllers_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"example.com/blog/app/models"
 	"example.com/blog/apptest"
+	"example.com/blog/internal/archive"
 	"example.com/blog/routes"
 )
 
@@ -39,14 +41,19 @@ func TestMonthlyArchive(t *testing.T) {
 	index := s.Get(routes.PostsPath())
 	index.AssertContains(`<time datetime="2024-02-01">`)
 	index.AssertContains(`href="` + path + `">1 Feb 2024</a>`)
-	archive := s.Get(path).AssertStatus(http.StatusOK)
-	archive.AssertContains(`<time datetime="2024-02-01">`)
-	archive.AssertContains("<h1>February 2024</h1>")
-	archive.AssertContains(`href="` + routes.PostPath(post.ID) + `">Notes &lt;one&gt;</a>`)
-	archive.AssertNotContains(post.Title)
-	archive.AssertContains("Leap day")
-	archive.AssertNotContains("Last year")
-	archive.AssertNotContains("Next month")
+	var exported strings.Builder
+	if err := archive.Export(s, start, &exported); err != nil {
+		t.Fatal(err)
+	}
+	page := s.Get(path).AssertStatus(http.StatusOK)
+	page.AssertBody(exported.String())
+	page.AssertContains(`<time datetime="2024-02-01">`)
+	page.AssertContains("<h1>February 2024</h1>")
+	page.AssertContains(`href="` + routes.PostPath(post.ID) + `">Notes &lt;one&gt;</a>`)
+	page.AssertNotContains(post.Title)
+	page.AssertContains("Leap day")
+	page.AssertNotContains("Last year")
+	page.AssertNotContains("Next month")
 	s.Get(routes.PostPath(post.ID)).AssertContains(post.Body)
 
 	for _, month := range []string{
