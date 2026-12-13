@@ -63,6 +63,9 @@ func deployedDiscussion(ctx context.Context, binary, database string, env ...str
 		}
 	}
 	err = liveReaders(ctx, s, posts[0], posts[2], func(post, comments, other *reader) error {
+		if err := liveRollover(database, post, comments, other); err != nil {
+			return fmt.Errorf("rolling discussion: %w", err)
+		}
 		if err := liveMaintenance(database, post, comments); err != nil {
 			return err
 		}

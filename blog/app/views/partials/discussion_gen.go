@@ -16,7 +16,7 @@ func Discussion(post models.Post, replies models.Discussion, message string, dra
 //line discussion.html:5
 	data0.Text(view.Text(post.RepliesID()))
 //line discussion.html:6
-	data0.Include(Replies(replies))
+	data0.Include(Replies(post.ID, replies))
 	add1 := data0.Group()
 //line discussion.html:8
 	if !post.RepliesClosed {

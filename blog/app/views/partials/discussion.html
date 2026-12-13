@@ -3,7 +3,7 @@
   <tram-stream src="{{ routes.PostCommentsPath(post.ID) }}"></tram-stream>
   <section>
     <div id="{{ post.RepliesID() }}" data-tram-versioned>
-      {{ render Replies(replies) }}
+      {{ render Replies(post.ID, replies) }}
     </div>
     {{ if !post.RepliesClosed }}
       <form method="post" action="{{ routes.PostCommentsPath(post.ID) }}" autocomplete="off">

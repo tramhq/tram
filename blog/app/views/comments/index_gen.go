@@ -25,8 +25,23 @@ func Index(post models.Post, replies models.Discussion, message string, draft st
 		data1.Text(view.Text(post.Byline))
 		add1(data1)
 	}
+	add2 := data0.Group()
 //line index.html:9
-	data0.Include(partials.Discussion(post, replies, message, draft))
+	if replies.Earlier {
+		var data1 view.Data
+//line index.html:12
+		data1.Include(partials.Replies(post.ID, replies))
+//line index.html:14
+		data1.Text(view.Text(routes.PostCommentsPath(post.ID)))
+		add2(data1)
+		data0.Group() // empty else branch
+	} else {
+		add3 := data0.Group()
+		var data1 view.Data
+//line index.html:16
+		data1.Include(partials.Discussion(post, replies, message, draft))
+		add3(data1)
+	}
 //line index.html:2
 	return layouts.Page("Comments on "+post.Title, templateIndex.Render(data0))
 }
@@ -37,6 +52,14 @@ var templateIndex = view.MustParse("index.html", `<div class="story">
   {{range index . 2}}
     <p>By {{index . 0}}</p>
   {{end}}
-  {{index . 3}}
+  {{range index . 3}}
+    <h2>Earlier comments</h2>
+    <section>
+      {{index . 0}}
+    </section>
+    <a href="{{index . 1}}">Latest comments</a>
+  {{end}}{{range index . 4}}
+    {{index . 0}}
+  {{end}}
 </div>
 `)

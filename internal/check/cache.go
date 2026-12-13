@@ -28,7 +28,7 @@ func checkCache(ctx context.Context, dir string) error {
 			if err := cacheJourney(ctx, binary, database, mode, d); err != nil {
 				return fmt.Errorf("%s cache: %w", mode, err)
 			}
-			fmt.Println("Verified", mode, "cache hits, private forms, fresh replies, downloads and restart")
+			fmt.Println("Verified", mode, "cache hits, private forms, fresh replies, downloads, restart and earlier pages")
 		}
 		return nil
 	})
@@ -111,7 +111,7 @@ func cacheJourney(ctx context.Context, binary, database, mode string, d *db.Data
 	}); err != nil {
 		return err
 	}
-	if err := storedReplies(ctx, d, mode, first, post.token); err != nil {
+	if err := post.storedReplies(ctx, d, mode, first, nil); err != nil {
 		return err
 	}
 	return run(func(guest *server) error {
@@ -128,20 +128,104 @@ func cacheJourney(ctx context.Context, binary, database, mode string, d *db.Data
 		}); err != nil {
 			return fmt.Errorf("after restart: %w", err)
 		}
-		if err := guest.get(ctx, post.cold, "Unrelated discussion"); err != nil {
-			return err
-		}
 		page, err := guest.page(ctx, post.path)
 		if err != nil {
 			return err
 		}
-		return publicReplies(page, post.token, post.item, html.EscapeString(nextReply))
+		if err := publicReplies(page, post.token, post.item, html.EscapeString(nextReply)); err != nil {
+			return err
+		}
+		if err := post.readHistory(ctx, d, guest, mode, first); err != nil {
+			return fmt.Errorf("reading earlier pages: %w", err)
+		}
+		return guest.get(ctx, post.cold, "Unrelated discussion")
 	})
+}
+
+type cachedReply struct{ Body, Published string }
+
+type cachedPage struct {
+	Items      []cachedReply
+	NextBefore string
+}
+
+// Add a full page in one commit. Both original replies now belong to
+// history. Each cursor must return its own page without filling a cache slot.
+func (post cachePost) readHistory(ctx context.Context, d *db.Database, guest *server, mode, first string) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var page cachedPage
+	var cursors [2]string
+	for i := range 25 {
+		body := fmt.Sprintf("Comment [%d]", i)
+		var id string
+		var created time.Time
+		if err := tx.QueryRowContext(ctx, "INSERT INTO comments (post_id, body) VALUES ($1, $2) RETURNING id, created_at",
+			strings.TrimPrefix(post.path, "/posts/"), body).Scan(&id, &created); err != nil {
+			return err
+		}
+		if i < len(cursors) {
+			cursors[i] = id
+		}
+		page.Items = append(page.Items, cachedReply{body, created.UTC().Format(commentDate)})
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	page.NextBefore = cursors[0]
+	before := post.path + "/comments?before="
+	if err := guest.get(ctx, post.path, `href="`+before+page.NextBefore+`"`); err != nil {
+		return err
+	}
+	want := []string{post.item, html.EscapeString(nextReply)}
+	for i, cursor := range cursors {
+		body, err := guest.page(ctx, before+cursor)
+		if err != nil {
+			return err
+		}
+		if err := publicReplies(body, post.token, want...); err != nil {
+			return err
+		}
+		want = append(want, page.Items[i].Body)
+	}
+	return post.storedReplies(ctx, d, mode, first, &page)
 }
 
 // Check what actually reached disk, including older revisions. A private
 // field could be stored even if today's template never renders it.
-func storedReplies(ctx context.Context, d *db.Database, mode, first, token string) error {
+func (post cachePost) storedReplies(ctx context.Context, d *db.Database, mode, first string, full *cachedPage) error {
+	// The only committed changes here are inserts. Match each revision to
+	// its exact public JSON, including the empty page and display dates.
+	key := func(path string, revision int) string {
+		return fmt.Sprintf(`verified/"comments"/"post_id"/%s/"public-replies-v2"/%d`, strings.TrimPrefix(path, "/posts/"), revision)
+	}
+	const empty = `{"Items":[],"NextBefore":""}`
+	want := map[string]string{key(post.path, 0): empty, key(post.cold, 0): empty}
+	var page cachedPage
+	for i, body := range []string{first, nextReply} {
+		var created time.Time
+		if err := d.QueryRowContext(ctx, "SELECT created_at FROM comments WHERE post_id = $1 AND body = $2", strings.TrimPrefix(post.path, "/posts/"), body).Scan(&created); err != nil {
+			return err
+		}
+		page.Items = append(page.Items, cachedReply{body, created.UTC().Format(commentDate)})
+		payload, err := json.Marshal(page)
+		if err != nil {
+			return err
+		}
+		want[key(post.path, i+1)] = string(payload)
+	}
+	latest := key(post.path, len(page.Items))
+	if full != nil {
+		latest = key(post.path, len(page.Items)+len(full.Items))
+		payload, err := json.Marshal(full)
+		if err != nil {
+			return err
+		}
+		want[latest] = string(payload)
+	}
 	rows, err := d.QueryContext(ctx, "SELECT cache_key, payload FROM _tram_cache_entries")
 	if err != nil {
 		return err
@@ -156,18 +240,12 @@ func storedReplies(ctx context.Context, d *db.Database, mode, first, token strin
 		if err := rows.Scan(&key, &payload); err != nil {
 			return err
 		}
-		var replies []map[string]string
-		if strings.Contains(key+payload, token) || strings.Contains(key+payload, "@example.test") ||
-			json.Unmarshal([]byte(payload), &replies) != nil {
+		expected, ok := want[key]
+		if !ok || payload != expected || strings.Contains(key+payload, post.token) || strings.Contains(key+payload, "@example.test") {
 			return errors.New("unexpected or private SQL cache data")
 		}
-		for _, reply := range replies {
-			_, err := time.Parse(commentDate, reply["Published"])
-			if err != nil || len(reply) != 2 || (reply["Body"] != first && reply["Body"] != nextReply) {
-				return errors.New("expected only public reply text and display date in SQL")
-			}
-		}
-		found = found || len(replies) == 2 && replies[0]["Body"] == first && replies[1]["Body"] == nextReply
+		delete(want, key)
+		found = found || key == latest
 	}
 	if err := rows.Err(); err != nil {
 		return err
