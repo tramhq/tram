@@ -77,7 +77,7 @@ func settledInputs(ctx context.Context, dir string, last snapshot) (snapshot, er
 func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer) {
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
-	var env BuildEnv
+	var env builder
 	var last snapshot
 	var readError string
 	var previewShown bool

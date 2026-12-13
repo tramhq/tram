@@ -1811,3 +1811,64 @@ A separate run of the usual blog and empty-directory checks used the unchanged C
 | --- | --- | --- | --- | --- |
 | Blog | 562 / 576 | 575 / 588 | 607 / 628 | 598 / 610 |
 | New app | — | — | 449 / 459 | 446 / 453 |
+
+## Reusing view compilation and Go formatting
+
+Run `go run ./internal/check growth` by itself with a warm Go build cache. The [check](internal/check/growth.go) repeats the [earlier exercise](#growing-one-generated-app) from this checkout. These WSL2 runs used Go 1.27.5, 16 logical CPUs and SQLite. The control used the same check on [5035437](https://github.com/tramhq/tram/commit/50354377010bfe2f41f1bcf73554911c0d5df77d). The last two runs used the same code with [reuse during development](DECISIONS.md#d115-reuse-unchanged-work-on-a-live-save). Each cell gives median / worst milliseconds for five saves to HTTP.
+
+| Resources | Old controller | Controller | Controller repeat | Old view | View | View repeat |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 437 / 453 | 428 / 443 | 445 / 456 | 436 / 470 | 422 / 428 | 422 / 433 |
+| 8 | 464 / 486 | 454 / 460 | 452 / 455 | 458 / 474 | 458 / 463 | 445 / 454 |
+| 32 | 588 / 603 | 568 / 580 | 571 / 584 | 521 / 538 | 501 / 518 | 512 / 520 |
+| 64 | 785 / 793 | 710 / 732 | 700 / 713 | 627 / 641 | 593 / 598 | 603 / 627 |
+| 128 | 1,033 / 1,044 | 958 / 961 | 956 / 970 | 816 / 841 | 730 / 739 | 736 / 755 |
+
+The control failed on all five controller saves at 128 resources. Here are all five misses in milliseconds. Write and swap rounded to zero. The check finished the view, migration and model checks and exited with failure.
+
+| Save | To HTTP | Wait | Generate | Build | Start | See page |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1,042 | 37 | 101 | 888 | 12 | 4 |
+| 2 | 1,033 | 24 | 100 | 896 | 11 | 3 |
+| 3 | 1,044 | 37 | 102 | 888 | 12 | 6 |
+| 4 | 1,019 | 22 | 102 | 881 | 11 | 3 |
+| 5 | 1,029 | 22 | 102 | 890 | 11 | 5 |
+
+An intermediate version passed 50 saves with a worst time of 959 ms. It replaced the reusable results even on a failed pass. Keeping the last successful pass instead gave 100 passes in two runs. At 128 resources the controller saves took 961 / 958 / 956 / 958 / 952 ms, then 970 / 956 / 958 / 944 / 953 ms. That leaves only 30 ms at the slowest point on this fixture. These measurements predate the extra untimed request that checks both final headings together.
+
+### After adding a field
+
+Each time cell gives first run / second run with the final code in milliseconds. Within each run, the first test follows `db:migrate`. Rerun the same test with `-count=1` before timing an unchanged `generate`. Each app also saved and read back 4,294,967,303 minutes through the generated model to catch a 32-bit field.
+
+| Resources | Migrate | First test | Same test again | Generate unchanged |
+| --- | --- | --- | --- | --- |
+| 1 | 421 / 418 | 641 / 641 | 450 / 447 | 4 / 5 |
+| 8 | 436 / 440 | 739 / 737 | 464 / 471 | 11 / 10 |
+| 32 | 475 / 477 | 1,141 / 1,150 | 499 / 501 | 31 / 32 |
+| 64 | 530 / 519 | 1,762 / 1,693 | 610 / 578 | 59 / 56 |
+| 128 | 642 / 651 | 2,886 / 2,865 | 772 / 763 | 104 / 105 |
+
+At 128 resources the live edits changed three of 1,427 files. After writing the migration, two of 1,428 changed, the schema dump and the Post model. Unchanged generation left every file’s contents intact. This check cannot see a rewrite of identical bytes. The first test after migration still takes nearly three seconds. The one-second limit applies to each warm save to HTTP.
+
+### Checking both headings together
+
+The final [live check](internal/check/watchloop.go) makes one more untimed request. A simulated server lost the controller edit during the view rebuild and passed every single-heading check. It failed when one response had to contain both final edits.
+
+On the same WSL2 setup, the first run **failed**. The fifth controller save at 128 resources took 1,013 ms. The unchanged repeat passed all 50 saves. Each cell shows median / worst milliseconds for five saves.
+
+| Resources | Controller | View | Controller repeat | View repeat |
+| --- | --- | --- | --- | --- |
+| 1 | 436 / 455 | 428 / 435 | 427 / 451 | 427 / 454 |
+| 8 | 459 / 481 | 444 / 458 | 468 / 473 | 450 / 451 |
+| 32 | 577 / 581 | 513 / 519 | 568 / 577 | 511 / 515 |
+| 64 | 711 / 715 | 584 / 603 | 695 / 706 | 602 / 644 |
+| 128 | 973 / 1,013 | 745 / 811 | 952 / 971 | 733 / 740 |
+
+The five controller saves at 128 took 974 / 973 / 952 / 948 / 1,013 ms. On the last save, repairing the broken build took 27 ms to reach generation, 17 ms to generate, 951 ms to build, 11 ms to start and 6 ms to see the new page. Write and swap rounded to zero. The four earlier builds took 911 / 908 / 894 / 893 ms. The longer build accounts for the miss. Its cause is unknown. The repeat took 971 / 944 / 964 / 948 / 952 ms. The first test after migration took 2,878 ms and then 769 ms on unchanged code. In the second run those tests took 2,873 and 768 ms.
+
+All 30 regular saves passed on the first run. The empty-directory benchmark reached a saved browser reply in 2.823 seconds. Each cell gives median / worst milliseconds across five edits.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 570 / 571 | 572 / 611 | 592 / 601 | 604 / 612 |
+| New app | — | — | 468 / 492 | 441 / 459 |

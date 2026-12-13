@@ -83,6 +83,7 @@ func withDev(ctx context.Context, dir, tram string, env []string, check func(con
 
 func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log string) error {
 	var timing error
+	var controllerHeading string
 	for _, target := range []edit{controllerEdit, viewEdit} {
 		file := filepath.Join(dir, target.file)
 		original, err := target.read(file)
@@ -94,6 +95,7 @@ func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log st
 		}
 		fmt.Println("tram dev save to HTTP:", target.file, "(first save by rename)")
 		var totals []time.Duration
+		var lastHeading string
 		for i := range 5 {
 			changed, want := target.change(original)
 			path := file
@@ -114,6 +116,7 @@ func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log st
 				return err
 			}
 			end := time.Now()
+			lastHeading = want
 			elapsed := end.Sub(save)
 			totals = append(totals, elapsed)
 			fmt.Printf("  %d: %v\n", i+1, elapsed.Round(time.Millisecond))
@@ -141,7 +144,22 @@ func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log st
 			}
 		}
 		timing = errors.Join(timing, target.report(totals))
-		if c.checkRename && target == viewEdit {
+		if target == controllerEdit {
+			controllerHeading = lastHeading
+			continue
+		}
+
+		// A fresh view can still be running with a stale controller.
+		body, err := s.page(ctx, "/posts")
+		if err != nil {
+			return errors.Join(timing, err)
+		}
+		for _, want := range []string{controllerHeading, lastHeading} {
+			if !strings.Contains(body, want) {
+				return errors.Join(timing, fmt.Errorf("GET /posts after view saves: wanted %q", want))
+			}
+		}
+		if c.checkRename {
 			return errors.Join(timing, s.renameView(ctx, file, original, log))
 		}
 	}

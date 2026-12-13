@@ -955,6 +955,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `viewloop` | Edits the index HTML and times the full generation command, rebuild, restart and HTTP check. See [timing history](DEV_LOOP.md). |
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
 | `watchtrace` | Run separately to [break down a live build](DECISIONS.md#trace-a-running-build) on each save. Recording Go’s action graph adds work. Regular checks and app builds leave it off. |
+| `growth` | [Time a growing app](#time-the-same-edit-as-an-app-grows) with 1 to 128 resources on SQLite. Run separately from other builds. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
@@ -976,6 +977,16 @@ Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated Postg
 [Reference CI](.github/workflows/reference.yml) runs three jobs in parallel. The blog job checks both databases and Linux timings. [Race detector and Phase 3](DECISIONS.md#check-live-replies-after-the-race-detector) runs the race detector with cgo, then checks live replies, cache privacy and container replacement with cgo off. The third checks formatting, vet and vulnerabilities. A missed Linux timing still fails the job. In the blog job, once both modules and the standalone binary pass, [independent checks continue](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions) after a failure unless the run is canceled. [Section 10](.github/workflows/gaps.yml) starts from an empty directory.
 
 Open a pull request to `main` for all four Linux jobs. A new revision can cancel earlier checks on the same PR. A push to a feature branch alone runs none. A push to `main` runs the four Linux jobs. See [which checks to expect](AGENTS.md#which-checks-to-expect) for manual runs.
+
+### Time the same edit as an app grows
+
+From the repository root, run `go run ./internal/check growth` separately from other builds. The [exercise](internal/check/growth.go) uses this checkout, temporary SQLite apps and the normal development server. It needs neither a browser nor a PostgreSQL service.
+
+Each app starts with Post, then adds unrelated scaffolds to reach 1, 8, 32, 64 or 128 resources. The check waits for changed headings over HTTP, including recovery after a broken edit. After the timed saves, the same page must show both final headings together. The check fails if a Linux save takes one second or longer. A slow edit stays in the result while the check tries the larger apps.
+
+The second change adds an integer reading time. After adding the migration, only the schema dump and the generated Post model should change. The check compares the complete schema and reads back a value above the 32-bit range. It times a focused controller test after migration and again with unchanged sources. Those times describe a different cost from a warm HTTP edit. See [the measurements](DEV_LOOP.md#growing-one-generated-app) and [the decision](DECISIONS.md#d115-reuse-unchanged-work-on-a-live-save).
+
+The temporary app’s last migration uses `add_reading_minutes`, which sorts after all its numbered scaffolds. For a real app, add a new migration in `db/migrate` with a version that sorts after the table it changes. In a scaffolded app, use a later 14-digit UTC timestamp and match the version to the filename without `.go`. Reuse the [call to AddInteger](blog/db/migrate/2026121105_add_reading_minutes.go) with your own version. Copying that example’s old version worked on an existing database and failed on fresh SQLite and PostgreSQL databases. The posts table did not exist yet. Verify the fresh path with `go test -count=1 -run '^TestCreatePost$' ./app/controllers`.
 
 ### Check a rollback with a private draft
 

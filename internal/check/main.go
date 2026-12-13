@@ -39,7 +39,9 @@ func run() error {
 	if slices.Contains(names, "phase3") && strings.TrimSpace(os.Getenv("TRAM_TEST_POSTGRES_URL")) == "" {
 		return errors.New("set TRAM_TEST_POSTGRES_URL to run phase3 on both databases")
 	}
-	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && !slices.Equal(names, []string{"container"}) {
+	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && slices.ContainsFunc(names, func(name string) bool {
+		return name != "container" && name != "growth"
+	}) {
 		fmt.Println("SQLite only. Set TRAM_TEST_POSTGRES_URL to also check PostgreSQL.")
 	}
 	var failed []error
@@ -71,6 +73,8 @@ func run() error {
 			err = consumer(ctx)
 		case "benchmark":
 			err = benchmark(ctx)
+		case "growth":
+			err = growth(ctx)
 		case "notifications":
 			err = inBlog(ctx, notifications)
 		case "authors":

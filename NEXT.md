@@ -8,16 +8,19 @@
 | Inherited app | [Resume a draft](README.md#resume-a-private-draft), [filter saved posts](DECISIONS.md#d112-filter-saved-posts-before-paging) and [test two people signed in](README.md#keep-two-people-signed-in). |
 | Operations | [Inspect migrations](README.md#inspect-migrations-before-applying-them), [stop during a reply](README.md#stop-a-linux-service) and [restore uploads](README.md#match-each-attachment-to-its-post). Switch back with [a draft](README.md#check-a-rollback-with-a-private-draft) or [a save and queued replies](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Keep old addresses](README.md#choose-a-public-url-for-a-collection). [Read existing data](README.md#start-a-reader) without migrating. [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Change one post as the app grows](#try-next). Keep the edit under a second and protect unrelated code. |
+| Growth | [Time a controller and view edit](README.md#time-the-same-edit-as-an-app-grows) with up to 128 resources. [One save took 1,013 ms](DEV_LOOP.md#checking-both-headings-together). The first test after migration still takes nearly three seconds. |
+| Next | [Give large apps more room under one second](#try-next). Then [keep replying while mail is stuck](#operate-the-blog). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Run `go -C blog tool tram generate --check`. Follow [Start from an empty directory](README.md#start-from-an-empty-directory) through `cd blog` only. Run `go tool tram generate scaffold Post title:string body:text` and `go tool tram db:migrate`. Start `go tool tram dev`, change the heading in `app/controllers/posts.go`, check `/posts` and stop the server.
+Run `go run ./internal/check growth` by itself with a warm cache. The last miss spent 951 ms in `go build` and 17 ms in generation. Compare the [generated router](blog/internal/router/router_gen.go) with one registration function per resource. Keep the route order and permitted fields. Check the result on small apps too.
 
-Add a migration under `db/migrate`. Give it a new 14-digit UTC timestamp later than all the scaffolds. Use the filename without `.go` as the version in `db.Migration`. From the [reading time example](blog/db/migrate/2026121105_add_reading_minutes.go), reuse only `return m.AddInteger("posts", "reading_minutes")`. Run `go tool tram db:migrate` again, check for `ReadingMinutes int64` and run `go test -count=1 -run '^TestCreatePost$' ./app/controllers`. Copying the example’s older version passed on an existing database but failed on fresh SQLite and PostgreSQL databases because the posts table did not exist yet.
+## Operate the blog
 
-Repeat with 8, 32, 64 and 128 resources including Post. Before migrating, add enough unrelated scaffolds named Note01 through Note127 with the same fields as Post to reach each size. Look for lost edits, unrelated changes or a field of the wrong type. In the [first trial](DEV_LOOP.md#growing-one-generated-app), all five controller saves at 128 resources missed the one-second limit twice. Keep measuring save to HTTP separately from the focused test. Check stale output and recovery after a failed write before adopting a shortcut.
+Run `go -C blog tool tram generate --check` and [check a rollback with saved posts and queued replies](README.md#check-a-rollback-with-saved-posts-and-queued-replies). That check drains ready mail. What happens when a worker stops in the middle of one delivery?
+
+Use two authors and one post each. Give [the web app and mail worker](jobs/serve.go) one shared database connection. While local SMTP holds a delivery for the busy post, add several more replies and read and reply to the quiet post. Stop the process before the receiver accepts the first message. After restart, look for ready mail from both posts while the first message is still reserved. Check it arrives after the reservation expires. Compare baseline, steady traffic, burst and recovery on both databases. Count accepted replies and deliveries by post and body.
 
 ## Which app goes where
 
@@ -27,7 +30,7 @@ Repeat with 8, 32, 64 and 128 resources including Post. Before migrating, add en
 
 ## What gets harder as the app grows?
 
-Keep the [15-Minute App](VISION.md#10-v1-acceptance-benchmark-the-15-minute-app) running alongside the [15-Year-Old App](VISION.md#13-the-15-year-old-app). After the growth trial, test a burst of replies with [queued mail](jobs/serve.go) and a fixed connection budget. Check quieter accounts, interrupt a worker and measure recovery. For Rails, retire a temporary handoff and compare the next product change with the same change in a new Tram app.
+Keep the [15-Minute App](VISION.md#10-v1-acceptance-benchmark-the-15-minute-app) running alongside the [15-Year-Old App](VISION.md#13-the-15-year-old-app). For Rails, retire a temporary handoff and compare the next product change with the same change in a new Tram app.
 
 ## Evidence and open choices
 

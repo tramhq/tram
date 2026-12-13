@@ -144,14 +144,55 @@ func init() {
 	if !strings.Contains(log.String(), "Listening on http://127.0.0.1:8080") {
 		t.Fatal("mistook a startup log for the app listener")
 	}
-	for strings.Count(log.String(), "app ready") < 2 {
-		if ctx.Err() != nil || strings.Contains(log.String(), "did not announce") {
-			t.Fatalf("app did not recover: %s", log.String())
+	waitReady := func(count int) {
+		t.Helper()
+		for strings.Count(log.String(), "app ready") < count {
+			if ctx.Err() != nil || strings.Contains(log.String(), "did not announce") {
+				t.Fatalf("app did not recover: %s", log.String())
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
+	waitReady(2)
 	if page(200) != before {
 		t.Fatal("unexpected page after recovery")
+	}
+
+	// Generated files do not trigger reloads. The next controller save must
+	// repair an owned file even when the view and output size are unchanged.
+	generated := filepath.Join(root, "app/views/pages/index_gen.go")
+	original, err := os.ReadFile(generated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := bytes.ReplaceAll(original, []byte("Welcome to Tram"), []byte("Welcome to Spam"))
+	if bytes.Equal(damaged, original) {
+		t.Fatal("missing welcome text in generated page")
+	}
+	if err := os.WriteFile(generated, damaged, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	controller := filepath.Join(root, "app/controllers/pages.go")
+	code, err := os.ReadFile(controller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := bytes.Replace(code, []byte("ctx.HTML("), []byte("ctx.HTMLStatus(202, "), 1)
+	if bytes.Equal(edited, code) {
+		t.Fatal("missing page response in controller")
+	}
+	if err := os.WriteFile(controller, edited, 0644); err != nil {
+		t.Fatal(err)
+	}
+	waitReady(3)
+	if restored, err := os.ReadFile(generated); err != nil {
+		t.Fatal(err)
+	} else if !bytes.Equal(restored, original) {
+		t.Error("controller save did not restore the generated page")
+	}
+	if page(202) != before {
+		t.Fatal("controller edit served a stale view")
 	}
 	if strings.Contains(log.String(), "/_tram/mail") {
 		t.Fatal("advertised mail preview for a starter app")
