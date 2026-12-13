@@ -8,17 +8,17 @@
 | Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [upgrade a table with replies and files](README.md#keep-older-links-valid-after-deletes), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job](README.md#test-a-job-without-building-the-web-pages) or [export](README.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-a-versioned-dump). All 50 saves passed. With 32 parent tables and three child collections each, all five controller saves took 1,084–1,151 ms. One [shared view](internal/generate/seed/partial.tmpl) edit took 1,671 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](README.md#time-one-reply-behind-a-burst), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
-| Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Hand a title back with an edit still in flight](#try-next). |
+| Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](README.md#hand-one-correction-back-to-rails). |
+| Next | [Check every archive link in order](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-python3 internal/check/testdata/rails/edit.py
+go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchivePages$'
 ```
 
-First confirm the [single-writer replay](README.md#hand-one-correction-back-to-rails) passes on synthetic records. Then pause Go after it reads a title. Let Rails commit a new title at that revision. Resume Go. Try both the revision Go read and the next one, then switch writers. Compare the response, title, revision and every history entry. A trial with the next revision overwrote a winner and recorded the wrong prior title. When Go submitted the revision it read and lost, it returned `stale` on PostgreSQL and a generic error on SQLite. Drain writers before a handoff.
+In a disposable copy, [show the second page](blog/internal/archive/export.go) with one entry in the middle duplicated in place of its neighbor. The current test passes even with the wrong link. A maintainer of a shop needed an HTTP server to check every order on every page. Can an ordinary [controller test](blog/app/controllers/archives_test.go) catch the wrong text, order and destination using the app’s own test session? Check the status and keep the page out of failure messages.
 
 ## Which app goes where
 

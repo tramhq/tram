@@ -146,6 +146,10 @@ func tests(ctx context.Context) error {
 	run := func(postgres string) error {
 		for _, dir := range []string{".", "blog"} {
 			cmd := command(ctx, dir, "go", "test", "-count=1", "./...")
+			if dir == "blog" {
+				// Go excludes testdata from ./...
+				cmd.Args = append(cmd.Args, "./testdata/rails_editor")
+			}
 			cmd.Env = append(cmd.Env, "TRAM_TEST_POSTGRES_URL="+postgres)
 			if err := cmd.Run(); err != nil {
 				return err
