@@ -346,6 +346,17 @@ When switching back to an older binary, test it on a restored copy of the newer 
 
 The check runs inside [`db.Migrate`](db/migrate.go). Upgrade the framework pinned by the app and rebuild to get it. Installing a newer global CLI alone cannot change an older app binary. [D107](DECISIONS.md#d107-stop-an-older-build-before-it-migrates) covers the limits.
 
+### Keep older links valid after deletes
+
+If a link uses `id < before`, clearing the table and adding a row can put a new record in the old history. For a new table use `t.NoIDReuse()` in its definition. For an existing Tram table add a version like [the blog’s migration](blog/db/migrate/2026121301_keep_comment_ids.go). Use this before publishing links. It cannot recover SQLite IDs deleted in the past.
+
+1. Back up the database. Stop writers and try the migration on a restored copy. [Inspect its status](#inspect-migrations-before-applying-them) before and after.
+2. On SQLite allow room for another copy of the table, indexes and journal. The rebuild needs foreign keys enabled and no other table pointing to this one. For a refused definition or a dependent view, leave the original intact and plan a migration for that schema. Keep enforcement on.
+3. On PostgreSQL keep the default identity settings. If a larger sequence cache was intentional, review that choice before proceeding. After returning to `CACHE 1`, reconnect every writer to discard old reservations.
+4. Verify existing rows, constraints and trigger effects. On the disposable copy only, clear the list and create another record. Its ID should exceed the previous maximum. [Test the blog](blog/app/models/comment_test.go) with `go -C blog test -count=1 ./app/models -run '^TestClearDiscussion$'`.
+
+There are no new fields to regenerate. Explicit IDs, sequence resets and older backups can invalidate links. See [D121](DECISIONS.md#d121-keep-older-links-valid-on-an-existing-table) for the limits.
+
 ### Recover after a failed migration
 
 Tram applies one version at a time. A failed command can leave earlier versions in place. Check the version in the error and the target database before retrying.

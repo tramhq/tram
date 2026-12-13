@@ -30,7 +30,7 @@ type Migrator struct {
 	tx       *sql.Tx
 	postgres bool
 	changed  map[string][]string // new fields per model, empty for a new collection method
-	keyErr   error               // SQLite may already have created a table with an invalid foreign key
+	failed   error               // blocks commit even if the callback ignores a partial operation
 }
 
 // IsPostgres reports whether this database uses PostgreSQL.
@@ -150,8 +150,8 @@ func (step migration) run(ctx context.Context, database *Database, checkModels b
 	if err := step.up(m); err != nil {
 		return err
 	}
-	if m.keyErr != nil {
-		return m.keyErr
+	if m.failed != nil {
+		return m.failed
 	}
 	if len(m.changed) > 0 {
 		tables, err := readColumns(ctx, tx, database.postgres)

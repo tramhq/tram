@@ -69,10 +69,11 @@ func checkStatus(ctx context.Context, dir, tram, url string, empty bool) error {
 		"2026121202_create_drafts",
 		"2026121203_add_replies_closed",
 		"2026121204_create_bookmarks",
+		"2026121301_keep_comment_ids",
 	} {
 		fmt.Fprintf(&want, "%s %q\n", state, version)
 	}
-	want.WriteString("pending \"2026121301_create_labels\"\n")
+	want.WriteString("pending \"9999123101_create_labels\"\n")
 	if diagnostic != "" || out != want.String() {
 		return fmt.Errorf("expected every %s blog migration in order and pending labels", state)
 	}

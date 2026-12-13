@@ -15,8 +15,9 @@ type Table struct {
 }
 
 // NoIDReuse keeps generated IDs above previously committed IDs after deletes.
-// SQLite uses AUTOINCREMENT. PostgreSQL already uses an identity sequence.
-// This does not cover explicit IDs, sequence resets or restoring older backups.
+// SQLite uses AUTOINCREMENT. PostgreSQL relies on the identity sequence's
+// default CACHE 1. This does not order concurrent commits or cover explicit
+// IDs, sequence resets or restoring older backups.
 func (t *Table) NoIDReuse() { t.noIDReuse = true }
 
 type Column struct {
@@ -129,8 +130,8 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 	// prepares this statement immediately, so we never need to run it.
 	stmt, err := m.tx.PrepareContext(m.ctx, fmt.Sprintf(`INSERT INTO main."%s" DEFAULT VALUES`, name))
 	if err != nil {
-		m.keyErr = fmt.Errorf("%s: create the referenced table with a unique id first: %w", strings.Join(foreignKeys, ", "), err)
-		return m.keyErr
+		m.failed = fmt.Errorf("%s: create the referenced table with a unique id first: %w", strings.Join(foreignKeys, ", "), err)
+		return m.failed
 	}
 	return stmt.Close()
 }

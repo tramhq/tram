@@ -65,7 +65,7 @@ const labelsMigration = `package migrate
 import "github.com/tramhq/tram/db"
 
 func init() {
-	db.Migration("2026121301_create_labels", func(m *db.Migrator) error {
+	db.Migration("9999123101_create_labels", func(m *db.Migrator) error {
 		return m.CreateTable("labels", func(t *db.Table) {
 			t.String("title").Null(false)
 		})

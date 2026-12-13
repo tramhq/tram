@@ -23,7 +23,7 @@ for i in $(seq 1 26); do
 done
 ```
 
-Today a live update sends the [entire discussion](blog/app/models/reply.go). Show replies 2–26 in order and keep reply 1 reachable without losing the draft. Check the next live update while the earlier link has focus. With a much larger discussion elsewhere, measure the database work for a quiet post. A page of 25 can still scan thousands of unrelated rows.
+[The upgrade](README.md#keep-older-links-valid-after-deletes) now keeps new replies out of old history after a delete. Today a live update sends the [entire discussion](blog/app/models/reply.go). Show replies 2–26 in order and keep reply 1 reachable without losing the draft. Check the next live update while the earlier link has focus. With a much larger discussion elsewhere, measure the database work for a quiet post. A page of 25 can still scan thousands of unrelated rows.
 
 ## Which app goes where
 
