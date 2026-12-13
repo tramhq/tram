@@ -2272,3 +2272,14 @@ From an empty directory to a saved browser reply took 3.722 seconds with the mat
 | New app | — | — | 458 / 472 | 453 / 493 |
 
 From an empty directory to a saved browser reply took 3.747 seconds with the matching CLI already installed.
+
+## Checking an interrupted title correction
+
+[Pause one editor while the other writes](DECISIONS.md#d140-keep-the-revision-that-supplied-the-old-title). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 535 / 537 | 599 / 604 | 559 / 582 | 601 / 613 |
+| New app | — | — | 442 / 453 | 446 / 451 |
+
+From an empty directory to a saved browser reply took 3.682 seconds with the matching CLI already installed.

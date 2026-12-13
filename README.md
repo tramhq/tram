@@ -271,7 +271,11 @@ python3 internal/check/testdata/rails/edit.py
 
 Rails corrects a title. A [small Go command](blog/testdata/rails_editor/main.go) makes the next correction using the same `lock_version`. Each edit must also appear in the [history Rails keeps](internal/check/testdata/rails/editor/posts.rb). Force that entry to fail and verify the old title and revision are intact. Retry the same correction. Rails rejects an old form, reloads the new title and accepts another edit. The blog’s [January archive](#read-an-existing-database) keeps linking to that post on Rails.
 
-Only one writer runs at a time. The command trusts the local test harness and can write to its target. Keep it out of your app. See [D108](DECISIONS.md#d108-keep-the-title-and-its-history-together) for the failed write and a title that stays with Rails.
+Pause one editor after reading the post. Let the other save, then finish the first request. Look for `Both writers rejected interrupted edits without changing history` on both databases. [Try the next revision too](DECISIONS.md#d140-keep-the-revision-that-supplied-the-old-title). A matching revision on the final write alone let one editor overwrite a title it had never seen.
+
+The regular checks run [the Go side](blog/testdata/rails_editor/main_test.go) against another Go writer. Run this comparison when either editor changes to try the actual Rails callbacks too.
+
+Finish outstanding writes before switching. The command trusts the local test harness and can write to its target. Keep it out of your app. See [D108](DECISIONS.md#d108-keep-the-title-and-its-history-together) for the failed write and a title that stays with Rails.
 
 ### Follow one Writebook link
 

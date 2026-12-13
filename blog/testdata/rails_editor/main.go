@@ -1,4 +1,4 @@
-// Command rails_editor replays one trusted correction with Rails writers stopped.
+// Command rails_editor replays one trusted title correction on the Rails fixture.
 package main
 
 import (
@@ -23,16 +23,10 @@ type correction struct {
 	Title       string `json:"title"`
 }
 
-func (c correction) save(ctx context.Context, database *db.Database) (string, error) {
-	tx, err := database.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-
+func (c correction) save(ctx context.Context, database *db.Database, afterRead func(int64) error) (string, error) {
 	var title string
 	var version int64
-	err = tx.QueryRowContext(ctx, `
+	err := database.QueryRowContext(ctx, `
 		SELECT title, lock_version FROM posts
 		WHERE id = $1 AND author_id = $2`, c.ID, c.ActorID).Scan(&title, &version)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -41,17 +35,32 @@ func (c correction) save(ctx context.Context, database *db.Database) (string, er
 	if err != nil {
 		return "", err
 	}
+	if afterRead != nil {
+		if err := afterRead(version); err != nil {
+			return "", err
+		}
+	}
 	if strings.TrimSpace(c.Title) == "" || db.ValidateText(c.Title) != nil {
 		return "invalid", nil
 	}
 
+	// The old title for history must come from the submitted revision.
+	if c.LockVersion != version {
+		return "stale", nil
+	}
 	// Rails skips the update when the submitted record is unchanged.
 	if c.Title == title {
-		if c.LockVersion != version {
-			return "stale", nil
-		}
 		return "saved", nil
 	}
+
+	// Make the guarded update the first statement. A SQLite read transaction
+	// cannot become a writer after another connection commits.
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+
 	stamp := time.Now().UTC().Format("2006-01-02 15:04:05.000000")
 	result, err := tx.ExecContext(ctx, `
 		UPDATE posts SET title = $1, updated_at = $2, lock_version = lock_version + 1
@@ -76,6 +85,18 @@ func (c correction) save(ctx context.Context, database *db.Database) (string, er
 		return "", err
 	}
 	return "saved", tx.Commit()
+}
+
+func pauseAfterRead(version int64) error {
+	// Let the replay finish one Rails edit between this lookup and our write.
+	if len(os.Args) == 2 && os.Args[1] == "--pause-after-read" {
+		fmt.Println(version)
+		var next string
+		if _, err := fmt.Scanln(&next); err != nil || next != "resume" {
+			return errors.New("expected resume after lookup")
+		}
+	}
+	return nil
 }
 
 func run(ctx context.Context) error {
@@ -110,7 +131,7 @@ func run(ctx context.Context) error {
 		return errors.New("cannot open the editor fixture")
 	}
 	defer database.Close()
-	outcome, err := c.save(ctx, database)
+	outcome, err := c.save(ctx, database, pauseAfterRead)
 	if err != nil {
 		return errors.New("cannot correct the fixture post")
 	}

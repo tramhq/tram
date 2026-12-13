@@ -22,8 +22,13 @@ class Post < ActiveRecord::Base
   def self.correct(actor_id:, id:, lock_version:, title:)
     post = find_by(id: id, author_id: actor_id)
     return :missing unless post
+    yield post.lock_version if block_given?
 
-    post.update(title: title, lock_version: lock_version) ? :saved : :invalid
+    post.title = title
+    # Keep the loaded revision for Active Record's optimistic lock.
+    return post.valid? ? :stale : :invalid if lock_version != post.lock_version
+
+    post.save ? :saved : :invalid
   rescue ActiveRecord::StaleObjectError
     :stale
   rescue ActiveRecord::RecordNotUnique
@@ -73,9 +78,16 @@ def run(action, data)
   case action
   when "seed"
     seed
-  when "correct"
-    Post.correct(actor_id: data.fetch("actor_id"), id: data.fetch("id"),
-                 lock_version: data.fetch("lock_version"), title: data.fetch("title"))
+  when "correct", "pause_after_read"
+    request = { actor_id: data.fetch("actor_id"), id: data.fetch("id"),
+                lock_version: data.fetch("lock_version"), title: data.fetch("title") }
+    return Post.correct(**request) if action == "correct"
+
+    # Return the loaded revision to the harness, then finish this same call on resume.
+    @pending = Fiber.new { Post.correct(**request) { |revision| Fiber.yield(revision) } }
+    @pending.resume
+  when "resume"
+    @pending.resume
   when "probe_null_byte"
     begin
       run("correct", data)
