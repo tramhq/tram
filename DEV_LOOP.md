@@ -2163,3 +2163,14 @@ The [upgrade trial](DECISIONS.md#stop-an-older-tool-before-it-rewrites-a-model) 
 | New app | — | — | 431 / 447 | 427 / 455 |
 
 From an empty directory to a saved browser reply took 3.560 seconds with the matching CLI already installed.
+
+## Two workers claiming mail
+
+[Allow a second worker to take other ready mail](DECISIONS.md#d132-keep-a-second-mail-worker-busy). The [restart trial](README.md#keep-replying-while-mail-is-stuck) ran separately. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 584 / 595 | 571 / 585 | 615 / 622 | 586 / 613 |
+| New app | — | — | 445 / 456 | 432 / 444 |
+
+From an empty directory to a saved browser reply took 3.762 seconds with the matching CLI already installed.

@@ -1174,6 +1174,17 @@ Two authors each have a post. While one notification is waiting for the receiver
 
 After restart, the seven ready notifications should arrive while that first message is still reserved. The test waits for the original minute to expire and checks the retry. The queue must empty and all 13 replies from the full run must still be on the right posts. A crash after acceptance can cause duplicate mail. See [the workload and limits](DECISIONS.md#d117-keep-replies-and-ready-mail-moving).
 
+### Time a quiet editor’s mail
+
+Two workers can pick different ready notifications while a [PostgreSQL claim](DECISIONS.md#d132-keep-a-second-mail-worker-busy) is still open. A long line of earlier mail can still make another editor wait. Try these checks from the repository root, first on SQLite, then with `TRAM_TEST_POSTGRES_URL` set to [a dedicated PostgreSQL test database](#checks).
+
+```sh
+go test -count=1 -v ./jobs -run '^TestMailClaimSkipsLockedMessage$'
+go test -count=1 -v ./jobs -run '^TestMailBacklog$' -mail-backlog
+```
+
+The first uses PostgreSQL row locks. Look for `PASS` on PostgreSQL and `SKIP` on SQLite. The second holds one worker in a fake sender and reports when a second editor’s message reaches the other sender. It checks for missing, misdirected or repeated mail, then checks that the queue emptied. It sends no external mail and sets no time limit on delivery.
+
 ### Check a rollback with a private draft
 
 From a clean clone with [the initial commit](https://github.com/tramhq/tram/commit/bd089bed84c58f7926116f703c0e403312ff4b28) and a [dedicated PostgreSQL test database](#checks), run this in Bash. It builds two trusted versions locally and prints the directory where it leaves both binaries.

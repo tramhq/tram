@@ -7,18 +7,18 @@
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models) and [test a job while a page is broken](README.md#test-a-job-without-building-the-web-pages). |
 | Growth | [Grow from one to 128 resources](DEV_LOOP.md#growing-with-a-versioned-dump). All 50 saves passed. At 128 the worst took 893 ms. The first test after migration took 2.78 s. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
-| Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
+| Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [run two mail workers](README.md#time-a-quiet-editors-mail), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Return a corrected title with its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Run two mail workers together](#try-next) and see when the second editor gets mail. |
+| Next | [Post a reply](#try-next) without adding a post edit to the author’s history. |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go test -count=1 ./jobs -run '^TestMailClaimsAfterSimultaneousPolls$'
+go -C blog test -count=1 ./app/models -run '^TestReplyHoldsPostUntilCommit$'
 ```
 
-Use a [dedicated PostgreSQL test database](README.md#checks). [This test](jobs/claim_test.go) polls twice, then commits the first claim before attempting the second. Hold the first transaction open instead. The second worker should take the other ready message. It waited for the first on PostgreSQL, then reported no work after the first committed. On SQLite allow the first writer to finish. [The restart exercise](README.md#keep-replying-while-mail-is-stuck) covers a worker already waiting for the mail server.
+[The contention test](blog/app/models/reply_settings_test.go) should pass on both engines. Now add an audit trigger to a disposable posts table. Submit a guest reply. Expect one new comment, one notification and no post edit. [The lock](blog/app/models/reply_settings.go) currently updates the post to its existing value. In a trial, an audit recorded an edit and a trigger suppressing redundant updates made a real post return 404. Keep the author’s ability to close replies without losing a reader’s draft.
 
 ## Which app goes where
 
