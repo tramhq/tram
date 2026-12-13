@@ -1954,3 +1954,14 @@ The [attachment test](blog/db/setup/attachments_test.go) accepts the [new error 
 | New app | — | — | 446 / 471 | 450 / 453 |
 
 From an empty directory to a saved browser reply took 3.016 seconds with the matching CLI already installed.
+
+## Scaffolding a booking window
+
+The [filename check](DECISIONS.md#d120-keep-scaffold-files-in-the-go-build) runs when creating a scaffold. The regular edit checks below use the blog and the standard Post and Comment scaffolds. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 599 / 602 | 592 / 606 | 602 / 623 | 604 / 610 |
+| New app | — | — | 445 / 451 | 451 / 456 |
+
+From an empty directory to a saved browser reply took 2.926 seconds with the matching CLI already installed.

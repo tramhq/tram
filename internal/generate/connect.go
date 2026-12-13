@@ -84,7 +84,11 @@ func (s scaffold) routeEntry(root bool) string {
 // All unrelated bytes stay as they were. No application package is loaded.
 func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	table := s.ParentKey + "s"
-	code := "app/controllers/" + table + ".go"
+	stem, err := controllerStem(plan.root.FS(), table)
+	if err != nil {
+		return err
+	}
+	code := stem + ".go"
 	view := "app/views/" + table + "/show.html"
 	controller, err := plan.read(code)
 	if err != nil {

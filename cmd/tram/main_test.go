@@ -163,15 +163,18 @@ func TestBlogStarter(t *testing.T) {
 		out, err := exec.CommandContext(t.Context(), "go", append([]string{"tool", "tram"}, args...)...).CombinedOutput()
 		return string(out), err
 	}
-	out, err := tram("generate", "scaffold", "Article", "title:string", "body:text")
+	out, err := tram("generate", "scaffold", "BookingWindow", "title:string", "body:text")
 	if err != nil || !strings.Contains(out, "go tool tram db:migrate") || !strings.Contains(out, "go tool tram test") {
 		t.Errorf("expected pinned scaffold instructions, got %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "Scaffold actions stay public. Anyone can submit forms and see saved values. Use go tool tram generate auth for credentials.") {
 		t.Errorf("missing scaffold privacy notice in output:\n%s", out)
 	}
-	if out, err := tram("generate"); err == nil || !strings.Contains(out, "articles.Create needs a table. If this Tram app owns the schema, run go tool tram db:migrate") {
+	if out, err := tram("generate"); err == nil || !strings.Contains(out, "booking_windows.Create needs a table. If this Tram app owns the schema, run go tool tram db:migrate") {
 		t.Errorf("expected a missing table and a migration command, got %v\n%s", err, out)
+	}
+	if out, err := tram("generate", "scaffold", "RobotArm", "booking_window:references", "name:string"); err != nil {
+		t.Fatalf("nested scaffold: %v\n%s", err, out)
 	}
 	for _, step := range []string{"db:migrate", "generate", "test"} {
 		if out, err := tram(step); err != nil {

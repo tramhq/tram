@@ -114,13 +114,21 @@ func Scaffold(ctx context.Context, dir, name string, fields []string) ([]string,
 	}
 	plan.next["config/routes.go"] = config
 
+	model, err := modelStem(root.FS(), s.Key)
+	if err != nil {
+		return nil, err
+	}
+	controller, err := controllerStem(root.FS(), s.Table)
+	if err != nil {
+		return nil, err
+	}
 	base := "app/views/" + s.Table + "/"
 	files := map[string]string{
-		"db/migrate/" + s.Version + ".go":         "migration",
-		"app/models/" + s.Key + ".go":             "model",
-		"apptest/" + s.Key + "_fixtures.go":       "fixtures",
-		"app/controllers/" + s.Table + ".go":      "controller",
-		"app/controllers/" + s.Table + "_test.go": "controller_test",
+		"db/migrate/" + scaffoldStem(s.Version) + ".go": "migration",
+		model + ".go":                       "model",
+		"apptest/" + s.Key + "_fixtures.go": "fixtures",
+		controller + ".go":                  "controller",
+		controller + "_test.go":             "controller_test",
 	}
 	if s.Parent == "" {
 		files[base+"input.go"] = "input"
@@ -248,12 +256,14 @@ func migrationVersion(src fs.FS, table string, now time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	legacy := "_create_" + table + ".go"
+	current := "_" + scaffoldStem("create_"+table) + ".go"
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
 			continue
 		}
 		prefix, _, _ := strings.Cut(e.Name(), "_")
-		if strings.HasSuffix(e.Name(), "_create_"+table+".go") {
+		if strings.HasSuffix(e.Name(), legacy) || strings.HasSuffix(e.Name(), current) {
 			return "", fmt.Errorf("migration for %s already exists", table)
 		}
 		if stamp, err := time.Parse(layout, prefix); err == nil && stamp.Add(time.Second).After(now) {

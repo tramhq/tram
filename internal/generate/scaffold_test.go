@@ -336,3 +336,91 @@ func TestScaffoldOmitsCredentialValues(t *testing.T) {
 		t.Error("reread a credential from the form")
 	}
 }
+
+func TestScaffoldGoFilenames(t *testing.T) {
+	dir := seedApp(t)
+	write := func(name, contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const test = "package models_test\n"
+	const generated = header + "package models\n"
+	write("app/models/practice_test.go", test)
+	write("app/models/practice_gen.go", generated)
+	for _, name := range []string{"PracticeTest", "PracticeGen", "RobotArm", "HostLinux", "Window", "BookingWindow"} {
+		if _, err := Scaffold(t.Context(), dir, name, []string{"title:string"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const parent = "app/controllers/booking-windows.go"
+	write(parent, seedSnapshot(t, dir)[parent]+"// keep this edit\n")
+	if _, err := Scaffold(t.Context(), dir, "Reservation", []string{"booking_window:references", "body:text"}); err != nil {
+		t.Fatal(err)
+	}
+	files := seedSnapshot(t, dir)
+	for name, fragment := range map[string]string{
+		"app/models/practice-test.go":             "PracticeTestParams",
+		"app/models/practice-gen.go":              "PracticeGenParams",
+		"app/models/robot-arm.go":                 "RobotArmParams",
+		"app/models/host-linux.go":                "HostLinuxParams",
+		"app/models/booking_window.go":            "BookingWindowParams",
+		"app/controllers/windows.go":              "WindowsController",
+		parent:                                    "booking_windows.Show(record, reservations)",
+		"app/controllers/booking-windows_test.go": "TestCreateBookingWindow",
+	} {
+		if !strings.Contains(files[name], fragment) {
+			t.Errorf("missing %q in %s", fragment, name)
+		}
+	}
+	if !strings.HasSuffix(files[parent], "// keep this edit\n") || files["app/models/practice_test.go"] != test || files["app/models/practice_gen.go"] != generated {
+		t.Fatal("lost existing app content")
+	}
+	for _, suffix := range []string{"_create-windows", "_create_booking-windows", "_create_robot_arms"} {
+		paths, err := fs.Glob(os.DirFS(dir), "db/migrate/*"+suffix+".go")
+		if err != nil || len(paths) != 1 {
+			t.Fatalf("expected one migration for %s, got %v (%v)", suffix, paths, err)
+		}
+		version := strings.ReplaceAll(strings.TrimSuffix(filepath.Base(paths[0]), ".go"), "-", "_")
+		if !strings.Contains(files[paths[0]], `db.Migration("`+version+`",`) {
+			t.Errorf("expected registration %s", version)
+		}
+	}
+}
+
+func TestScaffoldPathConflicts(t *testing.T) {
+	for _, tc := range []struct{ model, path string }{
+		{"BookingWindow", "db/migrate/20261231235959_create_booking_windows.go"},
+		{"BookingWindow", "db/migrate/20261231235959_create_booking-windows.go"},
+		{"Window", "db/migrate/20261231235959_create-windows.go"},
+		{"BookingWindow", "app/controllers/booking_windows_test.go"},
+		{"BookingWindow", "app/controllers/booking-windows.go"},
+		{"RobotArm", "app/models/robot_arm.go"},
+		{"RobotArm", "app/models/robot-arm.go"},
+		{"Practice", "app/models/practice_gen.go"},
+		{"PracticeGen", "app/models/practice_gen.go"},
+		{"Reservation", "app/controllers/booking_windows.go"},
+	} {
+		t.Run(tc.model+"/"+tc.path, func(t *testing.T) {
+			dir := seedApp(t)
+			fields := []string{"title:string"}
+			if tc.model == "Reservation" {
+				if _, err := Scaffold(t.Context(), dir, "BookingWindow", fields); err != nil {
+					t.Fatal(err)
+				}
+				fields = append(fields, "booking_window:references")
+			}
+			if err := os.WriteFile(filepath.Join(dir, tc.path), []byte("edited"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			before := seedSnapshot(t, dir)
+			if _, err := Scaffold(t.Context(), dir, tc.model, fields); err == nil {
+				t.Fatal("expected conflict")
+			}
+			if !maps.Equal(before, seedSnapshot(t, dir)) {
+				t.Fatal("scaffold changed files despite conflict")
+			}
+		})
+	}
+}

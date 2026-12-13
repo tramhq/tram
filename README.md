@@ -83,6 +83,21 @@ The scaffold creates a Go struct beside the HTML for editable input. Required in
 
 The [workflow test](internal/project/invoice_test.go) creates the two resources and checks account isolation and exact amounts. See [D80](DECISIONS.md#d80-scaffold-an-invoice-with-an-amount-in-cents) for the upgrade and browser trial. This example has public actions. Before using real data, [add sign-in](#add-sign-in-to-your-app) and check the signed-in user's access to the requested account in each action.
 
+### Find a scaffold that Go skipped
+
+In a new app try `go tool tram generate scaffold BookingWindow title:string`. The URL is `/booking_windows`. The controller is `app/controllers/booking-windows.go`. Go treats a final `_windows.go` as a build constraint, so Tram uses a hyphen there. Ordinary names like `app/models/booking_window.go` stay the same. [The starter test](cmd/tram/main_test.go) adds a nested resource and checks both builds.
+
+For an earlier scaffold, run these commands before applying migrations.
+
+```sh
+go tool tram routes
+go list -f '{{.Dir}} {{.GoFiles}} {{.TestGoFiles}} {{.XTestGoFiles}} {{.IgnoredGoFiles}}' ./app/models ./app/controllers ./db/migrate
+```
+
+Check the declarations and your edits before renaming anything. For BookingWindow, change `booking_windows.go` and `booking_windows_test.go` in the controller directory to `booking-windows.go` and `booking-windows_test.go`. Change the migration’s file suffix from `_create_booking_windows.go` to `_create_booking-windows.go`. Leave the registered version inside untouched. For PracticeTest, look for editable validation in `practice_test.go` and carry it into `practice-test.go`. Keep actual tests in the test file. Check ownership before touching any `_gen.go` file.
+
+Check `go tool tram db:status` on a development copy, run `go tool tram db:migrate` and `go tool tram test`, then open the collection. An old router can still build and give you a 404. [D120](DECISIONS.md#d120-keep-scaffold-files-in-the-go-build) covers the naming rules and their limits.
+
 ## Upgrade an installed app
 
 Use this path for a versioned dependency. Check `go.mod` first. If it points to a local Tram checkout with `replace`, that checkout still controls the build.
