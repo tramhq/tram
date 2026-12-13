@@ -42,7 +42,10 @@ func allPosts(ctx *app.Context, session auth.Session, filter models.PostFilter) 
 }
 
 func postFilter(ctx *app.Context) (models.PostFilter, bool) {
-	query, err := ctx.Query()
+	return parsePostFilter(ctx.Query())
+}
+
+func parsePostFilter(query url.Values, err error) (models.PostFilter, bool) {
 	if err != nil || len(query["q"]) > 1 {
 		return models.PostFilter{}, false
 	}
@@ -62,25 +65,38 @@ func postFilter(ctx *app.Context) (models.PostFilter, bool) {
 	return filter, true
 }
 
-func postIndex(session auth.Session, title, path string, filter models.PostFilter, page models.PostPage) posts.IndexData {
+func postQuery(filter models.PostFilter) string {
 	query := url.Values{}
-	var suffix string
 	if filter.TitleContains != "" {
 		query.Set("q", filter.TitleContains)
-		suffix = "?" + query.Encode()
 	}
-	data := posts.IndexData{
-		Title: title, Posts: page.Posts, Email: session.Email, Token: session.FormToken,
-		SearchPath: path, Search: filter.TitleContains,
-		AllPath: routes.PostsPath() + suffix, MinePath: routes.MyPostsPath() + suffix,
-		SavedPath: routes.BookmarksPath() + suffix,
+	if filter.OpenRepliesOnly {
+		query.Set("replies", "open")
 	}
 	if filter.Before != 0 {
-		data.LatestPath = path + suffix
+		query.Set("before", strconv.FormatInt(filter.Before, 10))
+	}
+	if len(query) == 0 {
+		return ""
+	}
+	return "?" + query.Encode()
+}
+
+func postIndex(session auth.Session, title, path string, filter models.PostFilter, page models.PostPage) posts.IndexData {
+	search := postQuery(models.PostFilter{TitleContains: filter.TitleContains})
+	data := posts.IndexData{
+		Title: title, Posts: page.Posts, Email: session.Email, Token: session.FormToken,
+		SearchPath: path, ClearSearchPath: path, Search: filter.TitleContains,
+		AllPath: routes.PostsPath() + search, MinePath: routes.MyPostsPath() + search,
+		SavedPath: routes.BookmarksPath() + search,
+	}
+	if filter.Before != 0 {
+		filter.Before = 0
+		data.LatestPath = path + postQuery(filter)
 	}
 	if page.NextBefore != 0 {
-		query.Set("before", strconv.FormatInt(page.NextBefore, 10))
-		data.OlderPath = path + "?" + query.Encode()
+		filter.Before = page.NextBefore
+		data.OlderPath = path + postQuery(filter)
 	}
 	return data
 }

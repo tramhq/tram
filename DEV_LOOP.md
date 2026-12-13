@@ -1740,3 +1740,17 @@ The first two rows show the first proposal for PR 31. The next two show the prop
 | WSL2 new app, same trial | — | — | 607 / 628 | 621 / 797 |
 
 During a separate compatibility experiment on WSL2, the third live controller edit took 1,026 ms. The write and rename rounded to zero. That run failed the Linux budget. The new app saved a reply in 4.728 seconds. The compatibility code was discarded. These local samples describe that experiment only.
+
+## Filtering saved posts by reply availability
+
+On WSL2 with Go 1.27.5 and a warm cache, [the baseline](https://github.com/tramhq/tram/commit/2b5d24652bf743056e3a10cc72bf9c7c35de7a84) reached a saved reply from an empty directory in 3.435 seconds. With [the saved list filter](DECISIONS.md#d112-filter-saved-posts-before-paging) the same benchmark took 3.615 seconds. Each cell gives median / worst milliseconds across five saves. Each save must take less than one second.
+
+| Run | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Baseline blog | 730 / 815 | 688 / 806 | 737 / 935 | 761 / 857 |
+| Baseline new app | — | — | 615 / 912 | 578 / 661 |
+| Filtered blog | 699 / 1,058 | 679 / 755 | 726 / 792 | 699 / 1,079 |
+| New app with the same CLI | — | — | 465 / 491 | 460 / 537 |
+| Filtered blog unchanged repeat | 627 / 642 | 717 / 800 | 704 / 809 | 627 / 653 |
+
+Two edits failed. Direct controller save 1 spent 637 ms building outside the link action, including 574 ms from the first build action to link. Linking took 411 ms and restart through HTTP took 11 ms. Live view save 5 spent 1,036 ms in the build. Both writes rounded to zero. All 20 blog saves passed on the unchanged repeat. Both runs recovered after a broken edit and a missing view. These samples do not isolate a cause for the misses.

@@ -401,6 +401,10 @@ Sign in as a reader and open any published post. Choose **Reading list**, then *
 
 The list shows up to 20 titles, most recently saved first. Dates are publication dates. [Search](#find-an-older-post) works on the current titles. A correction shows up on the next read. **Older posts** uses a save position. Removing the last item on the first page will not move the boundary of a link you already opened. The search and position stay in browser history.
 
+Choose [Show only posts open for replies](http://127.0.0.1:3000/bookmarks?replies=open). Search for part of a title or follow **Older posts**. Both keep the filter. **Clear search** removes just the title. **Show all saved posts** keeps the title and brings closed discussions back. Saving or removing a post returns to the full list.
+
+Try [closing replies](#close-replies-on-an-older-post) after saving a post. Refresh the filtered list and the post disappears. Reopen replies and it returns in its original place. A list can go out of date while you read. If replies close after you start writing, the form still gives you a copy of your text.
+
 The [form](blog/app/views/saves/index.html) submits the desired state. The [action](blog/app/controllers/saves.go) gets the account from the session. The same [query](blog/app/models/post_page.go) handles search and paging for the public, author and saved lists.
 
 ```go

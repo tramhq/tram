@@ -23,8 +23,9 @@ type PostPage struct {
 }
 
 type PostFilter struct {
-	Before        int64  // A bookmark ID for saved posts, a post ID elsewhere. Zero starts at the latest.
-	TitleContains string // Literal and case-sensitive. Empty matches all titles.
+	OpenRepliesOnly bool
+	Before          int64  // A bookmark ID for saved posts, a post ID elsewhere. Zero starts at the latest.
+	TitleContains   string // Literal and case-sensitive. Empty matches all titles.
 }
 
 func (PostQuery) IndexPage(ctx db.Context, filter PostFilter) (PostPage, error) {
@@ -67,6 +68,9 @@ func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
 		filters = append(filters, "bookmarks.reader_id = "+bind(list.readerID))
 	} else if list.authorID != "" {
 		filters = append(filters, "author_id = "+bind(list.authorID))
+	}
+	if filter.OpenRepliesOnly {
+		filters = append(filters, "posts.replies_closed = FALSE")
 	}
 	if filter.Before != 0 {
 		// Compare positions directly so a removal or re-save cannot move an older link.

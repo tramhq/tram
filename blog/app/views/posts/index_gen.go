@@ -39,140 +39,161 @@ func Index(data IndexData) view.HTML {
 		var data1 view.Data
 //line index.html:10
 		data1.Include(Account(data))
-		add3(data1)
-	}
-//line index.html:13
-	data0.Text(view.Text(data.SearchPath))
-//line index.html:15
-	data0.Text(view.Text(data.Search))
-	add4 := data0.Group()
-//line index.html:17
-	if data.Search != "" {
-		var data1 view.Data
-//line index.html:18
-		data1.Text(view.Text(data.SearchPath))
-		add4(data1)
-	}
-	add5 := data0.Group()
-//line index.html:21
-	if data.LatestPath != "" {
-		var data1 view.Data
-//line index.html:22
-		data1.Text(view.Text(data.LatestPath))
-		add5(data1)
-	}
-	add6 := data0.Group()
-//line index.html:24
-	if len(data.Posts) == 0 && data.LatestPath == "" {
-		var data1 view.Data
-		add7 := data1.Group()
-//line index.html:25
-		if data.Search != "" {
+		add4 := data1.Group()
+//line index.html:12
+		if data.OpenRepliesOnly {
 			var data2 view.Data
-			add7(data2)
+//line index.html:13
+			data2.Text(view.Text(data.SavedPath))
+			add4(data2)
 			data1.Group() // empty else branch
 		} else {
-			add8 := data1.Group()
+			add5 := data1.Group()
 			var data2 view.Data
-			add9 := data2.Group()
-//line index.html:28
-			if data.SavedOnly {
-				var data3 view.Data
-				add9(data3)
-				data2.Group() // empty else branch
-			} else {
-				add10 := data2.Group()
-				var data3 view.Data
-				add10(data3)
-			}
-			add8(data2)
+//line index.html:15
+			data2.Text(view.Text(data.OpenRepliesPath))
+			add5(data2)
 		}
+		add3(data1)
+	}
+//line index.html:18
+	data0.Text(view.Text(data.SearchPath))
+//line index.html:20
+	data0.Text(view.Text(data.Search))
+	add6 := data0.Group()
+//line index.html:21
+	if data.OpenRepliesOnly {
+		var data1 view.Data
 		add6(data1)
 	}
-	add11 := data0.Group()
-//line index.html:35
-	if len(data.Posts) == 0 && data.LatestPath != "" {
+	add7 := data0.Group()
+//line index.html:25
+	if data.Search != "" {
 		var data1 view.Data
-		add11(data1)
+//line index.html:26
+		data1.Text(view.Text(data.ClearSearchPath))
+		add7(data1)
 	}
-	add12 := data0.Group()
-//line index.html:38
-	for _, p := range data.Posts {
+	add8 := data0.Group()
+//line index.html:29
+	if data.LatestPath != "" {
 		var data1 view.Data
-//line index.html:40
-		data1.Text(view.Text(p.PublishedDate()))
-//line index.html:41
-		data1.Text(view.Text(p.Published()))
-//line index.html:41
-		data1.Text(view.Text(routes.ArchivePath(p.ArchiveMonth())))
-//line index.html:41
-		data1.Text(view.Text(p.Published()))
-//line index.html:43
-		data1.Text(view.Text(routes.PostPath(p.ID)))
-//line index.html:43
-		data1.Text(view.Text(p.Title))
-		add13 := data1.Group()
-//line index.html:44
-		if data.SavedOnly {
+//line index.html:30
+		data1.Text(view.Text(data.LatestPath))
+		add8(data1)
+	}
+	add9 := data0.Group()
+//line index.html:32
+	if len(data.Posts) == 0 && data.LatestPath == "" {
+		var data1 view.Data
+		add10 := data1.Group()
+//line index.html:33
+		if data.Search != "" || data.OpenRepliesOnly {
 			var data2 view.Data
-//line index.html:45
-			data2.Text(view.Text(routes.PostSavesPath(p.ID)))
-//line index.html:45
-			data2.Text(view.Text(p.Title))
-			add13(data2)
+			add10(data2)
+			data1.Group() // empty else branch
+		} else {
+			add11 := data1.Group()
+			var data2 view.Data
+			add12 := data2.Group()
+//line index.html:36
+			if data.SavedOnly {
+				var data3 view.Data
+				add12(data3)
+				data2.Group() // empty else branch
+			} else {
+				add13 := data2.Group()
+				var data3 view.Data
+				add13(data3)
+			}
+			add11(data2)
 		}
-		add12(data1)
+		add9(data1)
 	}
 	add14 := data0.Group()
-//line index.html:49
-	if data.OlderPath != "" {
+//line index.html:43
+	if len(data.Posts) == 0 && data.LatestPath != "" {
 		var data1 view.Data
-//line index.html:50
-		data1.Text(view.Text(data.OlderPath))
 		add14(data1)
 	}
 	add15 := data0.Group()
-//line index.html:53
-	if !data.SavedOnly {
+//line index.html:46
+	for _, p := range data.Posts {
 		var data1 view.Data
+//line index.html:48
+		data1.Text(view.Text(p.PublishedDate()))
+//line index.html:49
+		data1.Text(view.Text(p.Published()))
+//line index.html:49
+		data1.Text(view.Text(routes.ArchivePath(p.ArchiveMonth())))
+//line index.html:49
+		data1.Text(view.Text(p.Published()))
+//line index.html:51
+		data1.Text(view.Text(routes.PostPath(p.ID)))
+//line index.html:51
+		data1.Text(view.Text(p.Title))
 		add16 := data1.Group()
-//line index.html:57
-		if data.Email == "" {
+//line index.html:52
+		if data.SavedOnly {
 			var data2 view.Data
-//line index.html:58
-			data2.Text(view.Text(routes.SessionsPath()))
+//line index.html:53
+			data2.Text(view.Text(routes.PostSavesPath(p.ID)))
+//line index.html:53
+			data2.Text(view.Text(p.Title))
 			add16(data2)
-			data1.Group() // empty else branch
-		} else {
-			add17 := data1.Group()
-			var data2 view.Data
-//line index.html:60
-			data2.Text(view.Text(routes.DraftsPath()))
-//line index.html:61
-			data2.Include(Account(data))
-//line index.html:62
-			data2.Text(view.Text(routes.PostsPath()))
-//line index.html:63
-			data2.Text(view.Text(data.Token))
-			add18 := data2.Group()
-//line index.html:64
-			if data.Message != "" {
-				var data3 view.Data
-//line index.html:65
-				data3.Text(view.Text(data.Message))
-				add18(data3)
-			}
-//line index.html:67
-			data2.Text(view.Text(data.Draft.Title))
-//line index.html:68
-			data2.Text(view.Text(data.Draft.Byline))
-//line index.html:69
-			data2.Text(view.Text(data.ReadingMinutes))
-//line index.html:71
-			data2.Text(view.Text(data.Draft.Body))
-			add17(data2)
 		}
 		add15(data1)
+	}
+	add17 := data0.Group()
+//line index.html:57
+	if data.OlderPath != "" {
+		var data1 view.Data
+//line index.html:58
+		data1.Text(view.Text(data.OlderPath))
+		add17(data1)
+	}
+	add18 := data0.Group()
+//line index.html:61
+	if !data.SavedOnly {
+		var data1 view.Data
+		add19 := data1.Group()
+//line index.html:65
+		if data.Email == "" {
+			var data2 view.Data
+//line index.html:66
+			data2.Text(view.Text(routes.SessionsPath()))
+			add19(data2)
+			data1.Group() // empty else branch
+		} else {
+			add20 := data1.Group()
+			var data2 view.Data
+//line index.html:68
+			data2.Text(view.Text(routes.DraftsPath()))
+//line index.html:69
+			data2.Include(Account(data))
+//line index.html:70
+			data2.Text(view.Text(routes.PostsPath()))
+//line index.html:71
+			data2.Text(view.Text(data.Token))
+			add21 := data2.Group()
+//line index.html:72
+			if data.Message != "" {
+				var data3 view.Data
+//line index.html:73
+				data3.Text(view.Text(data.Message))
+				add21(data3)
+			}
+//line index.html:75
+			data2.Text(view.Text(data.Draft.Title))
+//line index.html:76
+			data2.Text(view.Text(data.Draft.Byline))
+//line index.html:77
+			data2.Text(view.Text(data.ReadingMinutes))
+//line index.html:79
+			data2.Text(view.Text(data.Draft.Body))
+			add20(data2)
+		}
+		add18(data1)
 	}
 //line index.html:2
 	return layouts.Page(data.Title, templateIndex.Render(data0))
@@ -187,19 +208,27 @@ var templateIndex = view.MustParse("index.html", `<div class="{{index . 0}}">
     {{range index . 3}}
       {{index . 0}}
       <p>Only you can see this list. Most recently saved first.</p>
+      {{range index . 1}}
+        <p>Showing posts open for replies. <a href="{{index . 0}}">Show all saved posts</a></p>
+      {{end}}{{range index . 2}}
+        <p><a href="{{index . 0}}">Show only posts open for replies</a></p>
+      {{end}}
     {{end}}
     <form class="title-search" role="search" aria-labelledby="search-label" method="get" action="{{index . 4}}">
       <label id="search-label" for="title-query">Search titles (case-sensitive)</label>
       <input id="title-query" type="search" name="q" value="{{index . 5}}" autocomplete="off">
-      <button>Search</button>
       {{range index . 6}}
+        <input type="hidden" name="replies" value="open">
+      {{end}}
+      <button>Search</button>
+      {{range index . 7}}
         <a href="{{index . 0}}">Clear search</a>
       {{end}}
     </form>
-    {{range index . 7}}
+    {{range index . 8}}
       <p><a href="{{index . 0}}">Latest posts</a></p>
     {{end}}
-    {{range index . 8}}
+    {{range index . 9}}
       {{range index . 0}}
         <p>No matching posts.</p>
       {{end}}{{range index . 1}}
@@ -210,10 +239,10 @@ var templateIndex = view.MustParse("index.html", `<div class="{{index . 0}}">
         {{end}}
       {{end}}
     {{end}}
-    {{range index . 9}}
+    {{range index . 10}}
       <p>No older posts.</p>
     {{end}}
-    {{range index . 10}}
+    {{range index . 11}}
       <article>
         <time datetime="{{index . 0}}">
           <a aria-label="{{index . 1}} monthly archive" href="{{index . 2}}">{{index . 3}}</a>
@@ -224,11 +253,11 @@ var templateIndex = view.MustParse("index.html", `<div class="{{index . 0}}">
         {{end}}
       </article>
     {{end}}
-    {{range index . 11}}
+    {{range index . 12}}
       <p><a href="{{index . 0}}">Older posts</a></p>
     {{end}}
   </div>
-  {{range index . 12}}
+  {{range index . 13}}
     <section class="publishing">
       <h2>New post</h2>
       <p>Anyone can read your post and download its text and attached file.</p>

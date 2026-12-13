@@ -170,3 +170,87 @@ func TestOlderLinkAfterClearingSavedPosts(t *testing.T) {
 	last.AssertNotContains(newest.Title)
 	last.AssertContains("No older posts.")
 }
+
+func TestSavedPostsOpenForReplies(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	reader, author := s.LoginAccount("first"), s.LoginAccount("other")
+	const path = "/bookmarks?replies=open"
+	s.Get(path).AssertStatus(http.StatusUnauthorized)
+	post, err := models.Posts().Create(s, models.PostParams{
+		Title: "Discussion", Body: "Story", AuthorID: author.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.As(reader).Post(routes.PostSavesPath(post.ID), apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
+	s.Get(path).AssertContains(post.Title)
+
+	settings := routes.PostReplySettingsPath(post.ID)
+	s.As(author).Post(settings, apptest.Form{"closed": "true"}).AssertRedirect(routes.PostPath(post.ID))
+	empty := s.As(reader).Get(path)
+	empty.AssertNotContains(post.Title)
+	empty.AssertContains("No matching posts.")
+	s.Get("/bookmarks").AssertContains(post.Title)
+	s.As(author).Post(settings, apptest.Form{"closed": "false"}).AssertRedirect(routes.PostPath(post.ID))
+	s.As(reader).Get(path).AssertContains(post.Title)
+	for _, query := range []string{"replies=", "replies=other", "replies=open&replies=open"} {
+		s.Get("/bookmarks?" + query).AssertStatus(http.StatusBadRequest)
+	}
+}
+
+func TestSearchSavedPostsOpenForReplies(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	reader, author := s.LoginAccount("first"), s.LoginAccount("other")
+	save := func(readerID, title string, closed bool) models.Post {
+		t.Helper()
+		post, err := models.Posts().Create(s, models.PostParams{
+			Title: title, Body: "Story", AuthorID: author.ID, RepliesClosed: closed,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := post.SetSaved(s, readerID, true); err != nil {
+			t.Fatal(err)
+		}
+		return post
+	}
+	first := save(reader.ID, "First A+B", false)
+	if err := first.SetSaved(s, author.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	private := save(author.ID, "Private A+B", false)
+	s.As(author).Get("/bookmarks?q=A%2BB&replies=open").AssertContains(routes.PostPath(private.ID) + `"`)
+	s.As(reader)
+	boundary := save(reader.ID, "Boundary A+B", false)
+	bookmark, err := boundary.Bookmarks().Last(s)
+	if err != nil || bookmark.ID == boundary.ID {
+		t.Fatalf("need distinct bookmark and post IDs: %v, %v", bookmark, err)
+	}
+	for i := range 19 {
+		save(reader.ID, fmt.Sprintf("Entry %d A+B", i), false)
+	}
+	save(reader.ID, "Other a+b", false)
+	save(reader.ID, "Locked A+B", true)
+	all := s.Get("/bookmarks?q=A%2BB")
+	all.AssertContains("Locked")
+	all.AssertContains(`href="/bookmarks?q=A%2BB&amp;replies=open"`)
+	list := s.Get("/bookmarks?q=A%2BB&replies=open")
+	list.AssertHeader("Cache-Control", "no-store")
+	list.AssertContains(routes.PostPath(boundary.ID) + `"`)
+	list.AssertNotContains("Locked")
+	list.AssertNotContains("Other a")
+	list.AssertNotContains(routes.PostPath(private.ID) + `"`)
+	list.AssertContains(`name="replies" value="open"`)
+	list.AssertContains(`href="/bookmarks?replies=open">Clear search`)
+	list.AssertContains(`href="/posts?q=A%2BB">All posts`)
+	list.AssertContains(`href="/my_posts?q=A%2BB">My posts`)
+	list.AssertContains(fmt.Sprintf(`href="/bookmarks?before=%d&amp;q=A%%2BB&amp;replies=open"`, bookmark.ID))
+	last := s.Get(fmt.Sprintf("/bookmarks?before=%d&q=A%%2BB&replies=open", bookmark.ID))
+	last.AssertContains(routes.PostPath(first.ID) + `"`)
+	last.AssertNotContains(routes.PostPath(private.ID) + `"`)
+	last.AssertNotContains(routes.PostPath(boundary.ID) + `"`)
+	last.AssertContains(`href="/bookmarks?q=A%2BB&amp;replies=open">Latest`)
+	last.AssertContains(`href="/bookmarks?q=A%2BB">Show all saved posts`)
+}
