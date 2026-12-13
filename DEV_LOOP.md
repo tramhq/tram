@@ -2283,3 +2283,14 @@ From an empty directory to a saved browser reply took 3.747 seconds with the mat
 | New app | — | — | 442 / 453 | 446 / 451 |
 
 From an empty directory to a saved browser reply took 3.682 seconds with the matching CLI already installed.
+
+## Reading a complete response in a test
+
+The [archive test](DECISIONS.md#d141-read-a-whole-page-in-a-controller-test) checks the whole page with the existing status requirement. The cache was rotated after the browser and installation checks. The blog and CLI were warmed before measuring. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 694 / 744 | 628 / 637 | 716 / 905 | 683 / 854 |
+| New app | — | — | 450 / 455 | 447 / 463 |
+
+From an empty directory to a saved browser reply took 7.316 seconds with the matching CLI already installed.

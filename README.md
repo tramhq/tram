@@ -797,12 +797,15 @@ A [test of the archive](blog/app/controllers/archives_test.go) can use the old t
 reader, source := apptest.NewReader(t)
 source.Exec("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, created_at TIMESTAMP)")
 source.Exec("INSERT INTO posts VALUES (83, $1, '2024-02-29 12:00:00')", "Leap day")
-reader.Get("/archive/2024/02").AssertContains("Leap day")
+page := reader.Get("/archive/2024/02")
+page.AssertContains("Leap day")
 source.Exec("DELETE FROM posts WHERE id = 83")
 reader.Get("/archive/2024/02").AssertStatus(404).AssertNotContains("Leap day")
 ```
 
 Each test gets an empty temporary SQLite file or an isolated schema on the [dedicated PostgreSQL test database](#checks). `source.Exec` writes there. The app's generated router reads through [`db.OpenReader`](#read-an-existing-database). The test ignores `DATABASE_URL` and runs no migrations, queue or storage setup. Use `apptest.New(t)` when the test needs your app’s tables, accounts and fixtures.
+
+Use `page.Body()` to read the whole response from before the deletion. The [blog test](blog/app/controllers/archives_test.go) checks each title and its address in order. A content check expects HTTP 200. For other statuses use the response returned by `AssertStatus`. Avoid printing private pages on failure.
 
 The [chapter tests](internal/check/testdata/rails/reader/main_test.go) use `reader.Request("POST", path).AssertStatus(405)` to check the method and `AssertBody("Not found")` to compare a whole response. No TCP listener is involved. Test the deployed command separately for startup, permissions and links through the original site.
 

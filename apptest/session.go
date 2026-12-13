@@ -258,27 +258,32 @@ func (r Response) AssertHeader(name, value string) {
 	}
 }
 
+// Body returns the exact response bytes as a string. The body may contain
+// private data, so avoid printing it in test failures.
+func (r Response) Body() string {
+	r.t.Helper()
+	r.assertPage()
+	return r.rec.Body.String()
+}
+
 // AssertBody checks the entire response body byte for byte.
 func (r Response) AssertBody(want string) {
 	r.t.Helper()
-	r.assertPage()
-	if r.rec.Body.String() != want {
+	if r.Body() != want {
 		r.t.Fatal("unexpected response body")
 	}
 }
 
 func (r Response) AssertContains(text string) {
 	r.t.Helper()
-	r.assertPage()
-	if !strings.Contains(r.rec.Body.String(), text) {
+	if !strings.Contains(r.Body(), text) {
 		r.t.Fatal("response missing expected text")
 	}
 }
 
 func (r Response) AssertNotContains(text string) {
 	r.t.Helper()
-	r.assertPage()
-	if strings.Contains(r.rec.Body.String(), text) {
+	if strings.Contains(r.Body(), text) {
 		r.t.Fatal("response contains unexpected text")
 	}
 }

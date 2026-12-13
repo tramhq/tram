@@ -132,7 +132,9 @@ func TestArticleNeedsTitle(t *testing.T) {
 }
 ```
 
-Keep the response **returned by** `AssertStatus`. A content check on the original response expects HTTP 200. See `go doc github.com/tramhq/tram/apptest.Response`.
+Keep the response **returned by** `AssertStatus`. A content check on the original response expects HTTP 200.
+
+Use `page.Body()` to read the whole response as a string. For example, check `strings.Count(page.Body(), "Keep my draft")` if the draft should appear just once. Report the count on failure. Printing the page can expose private data. See `go doc github.com/tramhq/tram/apptest.Response`.
 
 ## Add a column
 
