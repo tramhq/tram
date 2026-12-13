@@ -28,14 +28,19 @@ func TestOnlyReturnedResponseAcceptsCheckedStatus(t *testing.T) {
 	rec := httptest.NewRecorder()
 	rec.Header().Set("Cache-Control", "no-store")
 	rec.WriteHeader(http.StatusUnprocessableEntity)
-	rec.WriteString(`private <input name="_csrf" type="hidden" value="private">`)
+	const body = `private <input name="_csrf" type="hidden" value="private">`
+	rec.WriteString(body)
 	original := Response{t: captureFailure{t}, rec: rec}
 	page := original.AssertStatus(422)
 	page.AssertHeader("Cache-Control", "no-store")
 	if page.Header("Cache-Control") != "no-store" {
 		t.Error("expected the checked page's header")
 	}
+	if page.Body() != body {
+		t.Error("expected the checked page's body")
+	}
 	const mismatch = "want HTTP 200, got 422"
+	wantFailure(t, mismatch, func() { original.Body() })
 	wantFailure(t, mismatch, func() { original.Header("Cache-Control") })
 	wantFailure(t, mismatch, func() { original.AssertHeader("Cache-Control", "no-store") })
 	wantFailure(t, mismatch, func() { original.AssertContains("private") })
