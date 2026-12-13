@@ -92,23 +92,35 @@ func init() {
 }
 
 func addColumnVersion(table, name string, versions []string, now time.Time) (string, error) {
-	const layout = "20060102150405"
-	suffix := "_add_" + name + "_to_" + table
-	next := now.UTC()
-	var last string
+	legacy := "_add_" + name + "_to_" + table
+	suffix := legacy
+	if ambiguousAddition(name, table) {
+		suffix = "_add_" + name + "__to__" + table
+	}
 	for _, version := range versions {
-		if strings.HasSuffix(version, suffix) {
+		if matchesMigration(version, suffix) {
 			return "", fmt.Errorf("migration to add %s.%s already registered, check db/migrate", table, name)
 		}
-		last = max(last, version)
-		prefix, _, _ := strings.Cut(version, "_")
-		if stamp, err := time.Parse(layout, prefix); err == nil && stamp.Add(time.Second).After(next) {
-			next = stamp.Add(time.Second)
+		if matchesMigration(version, legacy) {
+			return "", fmt.Errorf("ambiguous migration %q, check which column it adds in db/migrate and write any missing migration by hand", version)
 		}
 	}
-	version := next.Format(layout) + suffix
-	if next.Year() > 9999 || version <= last {
-		return "", fmt.Errorf("cannot place a timestamp after all registered versions, write a later migration by hand")
+	return migrationVersion(suffix, versions, now)
+}
+
+// A single _to_ may belong to either identifier. Try each separator,
+// including overlapping ones in _to_to_. Double underscores never occur
+// in a valid identifier.
+func ambiguousAddition(name, table string) bool {
+	return validAdditionSplit(name+"_to_"+table, len(name))
+}
+
+func validAdditionSplit(pair string, skip int) bool {
+	for i := range pair {
+		if i != skip && strings.HasPrefix(pair[i:], "_to_") &&
+			schema.ValidColumnName(pair[:i]) && schema.ValidTableName(pair[i+4:]) {
+			return true
+		}
 	}
-	return version, nil
+	return false
 }

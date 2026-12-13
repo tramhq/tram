@@ -9,23 +9,29 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/tramhq/tram/route"
 )
 
+// These synthetic app fixtures have no buildable migration package.
+func noRegistrations(context.Context) ([]string, error) { return nil, nil }
+
+func unexpectedInspection(t *testing.T) func(context.Context) ([]string, error) {
+	return func(context.Context) ([]string, error) {
+		t.Fatal("invalid scaffold ran migration initialization")
+		return nil, nil
+	}
+}
+
 func TestSameSecondMigrations(t *testing.T) {
 	now := time.Date(2026, 12, 31, 23, 59, 59, 500, time.UTC)
-	src := fstest.MapFS{
-		"db/migrate/20261231235959_create_posts.go": {},
-		"db/migrate/20270101000000_create_tags.go":  {},
-	}
-	got, err := migrationVersion(src, "comments", now)
+	versions := []string{"20261231235959_create_posts", "20270101000000_create_tags"}
+	got, err := createTableVersion("comments", versions, now)
 	if err != nil || got != "20270101000001_create_comments" {
 		t.Fatalf("got %s, %v", got, err)
 	}
-	if _, err := migrationVersion(src, "posts", now); err == nil {
+	if _, err := createTableVersion("posts", versions, now); err == nil {
 		t.Fatal("accepted duplicate migration")
 	}
 }
@@ -61,7 +67,7 @@ func seedApp(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Scaffold(t.Context(), dir, "BlogPost", []string{"title:string", "body:text"}); err != nil {
+	if _, err := Scaffold(t.Context(), dir, "BlogPost", []string{"title:string", "body:text"}, noRegistrations); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -106,7 +112,7 @@ func TestScaffoldProtectsEdits(t *testing.T) {
 				}
 			}
 			before := seedSnapshot(t, dir)
-			if _, err := Scaffold(ctx, dir, name, []string{"blog_post:references", "body:text"}); err == nil {
+			if _, err := Scaffold(ctx, dir, name, []string{"blog_post:references", "body:text"}, unexpectedInspection(t)); err == nil {
 				t.Fatalf("accepted conflict in %s", target)
 			}
 			if !maps.Equal(before, seedSnapshot(t, dir)) {
@@ -119,7 +125,7 @@ func TestScaffoldProtectsEdits(t *testing.T) {
 func TestSeveralChildren(t *testing.T) {
 	dir := seedApp(t)
 	for _, name := range []string{"Review", "Note"} {
-		if _, err := Scaffold(t.Context(), dir, name, []string{"blog_post:references", "rating:string", "text:text"}); err != nil {
+		if _, err := Scaffold(t.Context(), dir, name, []string{"blog_post:references", "rating:string", "text:text"}, noRegistrations); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -155,7 +161,7 @@ func TestParentFormCachePolicy(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := Scaffold(t.Context(), dir, name, []string{"blog_post:references", "body:text"}); err != nil {
+			if _, err := Scaffold(t.Context(), dir, name, []string{"blog_post:references", "body:text"}, noRegistrations); err != nil {
 				t.Fatal(err)
 			}
 			after := seedSnapshot(t, dir)[controller]
@@ -210,7 +216,7 @@ func TestParentCallInsideLiteral(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := seedSnapshot(t, dir)
-	if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "body:text"}); err == nil {
+	if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "body:text"}, unexpectedInspection(t)); err == nil {
 		t.Fatal("treated a string literal as the original Show action")
 	}
 	if !maps.Equal(before, seedSnapshot(t, dir)) {
@@ -220,10 +226,10 @@ func TestParentCallInsideLiteral(t *testing.T) {
 
 func TestScaffoldInvoice(t *testing.T) {
 	dir := seedApp(t)
-	if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string"}); err != nil {
+	if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string"}, noRegistrations); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Scaffold(t.Context(), dir, "Invoice", []string{"account:references", "amount_cents:integer", "status:string"}); err != nil {
+	if _, err := Scaffold(t.Context(), dir, "Invoice", []string{"account:references", "amount_cents:integer", "status:string"}, noRegistrations); err != nil {
 		t.Fatal(err)
 	}
 	files := seedSnapshot(t, dir)
@@ -247,11 +253,11 @@ func TestScaffoldParentFieldConflict(t *testing.T) {
 	} {
 		t.Run(tc.child, func(t *testing.T) {
 			dir := seedApp(t)
-			if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string", tc.field}); err != nil {
+			if _, err := Scaffold(t.Context(), dir, "Account", []string{"name:string", tc.field}, noRegistrations); err != nil {
 				t.Fatal(err)
 			}
 			before := seedSnapshot(t, dir)
-			_, err := Scaffold(t.Context(), dir, tc.child, []string{"account:references", "amount_cents:integer", "status:string"})
+			_, err := Scaffold(t.Context(), dir, tc.child, []string{"account:references", "amount_cents:integer", "status:string"}, noRegistrations)
 			if err == nil || !strings.Contains(err.Error(), tc.selector) {
 				t.Errorf("expected conflict with %s, got %v", tc.selector, err)
 			}
@@ -266,7 +272,7 @@ func TestScaffoldIntegerNames(t *testing.T) {
 	dir := seedApp(t)
 	before := seedSnapshot(t, dir)
 	for _, key := range []string{"other_id", "other_i_d", "validate", "published"} {
-		if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "rating:integer", key + ":integer"}); err == nil {
+		if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "rating:integer", key + ":integer"}, unexpectedInspection(t)); err == nil {
 			t.Errorf("accepted %s", key)
 		}
 		if !maps.Equal(before, seedSnapshot(t, dir)) {
@@ -277,7 +283,7 @@ func TestScaffoldIntegerNames(t *testing.T) {
 
 func TestScaffoldIntegerTitle(t *testing.T) {
 	dir := seedApp(t)
-	if _, err := Scaffold(t.Context(), dir, "Score", []string{"points:integer"}); err != nil {
+	if _, err := Scaffold(t.Context(), dir, "Score", []string{"points:integer"}, noRegistrations); err != nil {
 		t.Fatal(err)
 	}
 	files := seedSnapshot(t, dir)
@@ -295,7 +301,7 @@ func TestScaffoldIntegerInputs(t *testing.T) {
 		{"Score", "label:string points:integer"},
 		{"Review", "blog_post:references rating:integer note:text"},
 	} {
-		if _, err := Scaffold(t.Context(), dir, resource.name, strings.Fields(resource.fields)); err != nil {
+		if _, err := Scaffold(t.Context(), dir, resource.name, strings.Fields(resource.fields), noRegistrations); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -318,7 +324,7 @@ func TestScaffoldIntegerInputs(t *testing.T) {
 
 func TestScaffoldOmitsCredentialValues(t *testing.T) {
 	dir := seedApp(t)
-	_, err := Scaffold(t.Context(), dir, "User", []string{"confirmation:string", "password:string", "password_confirmation:string", "token:text", "secret:integer"})
+	_, err := Scaffold(t.Context(), dir, "User", []string{"confirmation:string", "password:string", "password_confirmation:string", "token:text", "secret:integer"}, noRegistrations)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,13 +356,13 @@ func TestScaffoldGoFilenames(t *testing.T) {
 	write("app/models/practice_test.go", test)
 	write("app/models/practice_gen.go", generated)
 	for _, name := range []string{"PracticeTest", "PracticeGen", "RobotArm", "HostLinux", "Window", "BookingWindow"} {
-		if _, err := Scaffold(t.Context(), dir, name, []string{"title:string"}); err != nil {
+		if _, err := Scaffold(t.Context(), dir, name, []string{"title:string"}, noRegistrations); err != nil {
 			t.Fatal(err)
 		}
 	}
 	const parent = "app/controllers/booking-windows.go"
 	write(parent, seedSnapshot(t, dir)[parent]+"// keep this edit\n")
-	if _, err := Scaffold(t.Context(), dir, "Reservation", []string{"booking_window:references", "body:text"}); err != nil {
+	if _, err := Scaffold(t.Context(), dir, "Reservation", []string{"booking_window:references", "body:text"}, noRegistrations); err != nil {
 		t.Fatal(err)
 	}
 	files := seedSnapshot(t, dir)
@@ -394,6 +400,9 @@ func TestScaffoldPathConflicts(t *testing.T) {
 		{"BookingWindow", "db/migrate/20261231235959_create_booking_windows.go"},
 		{"BookingWindow", "db/migrate/20261231235959_create_booking-windows.go"},
 		{"Window", "db/migrate/20261231235959_create-windows.go"},
+		{"Review", "db/migrate/20991231235959_manual_create_reviews.go"},
+		{"Review", "db/migrate/20991231235959_add_title_to_other_create_reviews.go"},
+		{"BookingWindow", "db/migrate/20991231235959_manual_create_booking-windows.go"},
 		{"BookingWindow", "app/controllers/booking_windows_test.go"},
 		{"BookingWindow", "app/controllers/booking-windows.go"},
 		{"RobotArm", "app/models/robot_arm.go"},
@@ -406,7 +415,7 @@ func TestScaffoldPathConflicts(t *testing.T) {
 			dir := seedApp(t)
 			fields := []string{"title:string"}
 			if tc.model == "Reservation" {
-				if _, err := Scaffold(t.Context(), dir, "BookingWindow", fields); err != nil {
+				if _, err := Scaffold(t.Context(), dir, "BookingWindow", fields, noRegistrations); err != nil {
 					t.Fatal(err)
 				}
 				fields = append(fields, "booking_window:references")
@@ -415,12 +424,46 @@ func TestScaffoldPathConflicts(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := seedSnapshot(t, dir)
-			if _, err := Scaffold(t.Context(), dir, tc.model, fields); err == nil {
+			if _, err := Scaffold(t.Context(), dir, tc.model, fields, unexpectedInspection(t)); err == nil {
 				t.Fatal("expected conflict")
 			}
 			if !maps.Equal(before, seedSnapshot(t, dir)) {
 				t.Fatal("scaffold changed files despite conflict")
 			}
 		})
+	}
+}
+
+func TestScaffoldRegistrationRefusals(t *testing.T) {
+	dir := seedApp(t)
+	before := seedSnapshot(t, dir)
+	for _, tc := range []struct{ version, want string }{
+		{"20991231235959_create_reviews", "create reviews already registered"},
+		{"20991231235959_manual_create_reviews", "create reviews already registered"},
+		{"20991231235959_add_custom_create_reviews", "create reviews already registered"},
+		{"zz_create_posts", "write a later migration by hand"},
+		{"99991231235959_last", "write a later migration by hand"},
+	} {
+		registered := func(context.Context) ([]string, error) { return []string{tc.version}, nil }
+		_, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "body:text"}, registered)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("version %q: got %v, want %q", tc.version, err, tc.want)
+		}
+		if !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatal("changed app despite registration refusal")
+		}
+	}
+}
+
+func TestScaffoldCreateInName(t *testing.T) {
+	dir := seedApp(t)
+	if _, err := Scaffold(t.Context(), dir, "HowToCreatePost", []string{"title:string"}, noRegistrations); err != nil {
+		t.Fatal(err)
+	}
+	registered := func(context.Context) ([]string, error) {
+		return []string{"20991231235959_create_how_to_create_posts"}, nil
+	}
+	if _, err := Scaffold(t.Context(), dir, "Post", []string{"title:string"}, registered); err != nil {
+		t.Fatal(err)
 	}
 }

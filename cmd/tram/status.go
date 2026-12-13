@@ -48,7 +48,7 @@ func registeredVersions(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	cmd, err := migrationTool(ctx, dir, "generate migration", versionsMain)
+	cmd, err := migrationTool(ctx, dir, "migration inspector (requires db.RegisteredMigrationVersions)", versionsMain)
 	if err != nil {
 		return nil, err
 	}

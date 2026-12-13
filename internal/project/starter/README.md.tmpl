@@ -89,6 +89,8 @@ A scaffold starts public. Anyone can submit a form and read saved fields. Use th
 
 For a new resource, try `go tool tram generate scaffold Article title:string body:text`, then migrate and test. Check existing routes and names first. Fields can use `string`, `text` or `integer` for a signed 64-bit whole number. Scaffold the parent first for a field such as `article:references`.
 
+Scaffolding builds and initializes [db/migrate](db/migrate/) and its imports to put the new migration after the registered versions. Use trusted code that only registers migrations at startup. The controller can be broken. No database connection is needed.
+
 For example, try these two public scaffolds in a fresh app with test data. Skip the first command if you already have the generated Account resource.
 
 ```sh

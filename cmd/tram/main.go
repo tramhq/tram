@@ -116,7 +116,7 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		if err := requireMigrationCommand(); err != nil {
 			return err
 		}
-		files, err := generate.Scaffold(ctx, ".", args[2], args[3:])
+		files, err := generate.Scaffold(ctx, ".", args[2], args[3:], registeredVersions)
 		if err != nil {
 			return err
 		}

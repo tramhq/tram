@@ -115,8 +115,11 @@ func TestAccountAfterAuth(t *testing.T) {
 	if _, err := generate.Auth(t.Context(), dir, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := generate.Scaffold(t.Context(), dir, "Account", []string{"name:string"}); err != nil {
-		t.Fatal(err)
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "tram", "generate", "scaffold", "Account", "name:string")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("scaffold after auth: %v\n%s", err, out)
 	}
 }
 

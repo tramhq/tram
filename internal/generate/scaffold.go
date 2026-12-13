@@ -77,9 +77,9 @@ func (s scaffold) StringFields() []seedField {
 	return fields
 }
 
-// Scaffold writes ordinary app files once. It reads the route declaration,
-// not a schema or built application: even the parent may be awaiting migration.
-func Scaffold(ctx context.Context, dir, name string, fields []string) ([]string, error) {
+// Scaffold reads routes and registered migrations. It needs neither a
+// schema dump nor a working controller, even for a pending parent.
+func Scaffold(ctx context.Context, dir, name string, fields []string, registered func(context.Context) ([]string, error)) ([]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -103,11 +103,6 @@ func Scaffold(ctx context.Context, dir, name string, fields []string) ([]string,
 		return nil, err
 	}
 	s.Module = module
-	s.Version, err = migrationVersion(root.FS(), s.Table, time.Now().UTC())
-	if err != nil {
-		return nil, err
-	}
-
 	config, err = appendRoutes(config, routes, s.Parent == "", s.routeEntry)
 	if err != nil {
 		return nil, err
@@ -124,7 +119,6 @@ func Scaffold(ctx context.Context, dir, name string, fields []string) ([]string,
 	}
 	base := "app/views/" + s.Table + "/"
 	files := map[string]string{
-		"db/migrate/" + scaffoldStem(s.Version) + ".go": "migration",
 		model + ".go":                       "model",
 		"apptest/" + s.Key + "_fixtures.go": "fixtures",
 		controller + ".go":                  "controller",
@@ -142,6 +136,28 @@ func Scaffold(ctx context.Context, dir, name string, fields []string) ([]string,
 			return nil, err
 		}
 	}
+	if err := checkMigrationPaths(root.FS(), s.Table); err != nil {
+		return nil, err
+	}
+	// Reject conflicts before executing app initialization. apply checks
+	// the paths again after the inspector exits.
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		if err := plan.checkTarget(path); err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	versions, err := registered(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.Version, err = createTableVersion(s.Table, versions, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	files["db/migrate/"+scaffoldStem(s.Version)+".go"] = "migration"
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		var b strings.Builder
 		if err := seedTemplates.ExecuteTemplate(&b, files[path]+".tmpl", s); err != nil {
@@ -250,25 +266,32 @@ func label(key string) string {
 	return strings.ToUpper(key[:1]) + strings.ReplaceAll(key[1:], "_", " ")
 }
 
-func migrationVersion(src fs.FS, table string, now time.Time) (string, error) {
-	const layout = "20060102150405"
+// Check both spellings, including files the Go build might skip.
+// Only registrations determine migration order.
+func checkMigrationPaths(src fs.FS, table string) error {
+	if err := checkDirs(src, "db/migrate"); err != nil {
+		return err
+	}
 	entries, err := fs.ReadDir(src, "db/migrate")
 	if err != nil {
-		return "", err
+		return err
 	}
 	legacy := "_create_" + table + ".go"
 	current := "_" + scaffoldStem("create_"+table) + ".go"
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
-			continue
-		}
-		prefix, _, _ := strings.Cut(e.Name(), "_")
-		if strings.HasSuffix(e.Name(), legacy) || strings.HasSuffix(e.Name(), current) {
-			return "", fmt.Errorf("migration for %s already exists", table)
-		}
-		if stamp, err := time.Parse(layout, prefix); err == nil && stamp.Add(time.Second).After(now) {
-			now = stamp.Add(time.Second)
+		if matchesMigration(e.Name(), legacy) || matchesMigration(e.Name(), current) {
+			return fmt.Errorf("migration for %s already exists", table)
 		}
 	}
-	return now.Format(layout) + "_create_" + table, nil
+	return nil
+}
+
+func createTableVersion(table string, versions []string, now time.Time) (string, error) {
+	suffix := "_create_" + table
+	for _, version := range versions {
+		if matchesMigration(version, suffix) {
+			return "", fmt.Errorf("migration to create %s already registered, check db/migrate", table)
+		}
+	}
+	return migrationVersion(suffix, versions, now)
 }

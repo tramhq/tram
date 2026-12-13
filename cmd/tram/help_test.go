@@ -37,6 +37,7 @@ func TestHelpInBlog(t *testing.T) {
 		{"new --help", []string{"lower_case", "--reader", "README.md", "SOURCE_DATABASE_URL"}},
 		{"routes --help", []string{"config/routes.go", "schema", "PERMIT", "dash", "controller", "uploads"}},
 		{"generate --help", []string{"--check", "auth", "scaffold", "dockerfile"}},
+		{"generate scaffold --help", []string{"initializes db/migrate", "trusted code"}},
 		{"generate migration add --help", []string{"db/schema.json", "db/migrate", "reading_minutes:integer", "db:migrate", "go tool tram test"}},
 	} {
 		cmd := exec.CommandContext(t.Context(), "go", append([]string{"-C", "../../blog", "tool", "tram"}, strings.Fields(tc.args)...)...)

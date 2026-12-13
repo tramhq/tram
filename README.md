@@ -59,6 +59,8 @@ New apps include a [short README](blog/README.md) for the next maintainer. It po
 
 The starter [files](internal/project/starter/) and [scaffold templates](internal/generate/seed/) become yours to edit. Use singular names like `Article` and snake_case fields. Tram appends `s` to make collections. The scaffold supports required `string`, `text` and [`integer`](#store-a-whole-number) fields plus one `references` field to an existing top-level scaffold. It generates an index, a form, a create action and a show page for each top-level resource. A nested resource adds a discussion to its parent. Both resources can be scaffolded before the first migration.
 
+Scaffolding builds and initializes `db/migrate` and its imports to [order the new migration](#check-merged-migrations). Use trusted code that only registers migrations at startup. No database connection is needed.
+
 The CLI prints the files it changed. Review the added route, permitted fields, model validations and any edits to the parent show action and view. If a hand-written action or view no longer has its scaffold call or signature, Tram stops before writing. The project can be missing models after a scaffold. Run `go tool tram db:migrate` to generate them.
 
 To update forms seeded by an older CLI, add `autocomplete="off"` to the form in its HTML and call `ctx.NoStore()` before rendering the page that contains it. Include parent pages, separate lists and validation responses. These two changes [address different ways Back can restore unsent text in Chrome](DECISIONS.md#when-back-restores-the-whole-page). Save your work before leaving a page and close other tabs on a shared browser. Regeneration never replaces your controllers or form templates.
@@ -336,6 +338,14 @@ The field is non-null. Existing rows and inserts that omit the value get zero fo
 1. Review all pending migrations. On an existing database [inspect status](#inspect-migrations-before-applying-them) on a development copy. For a missing table, first check the spelling and whether the migration creating it has run.
 2. Check `DATABASE_URL`, run `go tool tram db:migrate` and review the schema and model changes. Run `go tool tram test` for a fresh install too.
 3. For a manual change, pick a version that sorts after all registered versions. The string in `db.Migration` determines order. Copying the [blog’s earlier version](blog/db/migrate/2026121105_add_reading_minutes.go) into a newer scaffold can pass an upgrade but fail on an empty database. See [the example and tradeoffs](DECISIONS.md#d119-add-a-column-after-the-migrations-the-app-registered).
+
+### Check merged migrations
+
+Use the app’s `go tool tram`. Both scaffold and column generation choose a version after every migration the app registers. The string in `db.Migration` controls that order even when a file moves.
+
+Before sharing a branch, compare any migrations that use the same version or change the same table. On an upgraded development copy, run `go tool tram db:status` and inspect the named columns and saved values. Run `go tool tram test` to exercise the migrations. It generates from the saved dump. To compare [a fresh install with an upgrade](DECISIONS.md#d130-keep-a-fresh-install-in-step-with-an-upgrade), run `go tool tram db:migrate` separately on the upgraded copy and an empty database. Save each `db/schema.json` and compare the generated models before switching back.
+
+An older `add_clicks_to_links_to_posts` version could mean adding `clicks` to `links_to_posts` or `clicks_to_links` to `posts`. Status only checks versions. If branches shared one, compare the actual tables in each environment before continuing. Keep both original files in version control and leave history rows untouched. Tram rejects two registrations with the same version. If databases disagree about which change ran, stop and reconcile each schema on a copy before choosing a shared forward migration. Adding a column unconditionally can fail where it already exists. Test each upgrade path and an empty install.
 
 ### Inspect migrations before applying them
 
