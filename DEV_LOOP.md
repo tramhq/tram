@@ -1976,3 +1976,14 @@ The [installed journal check](internal/check/consumer_history.go) tries a checkb
 | New app | — | — | 445 / 466 | 451 / 475 |
 
 From an empty directory to a saved browser reply took 2.922 seconds with the matching CLI already installed.
+
+## Keeping reply IDs after a delete
+
+The blog now upgrades an existing table before testing replies. Both databases also passed the separate [restart under load](README.md#keep-replying-while-mail-is-stuck). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 576 / 597 | 590 / 596 | 656 / 700 | 607 / 637 |
+| New app | — | — | 445 / 460 | 460 / 497 |
+
+From an empty directory to a saved browser reply took 2.9 seconds with the matching CLI already installed.
