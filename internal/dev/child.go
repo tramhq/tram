@@ -41,9 +41,14 @@ func (c *child) stop() {
 	c.remove()
 }
 
-func (env *BuildEnv) build(ctx context.Context, dir, work string, public net.Addr, log io.Writer, removals *sync.WaitGroup) (*child, error) {
+type builder struct {
+	BuildEnv
+	generation generate.Session
+}
+
+func (env *builder) build(ctx context.Context, dir, work string, public net.Addr, log io.Writer, removals *sync.WaitGroup) (*child, error) {
 	start := time.Now()
-	if err := generate.Run(ctx, dir); err != nil {
+	if err := env.generation.Run(ctx, dir); err != nil {
 		return nil, fmt.Errorf("generate: %w", err)
 	}
 	generated := time.Now()

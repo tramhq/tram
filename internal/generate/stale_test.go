@@ -118,7 +118,7 @@ func TestConcurrentViewEdits(t *testing.T) {
 				t.Fatal(err)
 			}
 			obsolete := files{}
-			if err := views(input{Source: root.FS(), Module: "example.com/blog"}, files{}, obsolete); err != nil {
+			if err := (pass{}).views(input{Source: root.FS(), Module: "example.com/blog"}, files{}, obsolete); err != nil {
 				t.Fatal(err)
 			}
 			if err := root.WriteFile(filepath.FromSlash(edit), []byte(obsolete[edit]+"// concurrent edit\n"), 0644); err != nil {

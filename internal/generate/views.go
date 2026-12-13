@@ -20,7 +20,7 @@ import (
 
 // Scan just the package level. Glob ignores directory read errors, which
 // would leave us unable to distinguish missing views from unreadable ones.
-func views(in input, out, obsolete files) error {
+func (p pass) views(in input, out, obsolete files) error {
 	const dir = "app/views"
 	if err := checkDirs(in.Source, dir); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -54,9 +54,16 @@ func views(in input, out, obsolete files) error {
 				if err != nil {
 					return err
 				}
-				code, err := compileView(in.Module, name, string(src))
-				if err != nil {
-					return fmt.Errorf("%s: %w", name, err)
+				key := viewKey{in.Module, name, string(src)}
+				code, ok := p.previous.compiled[key]
+				if !ok {
+					code, err = compileView(key.module, key.name, key.source)
+					if err != nil {
+						return fmt.Errorf("%s: %w", name, err)
+					}
+				}
+				if p.next.compiled != nil {
+					p.next.compiled[key] = code
 				}
 				out[strings.TrimSuffix(name, ".html")+"_gen.go"] = code
 			case strings.EqualFold(path.Ext(name), ".html"):

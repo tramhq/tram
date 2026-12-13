@@ -32,7 +32,7 @@ func TestViewDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	changes, err := preflight(t.Context(), root.FS(), files{"broken_gen.go": code})
+	changes, err := pass{}.preflight(t.Context(), root.FS(), files{"broken_gen.go": code})
 	if err != nil {
 		t.Fatal(err)
 	}
