@@ -1257,6 +1257,19 @@ Expect the first to stop with `go.mod: file does not exist`. Go found the tool, 
 
 In your app, check `go env GOMOD GOWORK`. From `app/controllers`, use `go -C ../.. tool tram routes` if that is the root you intended. Check `DATABASE_URL` before running a database command. A relative SQLite path starts in the folder where the command runs. If an [older tool](DECISIONS.md#d163-run-app-commands-from-the-module-root) already ran a migration in another folder, check both databases before retrying. A failed command can still have applied a migration.
 
+### Check which copy Go selected
+
+Two checkouts can have the same module name. From the app folder, before generating code or inspecting a database, run
+
+```sh
+go env -changed=false -json=false GOMOD GOWORK GOFLAGS
+go list -m -json=false -f '{{printf "%q" .Dir}} {{.Path}}'
+```
+
+Look for your app’s directory and module name on the same line. Go can show the right `GOMOD` here and still [load code from another checkout](DECISIONS.md#d188-check-the-app-in-the-go-workspace). Check `GOFLAGS` for overlays too. `GOWORK=off` leaves those active. If you meant to work in the app alone, try `GOWORK=off go tool tram generate --check`. Inspect any differences before regenerating. Confirm the app folder and `DATABASE_URL` before running a database command. In a shared workspace, check the selected version and replacements with `go list -m github.com/tramhq/tram`.
+
+From a clean Tram checkout run `go test -count=1 -v ./cmd/tram -run '^TestAppOutsideWorkspace$'`. Expect the [test](cmd/tram/main_test.go) to refuse the excluded copy before writing a Dockerfile. A workspace that includes the app and a second module should allow the write.
+
 ### Find the action behind a URL
 
 From the repository root, run `go -C blog tool tram routes`. In your own app, run `go tool tram routes` from the directory with `go.mod`. Try it right after a scaffold, before the first migration. Look for these entries in the blog.

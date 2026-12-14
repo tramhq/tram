@@ -2584,6 +2584,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Replying during an import](REFERENCE.md#reply-during-a-rails-import) | 519 / 520 | 616 / 943 | 551 / 565 | 622 / 661 | 443 / 480 | 441 / 466 | 3.872 s |
 | [Checking deployed migrations](REFERENCE.md#check-the-deployed-blogs-migration-records) | 528 / 540 | 605 / 622 | 560 / 565 | 625 / 645 | 448 / 455 | 457 / 472 | 3.739 s |
 | [Recovering a checkout](AGENTS.md#how-i-run-tram) | 518 / 529 | 597 / 603 | 551 / 570 | 628 / 633 | 429 / 434 | 442 / 451 | 3.833 s |
+| [Checking the active workspace](REFERENCE.md#check-which-copy-go-selected) | 521 / 526 | 600 / 620 | 546 / 560 | 619 / 639 | 442 / 449 | 448 / 466 | 3.740 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2799,3 +2800,15 @@ An independent trial used a wrapper to mark the start and end of the command on 
 After [timing the build command](#timing-the-build-command), [the first Phase 3 run on `4959890`](https://github.com/tramhq/tram/actions/runs/49317786603/job/151752423985) stopped on standalone SQLite with the memory cache. The race checks had passed. Chrome startup timed out after 25.003 seconds before connecting or opening the page. The [startup diagnostic](DECISIONS.md#tell-which-browser-action-stopped) cannot tell us why. [The unchanged job](https://github.com/tramhq/tram/actions/runs/49317786603/job/151758085932) passed the race checks and Phase 3 on both databases, including container replacement.
 
 On `9f6a331` the [new app check](https://github.com/tramhq/tram/actions/runs/49321913039/job/151767255106) stopped on the post page while starting Chrome. The HTTP submissions had passed. The browser connection was still missing at 26.006 seconds. No save had been timed. The [same check on the same commit](https://github.com/tramhq/tram/actions/runs/49321913039/job/151769495864) reached a saved browser reply in 20.186 s. Median / worst ms were 384 / 394 for the controller and 389 / 398 for the view. Of that 20.186 s, 17.794 s elapsed between logging the standalone build command and confirming the saved browser reply. This interval includes the build, startup, HTTP and browser work. We cannot assign all of it to Chrome.
+
+## Checking the active Go workspace
+
+How much could a [workspace check](DECISIONS.md#d188-check-the-app-in-the-go-workspace) add to CLI startup? Run `generate --check` through three local executables in rotation in the same small app. Median / worst milliseconds over 20 warm runs each, WSL2, Go 1.27.5. These were prototypes comparing directories. The final check also compares the module path.
+
+| Go workspace | Earlier CLI | Ask Go which modules are active | Read the file with x/mod |
+| --- | --- | --- | --- |
+| `GOWORK=off` | 3.51 / 3.71 | 3.40 / 3.59 | 3.37 / 3.65 |
+| None found | 3.71 / 4.01 | 61.61 / 67.41 | 62.49 / 67.42 |
+| App, sibling and framework | 3.72 / 3.89 | 118.84 / 123.65 | 61.26 / 65.54 |
+
+Both tried `go env GOWORK` unless explicitly off. The first then used `go list -m` in a workspace. Using only `go list -m` took 62.38 / 65.12 ms in the workspace in a second comparison over ten runs. That lost a [recovery path](DECISIONS.md#d188-check-the-app-in-the-go-workspace). Reading the file missed a Go overlay. No app build, outer `go tool` invocation or editor saves in these figures. Starting `tram dev` runs the check once. A save skips it.

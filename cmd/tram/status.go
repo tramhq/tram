@@ -15,16 +15,24 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-// Existing cmd/migrate programs can ignore flags and apply migrations.
-// Build a separate main against the app's own registrations and Tram version.
-func migrationTool(ctx context.Context, dir, command, program string) (*exec.Cmd, error) {
+func appModulePath() (string, error) {
 	data, err := os.ReadFile("go.mod")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	module := modfile.ModulePath(data)
 	if module == "" {
-		return nil, errors.New("missing module path in go.mod")
+		return "", errors.New("missing module path in go.mod")
+	}
+	return module, nil
+}
+
+// Existing cmd/migrate programs can ignore flags and apply migrations.
+// Build a separate main against the app's own registrations and Tram version.
+func migrationTool(ctx context.Context, dir, command, program string) (*exec.Cmd, error) {
+	module, err := appModulePath()
+	if err != nil {
+		return nil, err
 	}
 	source := filepath.Join(dir, "main.go")
 	main := strings.Replace(program, "APP_MIGRATIONS", strconv.Quote(module+"/db/migrate"), 1)
