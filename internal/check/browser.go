@@ -133,12 +133,24 @@ func checkOpenComment(tab context.Context, s *server, path string) error {
 	start := time.Now()
 	ready, err := chromedp.Run(tab, chromedp.Evaluate[bool](`(() => {
 		const frame = document.querySelector('turbo-frame#comments');
-		if (!frame?.querySelector('form textarea[name=body]') || !frame.querySelector('form button') ||
+		const field = frame?.querySelector('form textarea[name=body]');
+		if (!field || !frame.querySelector('form button') ||
 		    !customElements.get('turbo-frame') || !document.querySelector('h1')) return false;
 		const resources = performance.getEntriesByType('resource');
 		if (!resources.some(r => r.name === location.origin + '/_tram/turbo.js') ||
 		    resources.some(r => new URL(r.name).origin !== location.origin)) return false;
-		window.tramCheck = { frame, heading: document.querySelector('h1'), url: location.href };
+		const check = window.tramCheck = { frame, heading: document.querySelector('h1'), url: location.href };
+
+		// Begin correcting the rejected reply as soon as its field appears.
+		// Turbo may still move focus on the next paint.
+		new MutationObserver((_, observer) => {
+			const next = frame.querySelector('form textarea[name=body]');
+			if (!next || next === field || !frame.querySelector('[role=alert]')) return;
+			observer.disconnect();
+			check.correction = next;
+			next.focus();
+		}).observe(frame, { childList: true, subtree: true });
+		frame.addEventListener('turbo:frame-render', () => check.rendered = true, { once: true });
 		return true;
 	})()`))
 	if err != nil {
@@ -150,9 +162,9 @@ func checkOpenComment(tab context.Context, s *server, path string) error {
 
 	const field = chromedp.CSS("turbo-frame#comments form textarea[name=body]")
 	const button = chromedp.CSS("turbo-frame#comments form button")
-	submit := func(kind, text, expected string) error {
+	submit := func(kind string, typeReply chromedp.Action[chromedp.Void], expected string) error {
 		start := time.Now()
-		if err := chromedp.Do(tab, chromedp.SendKeys(field, text), chromedp.Click(button)); err != nil {
+		if err := chromedp.Do(tab, typeReply, chromedp.Click(button)); err != nil {
 			return browserStepFailure(tab, start, "submitting "+kind, err)
 		}
 		start = time.Now()
@@ -168,11 +180,16 @@ func checkOpenComment(tab context.Context, s *server, path string) error {
 		}
 		return nil
 	}
-	if err := submit("a blank reply", "   ", `!!check.frame.querySelector('[role=alert]')`); err != nil {
+	if err := submit("a blank reply", chromedp.SendKeys(field, "   "), `check.rendered && !!check.frame.querySelector('[role=alert]')`); err != nil {
 		return err
 	}
+	focused, err := chromedp.Run(tab, chromedp.Evaluate[bool](`document.activeElement === tramCheck.correction`))
+	if err != nil || !focused {
+		return browserFailure(tab, "the correction field lost focus while rendering the validation error")
+	}
+	// Send keys to the focused control without refocusing the textarea.
 	text := "Browser reply " + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := submit("a valid reply", text, `!check.frame.querySelector('[role=alert]') &&
+	if err := submit("a valid reply", chromedp.KeyEvent(text), `!check.frame.querySelector('[role=alert]') &&
 		check.frame.innerText.includes(`+strconv.Quote(text)+`) && check.frame.querySelector("textarea").value === ""`); err != nil {
 		return err
 	}

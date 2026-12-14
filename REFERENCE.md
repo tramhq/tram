@@ -85,6 +85,25 @@ The scaffold creates a Go struct beside the HTML for editable input. Required in
 
 The [workflow test](internal/project/invoice_test.go) creates the two resources and checks account isolation and exact amounts. See [D80](DECISIONS.md#d80-scaffold-an-invoice-with-an-amount-in-cents) for the upgrade and browser trial. This example has public actions. Before using real data, [add sign-in](#add-sign-in-to-your-app) and check the signed-in user's access to the requested account in each action.
 
+### Wait for an invoice to appear
+
+With Turbo running, add an invoice over a slow connection. The form shows **Waiting for confirmation.** You can still copy the amount and status. If the response never arrives, follow **Check invoices in a new tab**. This opens the account’s list without resubmitting or closing the first tab. A missing invoice can still be in flight. Check again before deciding whether to submit another.
+
+A rejection supplies a fresh form for corrections. A success shows the saved invoice and clears the inputs. Try both the account and its invoices page. The [browser check](internal/check/pending_comment.go) tries to type and click again with only one byte of the redirected page in Chrome. Run it after building the CLI from the same checkout with Go’s bin directory on `PATH`.
+
+```sh
+go install ./cmd/tram
+go run ./internal/check benchmark
+```
+
+For an existing scaffold, [upgrade the app](#upgrade-an-installed-app) and compare the form in `app/views/invoices/list.html` with the [new scaffold](internal/generate/seed/form.tmpl). To opt in, put this paragraph **inside the form**, after the button. Keep its inputs inside the form too. Use your collection’s own GET path.
+
+```html
+<p data-tram-submitting role="status" tabindex="-1" hidden>Waiting for confirmation. <a data-turbo="false" href="{{ routes.AccountInvoicesPath(parent.ID) }}" target="_blank" rel="noopener">Check invoices in a new tab</a> before trying again.</p>
+```
+
+Run `go tool tram generate`, check the resulting changes and test both pages. Removing the paragraph and regenerating restores the old interaction. Without Turbo the browser still submits normally. For [retries after a lost response](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost), identify the purchase on the server.
+
 ### Check an index for one customer
 
 In a [new shop](#start-from-an-empty-directory), try these two resources.
@@ -1462,7 +1481,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
 | `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. It also drains a retry and restores the daily schedule. |
 | `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
-| `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome and exercises the live edit loop. |
+| `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome, [holds a confirmation in flight](#wait-for-an-invoice-to-appear) after timing the first save and exercises the live edit loop. |
 
 Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `takeover`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. The `copies` check runs on PostgreSQL alone. Each PostgreSQL session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
 

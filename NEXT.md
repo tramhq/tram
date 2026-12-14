@@ -4,13 +4,13 @@
 
 | Where we are | What a developer can show |
 | --- | --- |
-| New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a pinned CLI, [save twice while Go builds](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
+| New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a pinned CLI, [wait for an invoice](REFERENCE.md#wait-for-an-invoice-to-appear), [save twice while Go builds](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Count calls](REFERENCE.md#count-sql-calls-on-a-page) and [check work per page](REFERENCE.md#check-a-private-list-as-other-accounts-grow) on a saved list, [keep it open across two tabs](REFERENCE.md#keep-a-saved-list-open), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a guest reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Look up an old order while writing a new one](#try-next). |
+| Next | [Help a shop maintainer page through 10,000 orders](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
@@ -19,9 +19,9 @@
 go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'
 ```
 
-Expect [the scaffold test](internal/project/scaffold_test.go) to add a parcel through a customer’s orders URL and read it back. Then give one customer 10,000 orders in [a new shop](REFERENCE.md#check-an-index-for-one-customer). Start another order and look up the earliest one without losing the draft. Add other customers’ purchases and [count the work](REFERENCE.md#check-a-private-list-as-other-accounts-grow) behind the first and older pages.
+Expect [the scaffold test](internal/project/scaffold_test.go) to add a parcel through a customer’s orders URL and read it back. In [a new shop](REFERENCE.md#check-an-index-for-one-customer), give one customer 10,000 orders. A trial on the generated pages returned over 1 MB for two database calls. Two maintainers reached all 500 pages of 20 orders. The version that opened history in a separate tab kept a correction visible even with scripts off.
 
-Try it as the next maintainer with just the installed app and its guide. A page that reads all 10,000 rows, skips an order or erases the draft needs another design. Keep `All` available for code that needs the full list.
+Give the next maintainer just the app and its guide. Find the smallest way to read a page through `customer.Orders()` and keep `All` for the full list. Start an order, find the oldest one and return to the draft. [Count the work](REFERENCE.md#check-a-private-list-as-other-accounts-grow) after other customers add 100,000 orders. A lost edit, a skipped purchase or a walk past all 100,000 needs more work.
 
 ## Which app goes where
 

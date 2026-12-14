@@ -7,3 +7,5 @@ Turbo [bundles Idiomorph 0.7.4](https://github.com/hotwired/turbo/blob/v8.0.23/y
 On upgrade, verify the release and its integrity, replace the file and notice from that version, update the source and digest above, and run `go run ./internal/check browser`. No package manager is required to build or run an app.
 
 Tram appends its own [integer.js](integer.js) in a separate scope when serving `/_tram/turbo.js`. The ETag covers the full response. Use `data-tram-integer` on a text input with a decimal pattern such as `pattern="[+\-]?[0-9]+"`. The browser checks syntax and the script checks the signed 64-bit range on input and reset. The server still validates every submission.
+
+The module includes [submit.js](submit.js). A [nested form](../../REFERENCE.md#wait-for-an-invoice-to-appear) opts in with a hidden `data-tram-submitting` status inside the form. Keep Turbo’s response handling. Its `turbo:submit-end` event can arrive before a frame has read the response body. Test the gap after an upgrade with [the benchmark](../../internal/check/pending_comment.go) and a matching CLI.

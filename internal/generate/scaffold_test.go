@@ -271,6 +271,16 @@ func TestScaffoldInvoice(t *testing.T) {
 			t.Errorf("%s: missing %q in %s", path, fragment, files[path])
 		}
 	}
+	if strings.Contains(files["app/views/accounts/index.html"], "data-tram-submitting") {
+		t.Error("top-level account form opted into frame submission")
+	}
+	list := files["app/views/invoices/list.html"]
+	_, body, opened := strings.Cut(list, "<form ")
+	form, _, closed := strings.Cut(body, "</form>")
+	if !opened || !closed || !strings.Contains(form, `<p data-tram-submitting role="status" tabindex="-1" hidden>`) ||
+		!strings.Contains(form, `<a data-turbo="false" href="{{ routes.AccountInvoicesPath(parent.ID) }}" target="_blank" rel="noopener">Check invoices in a new tab</a>`) {
+		t.Errorf("missing submission status and link in invoice form: %s", list)
+	}
 }
 
 func TestScaffoldParentFieldConflict(t *testing.T) {

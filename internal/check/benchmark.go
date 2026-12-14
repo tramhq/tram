@@ -79,6 +79,9 @@ func benchmark(ctx context.Context) (err error) {
 		return err
 	}
 	fmt.Printf("Empty directory to a saved browser reply in %s\n", time.Since(started).Round(time.Millisecond))
+	if err := pendingComment(ctx, deploy, binary, filepath.Join(blog, "test.sqlite3")); err != nil {
+		return err
+	}
 	return liveEdits(ctx, blog, "tram")
 }
 
