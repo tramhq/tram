@@ -156,10 +156,7 @@ func hasHistory(ctx context.Context, d Executor, applied map[string]bool) (bool,
 			return false, invalidHistory
 		}
 		recorded = true
-		if strings.HasPrefix(version, "tram:") {
-			continue
-		}
-		if _, ok := applied[version]; ok {
+		if _, ok := applied[version]; ok || strings.HasPrefix(version, "tram:") {
 			applied[version] = true
 		} else {
 			// Finish validating the history before diagnosing a missing migration.

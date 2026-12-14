@@ -49,6 +49,43 @@ func TestApplyPending(t *testing.T) {
 	}
 }
 
+func TestMigrateAfterAnotherCommit(t *testing.T) {
+	ctx, d := t.Context(), migrationTarget(t)
+	original := migrations
+	defer func() { migrations = original }()
+	runSQL(t, d,
+		"CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)",
+		"INSERT INTO tram_migrations VALUES ('01'), ('tram:future:v1')",
+		"CREATE TABLE posts (id INTEGER PRIMARY KEY, author_id TEXT NOT NULL, title TEXT NOT NULL)",
+		"INSERT INTO posts VALUES (1, 'Jane', 'Station')")
+	Migration("01", alreadyApplied)
+	var calls int
+	Migration("03", func(m *Migrator) error {
+		calls++
+		return m.AddUniqueIndex("posts", "title")
+	})
+	applied, err := checkTarget(ctx, d, d.postgres)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Another build commits a different rule between preflight and step 03.
+	other := migration{"02_per_author", func(m *Migrator) error {
+		return m.AddUniqueIndex("posts", "author_id", "title")
+	}}
+	if err := apply(ctx, d, []migration{other}); err != nil {
+		t.Fatal(err)
+	}
+	err = applySteps(ctx, d, migrations, applied, true)
+	if calls != 0 || !errors.Is(err, changedHistory) || strings.Contains(err.Error(), other.version) {
+		t.Errorf("expected refusal before step 03, got %d calls and %v", calls, err)
+	}
+	runSQL(t, d, "INSERT INTO posts VALUES (2, 'Sam', 'Station')")
+	if _, err := d.ExecContext(ctx, "INSERT INTO posts VALUES (3, 'Jane', 'Station')"); err == nil {
+		t.Fatal("lost the original post or the per-author constraint")
+	}
+}
+
 func TestMigrateAlreadyApplied(t *testing.T) {
 	ctx, d := t.Context(), migrationTarget(t)
 	original := migrations
@@ -209,7 +246,11 @@ func TestMigrateChangedHistory(t *testing.T) {
 		}
 		return m.AddInteger("posts", "minutes")
 	})
-	Migration("04", func(m *Migrator) error { return m.AddString("posts", "subtitle") })
+	var attempts int
+	Migration("04", func(m *Migrator) error {
+		attempts++
+		return m.AddString("posts", "subtitle")
+	})
 	dump := filepath.Join(t.TempDir(), "schema.json")
 	if err := os.WriteFile(dump, []byte("previous dump"), 0600); err != nil {
 		t.Fatal(err)
@@ -225,20 +266,31 @@ func TestMigrateChangedHistory(t *testing.T) {
 	if got, err := os.ReadFile(dump); installed || err != nil || string(got) != "previous dump" {
 		t.Errorf("installed = %v, dump = %q, %v", installed, got, err)
 	}
-	want := []MigrationVersion{{"01", true}, {"02", true}, {"03", false}, {"04", true}}
+	want := []MigrationVersion{{"01", true}, {"02", true}, {"03", false}, {"04", false}}
 	if got, err := MigrationStatus(ctx); err != nil || !slices.Equal(got, want) {
 		t.Fatalf("committed versions after refusal = %v, %v", got, err)
 	}
 	// Verify the fixture's schema and saved data before restoring its lost record.
+	if data, err := schema(ctx, d); attempts != 0 || err != nil || strings.Contains(string(data), "subtitle") {
+		t.Fatalf("ran 04 after lost history: calls %d, schema %s, %v", attempts, data, err)
+	}
 	var title, author, subtitle string
 	var minutes int
-	err := d.QueryRowContext(ctx, "SELECT title, author, minutes, subtitle FROM posts").Scan(&title, &author, &minutes, &subtitle)
-	if err != nil || title != "Station" || author != "Jane" || minutes != 0 || subtitle != "" {
-		t.Fatalf("post after refusal = %q, %q, %d, %q, %v", title, author, minutes, subtitle, err)
+	err := d.QueryRowContext(ctx, "SELECT title, author, minutes FROM posts").Scan(&title, &author, &minutes)
+	if err != nil || title != "Station" || author != "Jane" || minutes != 0 {
+		t.Fatalf("post after refusal = %q, %q, %d, %v", title, author, minutes, err)
 	}
 	runSQL(t, d, "INSERT INTO tram_migrations VALUES ('03')")
 	if err := Migrate(ctx, dump, install); err != nil {
 		t.Fatal(err)
+	}
+	err = d.QueryRowContext(ctx, "SELECT title, author, minutes, subtitle FROM posts").Scan(&title, &author, &minutes, &subtitle)
+	if attempts != 1 || err != nil || title != "Station" || author != "Jane" || minutes != 0 || subtitle != "" {
+		t.Fatalf("retry calls=%d, post=%q %q %d %q, %v", attempts, title, author, minutes, subtitle, err)
+	}
+	want = []MigrationVersion{{"01", true}, {"02", true}, {"03", true}, {"04", true}}
+	if got, err := MigrationStatus(ctx); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("committed versions after repair = %v, %v", got, err)
 	}
 	if got, err := os.ReadFile(dump); !installed || err != nil || !strings.Contains(string(got), "subtitle") {
 		t.Fatalf("retry installed = %v, dump = %q, %v", installed, got, err)
@@ -246,6 +298,17 @@ func TestMigrateChangedHistory(t *testing.T) {
 }
 
 func TestMigrateReplacedVersion(t *testing.T) {
+	// A replacement leaves the total number of records unchanged.
+	checkLastStepHistory(t, "UPDATE tram_migrations SET version = 'private_value' WHERE version = '01'")
+}
+
+func TestMigrateDeletedVersion(t *testing.T) {
+	checkLastStepHistory(t, "DELETE FROM tram_migrations WHERE version = '01'")
+}
+
+func checkLastStepHistory(t *testing.T, change string) {
+	t.Helper()
+	// No more steps will read the tracker before the final verification.
 	ctx, d := t.Context(), migrationTarget(t)
 	original := migrations
 	defer func() { migrations = original }()
@@ -253,10 +316,10 @@ func TestMigrateReplacedVersion(t *testing.T) {
 		"INSERT INTO tram_migrations VALUES ('01')")
 	Migration("01", alreadyApplied)
 	Migration("02", func(m *Migrator) error {
-		_, err := m.tx.ExecContext(ctx, "UPDATE tram_migrations SET version = 'private_value' WHERE version = '01'")
+		_, err := m.tx.ExecContext(ctx, change)
 		return err
 	})
 	if err := Migrate(ctx, ""); err != changedHistory || strings.Contains(err.Error(), "private_value") {
-		t.Fatalf("expected safe refusal despite unchanged count, got %v", err)
+		t.Fatalf("expected safe refusal after final step, got %v", err)
 	}
 }
