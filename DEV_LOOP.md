@@ -2591,6 +2591,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Printing a label after an upgrade](REFERENCE.md#check-a-job-left-by-the-previous-version) | 527 / 532 | 609 / 618 | 564 / 570 | 625 / 628 | 437 / 445 | 445 / 464 | 3.829 s |
 | [Checking an open form](REFERENCE.md#check-a-form-across-a-deployment) | 529 / 536 | 610 / 613 | 557 / 579 | 617 / 636 | 447 / 454 | 443 / 459 | 3.807 s |
 | [Saving a reply on the fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait) | 539 / 550 | 626 / 631 | 574 / 580 | 644 / 656 | 448 / 470 | 458 / 471 | 3.954 s |
+| [Watching a reply wait for a job](REFERENCE.md#find-out-why-a-reply-is-waiting) | 535 / 564 | 606 / 611 | 550 / 562 | 628 / 640 | 444 / 473 | 450 / 456 | 3.925 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

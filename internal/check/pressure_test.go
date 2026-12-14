@@ -142,3 +142,22 @@ func TestOverlapNeedsFinishedTrial(t *testing.T) {
 		t.Fatal("rejected completed trial")
 	}
 }
+
+func TestJobWaitNeedsFinishedTrial(t *testing.T) {
+	const name = "TestJobWait"
+	const pass = "\n--- PASS: TestJobWait (2.00s)\n"
+	const waiting = "observed reply and paused handler before release\n"
+	const saved = "verified both changes, completed job, reply, receipt and pending notification\n"
+	const calls = "observed both handwritten updates\n"
+	for _, log := range []string{
+		pass, waiting + saved + pass, saved + calls + pass, waiting + calls + pass,
+		waiting + saved + calls + "--- SKIP: TestJobWait (0.00s)\n",
+	} {
+		if pressureFinished(name, log) {
+			t.Fatalf("accepted incomplete trial %q", log)
+		}
+	}
+	if !pressureFinished(name, waiting+saved+calls+pass) {
+		t.Fatal("rejected completed trial")
+	}
+}

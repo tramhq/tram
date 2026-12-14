@@ -144,7 +144,7 @@ func TestService(t *testing.T) {
 	defer cancel()
 	// Even if the parent exits mid-check, its pipe closes.
 	go func() { io.Copy(io.Discard, os.Stdin); cancel() }()
-	d, err := db.Open(ctx, dsn)
+	d, err := db.Open(ctx, routerDSN(t, dsn))
 	checkDB(t, "open fixture", err)
 	defer d.Close()
 	d.SetMaxOpenConns(1)
@@ -226,6 +226,10 @@ func TestService(t *testing.T) {
 		s.HeapBytes, s.Goroutines = mem.HeapAlloc, runtime.NumGoroutine()
 		json.NewEncoder(w).Encode(s)
 	})
+	if *jobWait != "" {
+		serveJobWait(t, ctx, d, dsn, mux)
+		return
+	}
 	handler := app.WithStorage(mux, storage.Local{Root: "storage"})
 	checkDB(t, "serve blog", jobs.Serve(ctx, "127.0.0.1:0", d, handler))
 }

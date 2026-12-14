@@ -273,7 +273,7 @@ func checkReplies(t *testing.T, label string, got []string, want []comment) {
 	}
 	for i, body := range got {
 		if body != want[i].Body {
-			t.Fatalf("%s got %q, want %q for ID %d", label, body, want[i].Body, want[i].ID)
+			t.Fatalf("%s reply %d does not match the saved body", label, i+1)
 		}
 	}
 }

@@ -1032,6 +1032,23 @@ Use the same existing regular file throughout. Skip this for `:memory:` and URI 
 
 **Check both routes as a guest and an author.** A [Go GET pattern](https://pkg.go.dev/net/http#ServeMux) also matches HEAD. Recheck any new matching route or change that could write. Keep the sign-in page on the writer because it can start a session. Keep the live comments connection and submissions on the same router for local updates. Each router has its own cache. A [database cache](DECISIONS.md#d167-keep-two-pages-readable-while-replies-wait) can need a write even on a GET. To revert, go back to one router and remove the reader. No migration.
 
+### Find out why a reply is waiting
+
+From the repository root, run
+
+```sh
+go run ./internal/check jobwait
+```
+
+Try SQLite first, then [a dedicated PostgreSQL database](#checks) with direct connections. A [job in the test blog](blog/testdata/pressure/job_wait_test.go) updates a story, pauses and makes a second change. A guest tries to reply. Another transaction started earlier and stays open until the reply is saved.
+
+* **SQLite** gives the worker and HTTP just one connection. While the job holds it, look for an active submission and a growing wait count. Other workers can wait too. The counters cannot tell you whether the reply has even asked for a connection. In a separate trial an unrelated ping accounted for the wait while the POST was still outside the router.
+* **PostgreSQL** gives the worker and HTTP one connection each. Only the submission uses the tagged HTTP connection during the check. Expect the job’s session among its blockers and the older session absent. Compare the age of the transaction with time in the handler. Check the [recent transaction status](https://www.postgresql.org/docs/18/functions-info.html) after release. Missing status means unknown.
+
+Both runs take a sample with the job still paused and the submission in flight. Expect a redirect, both story changes, a visible reply, its receipt and one pending notification. The handler reports the time for two updates. The handler starts after the worker claims the job and ends before commit. Its return value cannot tell you how the transaction ended.
+
+**Try to fool the check.** In the job, make the second update directly through `tx.DB().ExecContext` using the same SQL and argument, bypassing `update`. The stored changes should pass inspection. The missing observation should fail the check. Restore the call and run again. This tests those two operations. An extra query outside that rule would need its own evidence. See [what a driver can observe](DECISIONS.md#d194-find-out-why-a-reply-is-waiting).
+
 ### Start a fourth copy while replies wait
 
 From the repository root with `TRAM_TEST_POSTGRES_URL` set to a [dedicated PostgreSQL test database](#checks), run
@@ -1933,6 +1950,8 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `phase2` | [Check the whole blog](#check-the-whole-blog) with both engines. Run explicitly or in the reference CI job. |
 | `notifications` | [The delivery check](internal/check/notifications.go) saves a reply, stops the binary, starts a local mail receiver and checks delivery from the restarted binary. Tests the development preview on the same database. |
 | `queued` | [Read a story and the list while four replies wait](#read-a-story-while-replies-wait). Check both connection limits and retry every form after commit. |
+| `jobwait` | [Find out why a reply is waiting](#find-out-why-a-reply-is-waiting). Check the job’s two updates while another transaction stays open. |
+| `overlap` | [Save a new reply on the replacement](#start-a-fourth-copy-while-replies-wait) while eight wait. Requires a dedicated PostgreSQL test database. |
 | `backfill` | [Serve guests during an interrupted backfill](#keep-serving-guests-during-a-backfill). Compare no work, batches of 50 and a pause after each commit. |
 | `burst` | [Time one reply behind a burst](#time-one-reply-behind-a-burst). Run separately to compare guest requests, delivery and drain times. |
 | `copies` | [Compare one to eight mail senders](#compare-mail-senders-on-postgresql) and the cost to the app and database. Requires a dedicated PostgreSQL test database. |

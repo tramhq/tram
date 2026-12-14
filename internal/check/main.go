@@ -86,6 +86,8 @@ func run() error {
 			})
 		case "overlap":
 			err = inBlog(ctx, pressure("TestReplyOverlap"))
+		case "jobwait":
+			err = inBlog(ctx, pressure("TestJobWait"))
 		case "queued":
 			err = inBlog(ctx, pressure("TestQueuedReplies"))
 		case "restoreaccount":
