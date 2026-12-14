@@ -1,10 +1,14 @@
 import { connectStreamSource, disconnectStreamSource } from "./turbo.js"
 
+const firstRetry = 250
+const maxRetry = 8000
+const stableAfter = 8000
+
 class TramStream extends HTMLElement {
   static observedAttributes = ["src"]
   #socket
   #timer
-  #delay = 250
+  #delay = firstRetry
 
   connectedCallback() {
     addEventListener("pagehide", this.#stop)
@@ -36,21 +40,26 @@ class TramStream extends HTMLElement {
     const socket = new WebSocket(url)
     this.#socket = socket
     connectStreamSource(socket)
-    socket.onmessage = () => { this.#delay = 250 }
+    let openedAt
+    socket.onopen = () => { openedAt = performance.now() }
     socket.onclose = () => {
       disconnectStreamSource(socket)
       this.#socket = null
-      this.#timer = setTimeout(this.#start, this.#delay)
-      this.#delay = Math.min(2 * this.#delay, 8000)
+      // Every connection gets a snapshot, even one that drops immediately.
+      if (openedAt !== undefined && performance.now() - openedAt >= stableAfter) this.#delay = firstRetry
+      const jitter = Math.floor(Math.random() * this.#delay)
+      this.#timer = setTimeout(this.#start, this.#delay + jitter)
+      this.#delay = Math.min(2 * this.#delay, maxRetry / 2)
     }
   }
 
   #stop = () => {
     clearTimeout(this.#timer)
+    this.#delay = firstRetry
     const socket = this.#socket
     if (!socket) return
     this.#socket = null
-    socket.onclose = socket.onmessage = null
+    socket.onclose = socket.onopen = null
     disconnectStreamSource(socket)
     socket.close()
   }

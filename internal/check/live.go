@@ -63,6 +63,9 @@ func deployedDiscussion(ctx context.Context, binary, database string, env ...str
 		}
 	}
 	err = liveReaders(ctx, s, posts[0], posts[2], func(post, comments, other *reader) error {
+		if err := liveReconnect(post); err != nil {
+			return fmt.Errorf("stream reconnect: %w", err)
+		}
 		if err := liveRollover(database, post, comments, other); err != nil {
 			return fmt.Errorf("rolling discussion: %w", err)
 		}
@@ -72,6 +75,101 @@ func deployedDiscussion(ctx context.Context, binary, database string, env ...str
 		return liveAuthor(author, token, password, post, comments, other)
 	})
 	return posts, err
+}
+
+// Control time and the network only in a disposable tab. The index loads
+// the deployed stream module without opening a discussion of its own.
+func liveReconnect(post *reader) error {
+	tab, closeTab := chromedp.NewContext(post.tab, chromedp.WithNewBrowserContext())
+	defer closeTab()
+	index := reader{tab: tab, path: "/posts"}
+	if err := chromedp.Do(tab, chromedp.Navigate(post.server.url+index.path)); err != nil {
+		return err
+	}
+	return index.eval(`
+		let now = 0, socket, sample;
+		performance.now = () => now;
+		Math.random = () => sample;
+		const timers = new Map();
+		let id = 0;
+		window.setTimeout = (run, delay) => {
+			timers.set(++id, {run, delay});
+			return id;
+		};
+		window.clearTimeout = key => timers.delete(key);
+		let connections = 0;
+		function expectConnections(want) {
+			if (connections !== want) throw Error("expected " + want + " new sockets, got " + connections);
+			connections = 0;
+		}
+		window.WebSocket = class extends EventTarget {
+			constructor() { super(); connections++; socket = this }
+			close() { this.closed = true }
+			fire(event) {
+				this.dispatchEvent(event);
+				this["on" + event.type]?.(event);
+			}
+		};
+
+		const stream = document.createElement("tram-stream");
+		stream.setAttribute("src", "/posts/1/comments");
+		document.body.append(stream);
+		// Handshake ms, open ms (null means refused), jitter sample, expected retry ms.
+		for (const [handshake, lifetime, random, want] of [
+			[0, 300, 0, 250],
+			[0, 300, 0.5, 750],
+			[9000, null, 0, 1000],
+			[9000, 7999, 0.25, 2500],
+			[0, 300, 0, 4000],
+			[0, 300, 0.75, 7000],
+			[0, 300, 0.99999, 7999],
+			[0, 8000, 0.5, 375], // Stable even without a snapshot.
+			[0, 300, 0, 500],
+		]) {
+			for (const [key, retry] of [...timers]) {
+				timers.delete(key);
+				now += retry.delay;
+				retry.run();
+			}
+			expectConnections(1);
+			now += handshake;
+			if (lifetime !== null) {
+				socket.fire(new Event("open"));
+				if (lifetime < 8000) socket.fire(new MessageEvent("message", {
+					data: '<turbo-stream action="update" target="replies"><template></template></turbo-stream>'
+				}));
+				now += lifetime;
+			}
+			sample = random;
+			socket.fire(new CloseEvent("close"));
+			expectConnections(0);
+			const [retry] = timers.values();
+			if (timers.size !== 1 || retry.delay !== want)
+				throw Error("expected one retry at " + want + "ms, got " + timers.size + " at " + retry?.delay);
+		}
+		stream.remove();
+		expectConnections(0);
+		if (timers.size) throw Error("removed stream still retrying");
+		document.body.append(stream);
+		expectConnections(1);
+		const old = socket;
+		stream.setAttribute("src", "/posts/2/comments");
+		expectConnections(1);
+		if (!old.closed || old === socket) throw Error("source change kept the old handshake");
+		old.fire(new CloseEvent("close"));
+		if (timers.size) throw Error("old socket scheduled a retry");
+		socket.fire(new CloseEvent("close"));
+		if (timers.size !== 1 || [...timers.values()][0].delay !== 250) throw Error("replacement lost its first retry");
+		dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true}));
+		expectConnections(0);
+		if (timers.size) throw Error("hidden page still retrying");
+		dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}));
+		expectConnections(1);
+		if (timers.size) throw Error("restored page kept a retry");
+		stream.remove();
+		expectConnections(0);
+		if (!socket.closed) throw Error("removed stream leaked its handshake");
+	`)
 }
 
 // Watch the wire independently of Turbo. A different page could silently
