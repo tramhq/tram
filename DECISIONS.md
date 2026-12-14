@@ -806,7 +806,7 @@ Keep `go run ./internal/check` useful with SQLite alone. Require the dedicated P
 
 ## D66. Keep an open discussion current
 
-**Update.** [D122](#d122-keep-a-long-discussion-readable) keeps only the latest 25 replies live. [D129](#d129-keep-an-unsent-reply-during-maintenance) protects an open draft during maintenance.
+**Update.** [D122](#d122-keep-a-long-discussion-readable) keeps only the latest 25 replies live. [D129](#d129-keep-an-unsent-reply-during-maintenance) protects an open draft during maintenance. [D144](#d144-slow-down-after-a-short-lived-connection) slows down retries after short connections.
 
 **Decision for [section 12](VISION.md#12-phase-3-acceptance-in-the-blog).** A reader can type a reply while another person posts. Keep the draft, focus, form errors, page and frame intact. The reader sees the saved replies in database order, once each, on the post and the separate discussion. A disconnected reader can catch up on reconnect. A failed save sends nothing.
 
@@ -2431,3 +2431,17 @@ The old tool could also seed a Route that hid the routes package in `show.html`.
 **Upgrade trial.** Start with three children, a custom aside on the post and an edited comment button. Regenerate, then add a Citation. The edits survived on SQLite and PostgreSQL. A rejected form kept `+007` and `-008` distinct. The previous app could add a comment and the new app read it alongside the citation. Stop the old watcher before [changing tools](README.md#upgrade-the-generated-router), regenerate and check the app tests. To roll back, restore the earlier sources together. Leave the extra table in place.
 
 Follows from sections 2, 4, 6 and 13 and invariants 2, 3, 8 and 9.
+
+## D144. Slow down after a short-lived connection
+
+**Confirmed.** [D66](#d66-keep-an-open-discussion-current) sends the current discussion when a reader connects. [Test Track](https://github.com/tramhq/test-track/blob/a0b715e08fa8d3b03ceb56ab6cb87beec906dccc52a34d18481cb8aaea5e1414/trials/quiet/observations.md#trams-own-element-reconnects-four-times-a-second) counted 37 snapshots in 20 seconds when a relay dropped each connection after 300 ms. A refused connection slowed down correctly. The first successful message reset the retry delay even if the connection failed immediately afterwards.
+
+**What a reader should see.** Open a post immediately. Keep typing through a short outage. [Request a fresh list](app/assets/streams.js) without submitting the draft. Stop when the reader leaves. A long healthy connection may be quiet, so measure how long the socket stays open from the open event, independent of messages or time spent connecting.
+
+[The WebSocket guidance](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.2.3) recommends spacing out retries and varying the wait across clients. Choose 250–499 ms for the first retry. Double the starting wait each time and vary the delay up to just below twice that wait. Stop growing at 4,000–7,999 ms. After eight seconds continuously open, start again with the short wait. A different source or a restored page starts straight away. A connection can fail just after eight seconds. Recovery after a longer outage can take almost eight seconds even when the server is available. A browser can delay a timer further.
+
+**Check.** Run [the live check](internal/check/live.go) on both databases. A separate tab drives the deployed element with a controlled clock and sockets. The second short connection requested another attempt after 250 ms on the old script when the chosen random sample called for 750 ms. The other tabs still depend on real requests for reconnect, late replies, draft and cursor checks.
+
+**A real interruption.** In Chrome with the shipped module and a local server, close each connection 50 ms after the opening update. In 3.9 seconds requests fell from 13 to four. At 300 ms they fell from eight to four. Refused connections went from five to four. In the longer 50 ms trial the waits after seven failures were 424, 850, 1,150, 3,879, 5,412, 6,506 and 6,341 ms. After an idle 11 seconds connected, the next retry took 409 ms. The fresh list appeared once, a late older list did not replace it and the draft survived. No more attempts arrived in the 8.3 seconds after navigation. One run with one reader cannot establish how many the server supports.
+
+Rebuild the app to embed the new script. Reload an open page to pick it up. An earlier binary and an older tab still use the same wire format. This changes no app file or table. Follows from sections 4, 6, 12 and 13 and invariant 9.

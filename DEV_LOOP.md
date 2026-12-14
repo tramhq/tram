@@ -2412,3 +2412,14 @@ Moving [the discussion](README.md#write-views-as-html) kept both public pages wo
 | New app | — | — | 446 / 464 | 456 / 466 |
 
 From an empty directory to a saved browser reply took 3.999 seconds with the matching CLI already installed.
+
+## Spacing out retries on an open discussion
+
+The [stream change](DECISIONS.md#d144-slow-down-after-a-short-lived-connection) alters the embedded browser code. The deployed blog passed the new retry check and the previous live discussion scenarios on SQLite and PostgreSQL 18. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 528 / 530 | 595 / 605 | 554 / 563 | 614 / 621 |
+| New app | — | — | 439 / 456 | 445 / 458 |
+
+From an empty directory to a saved browser reply took 3.759 seconds with the matching CLI already installed.
