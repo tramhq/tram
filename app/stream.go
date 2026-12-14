@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"strings"
@@ -16,8 +17,10 @@ import (
 // Pending changes occupy one slot per subscriber. Never hold the lock
 // across a query, render or network operation.
 type streams struct {
-	mu     sync.Mutex
-	topics map[string]map[chan *publicResult]*publicGroup
+	mu      sync.Mutex
+	topics  map[string]map[chan *publicResult]*publicGroup
+	poll    *poller
+	renders chan struct{}
 }
 
 func (s *streams) subscribe(topic string, projection publicProjection, scope *cachectx.Scope) (chan *publicResult, *publicGroup, func()) {
@@ -41,6 +44,12 @@ func (s *streams) subscribe(topic string, projection publicProjection, scope *ca
 		if group == nil {
 			ctx, cancel := context.WithCancel(scope.Bind(context.Background()))
 			group = &publicGroup{scope: scope, projection: projection, ctx: ctx, cancel: cancel}
+			if p, ok := projection.(watchedProjection); ok && p.scope != nil {
+				group.owner, group.topic = s, topic
+				if s.renders == nil {
+					s.renders = make(chan struct{}, 4)
+				}
+			}
 		}
 		group.readers++
 	}
@@ -55,8 +64,13 @@ func (s *streams) subscribe(topic string, projection publicProjection, scope *ca
 		if group != nil {
 			group.readers--
 			if group.readers == 0 {
+				last := s.forget(group)
 				s.mu.Unlock()
 				group.cancel()
+				if last != nil {
+					last.cancel()
+					<-last.done
+				}
 				if group.running != nil {
 					<-group.running
 				}
@@ -162,6 +176,7 @@ func (c *Context) stream(topic string, projection publicProjection, snapshot fun
 	defer remove()
 	heartbeat := time.NewTicker(30 * time.Second)
 	defer heartbeat.Stop()
+	var previous [sha256.Size]byte
 	first := true
 	for ctx.Err() == nil {
 		var result *publicResult
@@ -179,20 +194,25 @@ func (c *Context) stream(topic string, projection publicProjection, snapshot fun
 		case result = <-pending:
 		}
 		var message []byte
+		var digest [sha256.Size]byte
 		switch {
 		case group == nil:
 			message, err = streamMessage(snapshot())
 		case first:
 			first = false
 			// Never reuse an earlier broadcast for a new connection.
-			message, err = publicMessage(group.scope.Bind(isolatedContext{ctx}), c.database, projection)
-			// A racing broadcast could have sampled before this snapshot.
-			// Request a follow-up that starts after it instead.
-			c.streams.mu.Lock()
-			if len(pending) != 0 {
-				group.signal(pending)
+			message, err = group.sample(group.scope.Bind(isolatedContext{ctx}), c.database, pending)
+			if group.owner == nil {
+				// A racing broadcast could have sampled before this snapshot.
+				// Request a follow-up that starts after it instead.
+				c.streams.mu.Lock()
+				if len(pending) != 0 {
+					group.signal(pending)
+				}
+				c.streams.mu.Unlock()
+			} else if message != nil {
+				digest = sha256.Sum256(message)
 			}
-			c.streams.mu.Unlock()
 		default:
 			result = c.publicRefresh(group, pending, result)
 			if result == nil {
@@ -201,10 +221,17 @@ func (c *Context) stream(topic string, projection publicProjection, snapshot fun
 				}
 				return ctx.Err()
 			}
-			message, err = result.message, result.err
+			message, err, digest = result.message, result.err, result.digest
 		}
 		if err != nil {
 			return err
+		}
+		if group != nil && group.owner != nil {
+			// A local broadcast and a poll can observe the same write.
+			if message == nil || previous == digest {
+				continue
+			}
+			previous = digest
 		}
 		deadline, stop := context.WithTimeout(ctx, 5*time.Second)
 		err = conn.Write(deadline, websocket.MessageText, message)

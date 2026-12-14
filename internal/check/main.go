@@ -127,13 +127,13 @@ func run() error {
 	return errors.Join(failed...)
 }
 
-// Do not pass a developer's storage or cache settings to builds, tests, deployed
+// Do not pass a developer's storage, live or cache settings to builds, tests, deployed
 // apps or Chrome. An empty setting still counts as configured at boot.
 func checkEnv() []string {
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
-		return key == "BLOG_CACHE" || key == "BLOG_STORAGE_ROOT" || strings.HasPrefix(key, "BLOG_S3_")
+		return key == "BLOG_CACHE" || key == "BLOG_LIVE" || key == "BLOG_STORAGE_ROOT" || strings.HasPrefix(key, "BLOG_S3_")
 	})
 }
 

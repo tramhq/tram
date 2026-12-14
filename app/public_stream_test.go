@@ -318,7 +318,8 @@ func (lateProjection) PublicUpdates(ctx db.Context) ([]Update, error) {
 func TestStreamPublicLateSuccess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		_, err := publicMessage(t.Context(), nil, lateProjection(1))
+		group := publicGroup{projection: lateProjection(1)}
+		_, err := group.sample(t.Context(), nil, nil)
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 5*time.Second {
 			t.Fatalf("public read ended after %v with %v", time.Since(start), err)
 		}

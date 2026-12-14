@@ -54,6 +54,10 @@ func run(ctx context.Context, args []string) error {
 	if len(args) != 0 && !addAuthor {
 		return fmt.Errorf("usage: blog [maintenance | migrate | author:add [--dev] | archive YYYY-MM | attachments:check | digest:remaining]")
 	}
+	live := os.Getenv("BLOG_LIVE")
+	if !addAuthor && live != "" && live != "database" {
+		return fmt.Errorf("BLOG_LIVE must be database or unset")
+	}
 	database, err := db.Open(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return err
@@ -74,6 +78,9 @@ func run(ctx context.Context, args []string) error {
 		handler = cache.WithStore(handler, cache.Database())
 	default:
 		return fmt.Errorf("BLOG_CACHE must be memory or database")
+	}
+	if live == "database" {
+		handler = app.PollPublic(handler)
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stop()

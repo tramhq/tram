@@ -181,6 +181,9 @@ type reader struct {
 
 	mu           sync.Mutex
 	messages     []string
+	sockets      int
+	closed       int
+	pageReads    int
 	fetchID      network.RequestID
 	fetch        string
 	fetchStarted time.Time
@@ -193,12 +196,20 @@ func (r *reader) open(s *server) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		switch e := event.(type) {
+		case *network.EventWebSocketCreated:
+			r.sockets++
+		case *network.EventWebSocketClosed:
+			r.closed++
 		case *network.EventWebSocketFrameReceived:
 			r.messages = append(r.messages, string(e.Response.PayloadData))
 			if len(r.messages) == 1 {
 				close(ready)
 			}
 		case *network.EventRequestWillBeSent:
+			switch e.Type {
+			case network.ResourceTypeDocument, network.ResourceTypeFetch, network.ResourceTypeXHR:
+				r.pageReads++
+			}
 			if e.Type == network.ResourceTypeFetch {
 				if e.RedirectResponse != nil && e.RequestID == r.fetchID {
 					r.fetch = fmt.Sprintf("%s %d in %v -> %s", r.fetch, e.RedirectResponse.Status,

@@ -11,6 +11,7 @@ import (
 
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/internal/cachectx"
+	"github.com/tramhq/tram/internal/watch"
 )
 
 const (
@@ -81,6 +82,11 @@ func Fetch[T any](ctx db.Context, key Key, ttl time.Duration, load func(db.Conte
 // revision means the value could not be ordered (including transactions,
 // custom executors, failed revision reads or another change on retry).
 func FetchVersioned[T any](ctx db.Context, key Key, ttl time.Duration, load func(db.Context) (T, error)) (T, string, error) {
+	if r, ok := ctx.(*watch.Read); ok {
+		value, revision, err := fetch(r.Context, key, ttl, load, true)
+		r.Record(revisions(key.group), key.id, revision)
+		return value, revision, err
+	}
 	return fetch(ctx, key, ttl, load, true)
 }
 

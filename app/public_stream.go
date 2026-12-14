@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"time"
 
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/internal/cachectx"
+	"github.com/tramhq/tram/internal/watch"
 )
 
 type publicProjection interface {
@@ -46,18 +48,48 @@ type publicRead struct {
 
 func (r publicRead) DB() db.Executor { return r.database.DB }
 
-func publicMessage(ctx context.Context, database *db.Database, projection publicProjection) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func (g *publicGroup) sample(parent context.Context, database *db.Database, opening chan *publicResult) ([]byte, error) {
+	if g.owner != nil {
+		select {
+		case g.owner.renders <- struct{}{}:
+			defer func() { <-g.owner.renders }()
+		case <-parent.Done():
+			return nil, parent.Err()
+		}
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
-	message, err := streamMessage(projection.PublicUpdates(publicRead{ctx, database}))
+	var read db.Context = publicRead{ctx, database}
+	if _, ok := g.projection.(watchedProjection); ok {
+		read = &watch.Read{Context: read}
+	}
+	message, err := streamMessage(g.projection.PublicUpdates(read))
 	if err == nil {
 		err = ctx.Err()
+	}
+	if r, ok := read.(*watch.Read); ok && parent.Err() == nil {
+		seen := r.Snapshot()
+		ordered := seen.Ordered()
+		if g.owner == nil {
+			if !ordered && err == nil {
+				return nil, errors.New("app: unordered public stream input")
+			}
+		} else if !ordered || err == nil {
+			g.record(database, seen, ordered, opening)
+		}
+		if !ordered && g.owner != nil {
+			// Retry failed inputs on the open socket. Application and
+			// template errors keep the usual StreamPublic behavior.
+			return nil, nil
+		}
 	}
 	return message, err
 }
 
 // The router lock protects membership, the next signal and the running read.
 type publicGroup struct {
+	owner      *streams // non-nil only for views monitored by PollPublic
+	topic      string
 	scope      *cachectx.Scope
 	projection publicProjection
 	ctx        context.Context
@@ -73,6 +105,7 @@ type publicGroup struct {
 type publicResult struct {
 	done    chan struct{}
 	message []byte
+	digest  [sha256.Size]byte
 	err     error
 }
 
@@ -84,7 +117,10 @@ func (r *publicResult) render(group *publicGroup, database *db.Database) {
 			r.err = errors.New("app: public stream render panicked")
 		}
 	}()
-	r.message, r.err = publicMessage(group.ctx, database, group.projection)
+	r.message, r.err = group.sample(group.ctx, database, nil)
+	if group.owner != nil && r.message != nil {
+		r.digest = sha256.Sum256(r.message)
+	}
 }
 
 // Replace a slow reader's pending result. Only readers hold a result once
