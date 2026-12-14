@@ -5,23 +5,25 @@
 | Where we are | What a developer can show |
 | --- | --- |
 | New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a pinned CLI, [wait for an invoice](REFERENCE.md#wait-for-an-invoice-to-appear), [save twice while Go builds](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
-| Inherited app | [Count calls](REFERENCE.md#count-sql-calls-on-a-page) and [check work per page](REFERENCE.md#check-a-private-list-as-other-accounts-grow) on a saved list, [keep it open across two tabs](REFERENCE.md#keep-a-saved-list-open), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
+| Inherited app | [Find an old order](REFERENCE.md#look-up-an-old-order), [count calls](REFERENCE.md#count-sql-calls-on-a-page) and [check work per page](REFERENCE.md#check-a-private-list-as-other-accounts-grow) on a saved list, [keep it open across two tabs](REFERENCE.md#keep-a-saved-list-open), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a guest reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Help a shop maintainer page through 10,000 orders](#try-next). |
+| Next | [Keep every Rails invoice address on MySQL](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
+Follow the [local MySQL setup](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply). Start with an [existing account](internal/check/testdata/mysql/#count-open-invoices).
+
 ```sh
-go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestOpenInvoices$' .
 ```
 
-Expect [the scaffold test](internal/project/scaffold_test.go) to add a parcel through a customer’s orders URL and read it back. In [a new shop](REFERENCE.md#check-an-index-for-one-customer), give one customer 10,000 orders. A trial on the generated pages returned over 1 MB for two database calls. Two maintainers reached all 500 pages of 20 orders. The version that opened history in a separate tab kept a correction visible even with scripts off.
+Expect the same Go count to give different answers for `OPEN` depending on the column comparison. Now hand one invoice history to a Go reader and back to Rails. Compare the usual signed key with a table that explicitly uses `BIGINT UNSIGNED`. On the latter, a trial starting at the largest signed ID silently hid 21 of 62 invoices.
 
-Give the next maintainer just the app and its guide. Find the smallest way to read a page through `customer.Orders()` and keep `All` for the full list. Start an order, find the oldest one and return to the draft. [Count the work](REFERENCE.md#check-a-private-list-as-other-accounts-grow) after other customers add 100,000 orders. A lost edit, a skipped purchase or a walk past all 100,000 needs more work.
+Try an older link across `9223372036854775808`. Check the exact invoice and account on both sides of the handoff. Try [sqlc and Atlas](DECISIONS.md#d154-choose-what-tram-must-maintain) against the real table. A missing invoice, a rounded link or a changed Rails record rules out switching that read.
 
 ## Which app goes where
 
@@ -33,7 +35,7 @@ Give the next maintainer just the app and its guide. Find the smallest way to re
 
 * Verify the [four Linux jobs](AGENTS.md#which-checks-to-expect) before and after merging. Keep [WSL2 misses](DEV_LOOP.md#filtering-saved-posts-by-reply-availability) visible. Every Linux save must take less than a second.
 * [Check a long migration history](DECISIONS.md#d126-use-the-checked-migration-history). It records versions. It cannot establish ownership of a database or prove its schema matches the app.
-* [A customer index](REFERENCE.md#check-an-index-for-one-customer) helps find one customer’s orders. [An unpaged list](internal/generate/seed/controller.tmpl) still loads every one of them. Paging reduced a 10,000-order response from over a megabyte to about 5 KiB in a trial. Opening history erased the unsent form in the same frame. Compare with [the blog’s separate history](DECISIONS.md#d122-keep-a-long-discussion-readable).
+* [Paging one account](DECISIONS.md#d160-read-one-page-of-invoices) kept each response to 20 orders in a shop trial. The scaffold still uses `All`. Even with [a paired index](REFERENCE.md#check-an-index-for-one-customer), one link can [walk past 100,000 other orders](DECISIONS.md#try-a-returning-customer).
 * [A busy archive](REFERENCE.md#open-a-busy-monthly-archive) shows 20 links while its command exports every post. [Check each entry in order](DECISIONS.md#d141-read-a-whole-page-in-a-controller-test). The first page can still scan the table on both databases.
 * [25 visible replies](REFERENCE.md#check-the-work-behind-25-replies) can still cost thousands of unrelated reads. [Drain writers](REFERENCE.md#upgrade-a-long-discussion) before building the index.
 * In a [long discussion](blog/app/models/reply_page_test.go), inserting 25 backdated replies with new IDs displaced every live reply on the first page. Keeping history on separate pages survived an interrupted import and a switch back to the old app in a trial. The archive’s foreign key blocked a post deletion. No importer ships.

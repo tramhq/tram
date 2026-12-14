@@ -1,6 +1,9 @@
 package project
 
 import (
+	"go/doc/comment"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,10 +85,15 @@ func init() {
 	if read(controller) != original+"\nfunc unfinished(" {
 		t.Fatal("migration lost an unfinished controller edit")
 	}
+	const collect = "github.com/tramhq/tram/db.Collect"
+	if !strings.Contains(read("README.md"), "`go doc "+collect+"`") {
+		t.Fatal("missing invoice paging instructions in the starter README.md")
+	}
+	write("app/models/invoice_page.go", collectExample(t, run("doc", "-src", collect)))
 	write(controller, original)
 	write("app/controllers/billing_test.go", billingTests)
 	out := tram("test")
-	for _, name := range []string{"TestCreateInvoice", "TestCreateScore", "TestAmounts", "TestRecurringInvoice", "TestRequiredAmount", "TestCorrectAccount", "TestCorrectInvoice", "TestCorrectMemo", "TestMalformedText"} {
+	for _, name := range []string{"TestCreateInvoice", "TestCreateScore", "TestAmounts", "TestInvoicePage", "TestRecurringInvoice", "TestRequiredAmount", "TestCorrectAccount", "TestCorrectInvoice", "TestCorrectMemo", "TestMalformedText"} {
 		if !strings.Contains(out, "--- PASS: "+name+" (") {
 			t.Errorf("%s did not pass in the generated app", name)
 		}
@@ -104,6 +112,24 @@ func init() {
 	if !strings.Contains(tram("test"), "--- PASS: TestSignedInInvoices (") {
 		t.Fatal("TestSignedInInvoices did not pass in the generated app")
 	}
+}
+
+// Read the Go source of the pinned example without relying on terminal formatting.
+func collectExample(t *testing.T, source string) string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "collect.go", source, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range file.Comments {
+		for _, block := range new(comment.Parser).Parse(group.Text()).Content {
+			if code, ok := block.(*comment.Code); ok && strings.HasPrefix(code.Text, "package models\n") {
+				return code.Text
+			}
+		}
+	}
+	t.Fatal("missing invoice page example in db.Collect")
+	return ""
 }
 
 func TestAccountAfterAuth(t *testing.T) {
@@ -151,13 +177,17 @@ func TestSignedInInvoices(t *testing.T) {
 const billingTests = `package controllers_test
 
 import (
+	"context"
+	"database/sql"
 	"math"
 	"strconv"
+	"strings"
 	"testing"
 
 	"example.com/billing_app/app/models"
 	"example.com/billing_app/apptest"
 	"example.com/billing_app/routes"
+	"github.com/tramhq/tram/db"
 )
 
 func TestCorrectAccount(t *testing.T) {
@@ -260,6 +290,83 @@ func TestAmounts(t *testing.T) {
 	scores.AssertHeader("Cache-Control", "no-store")
 	scores.AssertContains(points)
 	s.Get(routes.ScorePath(score.ID)).AssertContains("<title>"+points+"</title>")
+}
+
+// A page can look right even when its query loads every invoice.
+type invoiceRead struct {
+	context.Context
+	db.Executor
+	query string
+}
+
+func (r *invoiceRead) DB() db.Executor { return r }
+
+func (r *invoiceRead) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	r.query = query
+	return r.Executor.QueryContext(ctx, query, args...)
+}
+
+func TestInvoicePage(t *testing.T) {
+	s := apptest.NewWithSQLCounts(t)
+	account := s.Fixtures().Account("first")
+	other, err := models.Accounts().Create(s, models.AccountParams{Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(owner models.Account, amount int64) models.Invoice {
+		t.Helper()
+		row, err := owner.Invoices().Create(s, models.InvoiceParams{AmountCents: amount, Status: "draft", Recurring: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	check := func(owner models.Account, before, wantOlder int64, want []models.Invoice) int64 {
+		t.Helper()
+		read := &invoiceRead{Context: s, Executor: s.DB()}
+		var items []models.Invoice
+		var older int64
+		var err error
+		calls := s.CountSQLCalls(func() {
+			items, older, err = owner.Invoices().Page(read, before)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 1 || !strings.HasPrefix(read.query, "SELECT ") || !strings.HasSuffix(read.query, " LIMIT 21") {
+			t.Fatalf("want one SELECT ending in LIMIT 21, got %d SQL calls and query %q", calls, read.query)
+		}
+		if len(items) != len(want) || older != wantOlder {
+			t.Fatalf("account %d before %d got count %d and older %d, want count %d and older %d",
+				owner.ID, before, len(items), older, len(want), wantOlder)
+		}
+		for i, item := range items {
+			expected := want[len(want)-1-i]
+			if item.ID != expected.ID || item.AccountID != owner.ID {
+				t.Fatalf("before %d row %d got invoice %d for account %d, want invoice %d for account %d",
+					before, i, item.ID, item.AccountID, expected.ID, owner.ID)
+			}
+			if item.AmountCents != expected.AmountCents || !item.Recurring {
+				t.Fatalf("invoice %d got %d cents and recurring %t, want %d cents and true",
+					item.ID, item.AmountCents, item.Recurring, expected.AmountCents)
+			}
+		}
+		return older
+	}
+
+	var saved, others []models.Invoice
+	for i := range 20 {
+		saved = append(saved, save(account, int64(1000+i)))
+		if i == 0 || i == 10 {
+			others = append(others, save(other, int64(5000+i)))
+		}
+	}
+	check(account, 0, 0, saved)
+	check(other, 0, 0, others)
+	saved = append(saved, save(account, 1020))
+	older := check(account, 0, saved[1].ID, saved[1:])
+	save(account, 1021)
+	check(account, older, 0, saved[:1])
 }
 
 func TestRecurringInvoice(t *testing.T) {

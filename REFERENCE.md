@@ -121,6 +121,16 @@ For an existing shop, inspect the database first. An index with the same leading
 
 Run `go tool tram db:migrate`, `go tool tram generate --check` and `go tool tram test`. Regeneration alone cannot add an index. Check the actual keys in the database. In a framework checkout run [the generated shop test](internal/project/scaffold_test.go) with `go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'` on both [test databases](#checks).
 
+### Look up an old order
+
+In [the shop](#check-an-index-for-one-customer), run `go doc github.com/tramhq/tram/db.Collect`. Adapt the invoice method in `app/models/order_page.go`. Follow `All` in `app/models/order_gen.go` for the customer key, column list and scanner. Start with `customer.Orders().Page(ctx, 0)`. At 21 orders show 20 and pass the last number shown in the older link. Insert another order. The older link should still show just the first purchase. [Check the plan](DECISIONS.md#try-a-returning-customer) as other customers arrive.
+
+Keep both forms usable on `/customers/1` and `/customers/1/orders`. Follow the list through the customer and order controllers, including the rejected order, to `app/views/orders/list.html`. Try a read-only history in a new tab, like the [confirmation link](#wait-for-an-invoice-to-appear). Label the tab with the customer number. Keep later links in that tab. For the earliest orders use `id > 0` and sort by ascending ID. Continue above the last ID shown.
+
+Reject an order with a blank description. Start typing a correction. Find the first purchase and return to the draft. Try again with JavaScript off. Replacing the form while paging lost the draft in a trial. A separate tab kept the correction and error in place. Navigating away from the original page can still lose both.
+
+From a framework checkout run `go test -count=1 ./internal/project -run '^TestInvoiceWorkflow$'` on [both databases](#checks). The [test](internal/project/invoice_test.go) reads the installed example, checks both owners and requires one query with `LIMIT 21` for each invoice page. The history UI belongs to the shop.
+
 ### Find a scaffold that Go skipped
 
 In a new app try `go tool tram generate scaffold BookingWindow title:string`. The URL is `/booking_windows`. The controller is `app/controllers/booking-windows.go`. Go treats a final `_windows.go` as a build constraint, so Tram uses a hyphen there. Ordinary names like `app/models/booking_window.go` stay the same. [The starter test](cmd/tram/main_test.go) adds a nested resource and checks both builds.
