@@ -2580,6 +2580,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [A correction during a MySQL save](internal/check/testdata/mysql/#read-a-saved-title-during-a-rails-correction) | 526 / 527 | 619 / 621 | 569 / 577 | 621 / 636 | 455 / 469 | 449 / 466 | 3.790 s |
 | [Return to a saved search](REFERENCE.md#keep-a-saved-list-open) | 521 / 534 | 615 / 630 | 555 / 571 | 615 / 632 | 443 / 463 | 469 / 504 | 3.789 s |
 | [Competing title edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) | 528 / 543 | 616 / 621 | 549 / 561 | 625 / 630 | 437 / 443 | 451 / 466 | 3.789 s |
+| [Reading the editor’s digest](REFERENCE.md#publish-while-the-editor-digest-runs) | 514 / 519 | 600 / 607 | 546 / 558 | 624 / 629 | 429 / 448 | 448 / 455 | 3.834 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
