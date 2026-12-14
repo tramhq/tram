@@ -1008,6 +1008,18 @@ Use the same existing regular file throughout. Skip this for `:memory:` and URI 
 
 **Check both routes as a guest and an author.** A [Go GET pattern](https://pkg.go.dev/net/http#ServeMux) also matches HEAD. Recheck any new matching route or change that could write. Keep the sign-in page on the writer because it can start a session. Keep the live comments connection and submissions on the same router for local updates. Each router has its own cache. A [database cache](DECISIONS.md#d167-keep-two-pages-readable-while-replies-wait) can need a write even on a GET. To revert, go back to one router and remove the reader. No migration.
 
+### Start a fourth copy while replies wait
+
+From the repository root with `TRAM_TEST_POSTGRES_URL` set to a [dedicated PostgreSQL test database](#checks), run
+
+```sh
+go run ./internal/check overlap
+```
+
+A title correction holds up eight replies across three copies of the blog. Only then does a fourth copy join. Expect each copy to serve Quiet, Busy and the list in under two seconds per page, with the previous title still visible. After the correction and the first eight saves, the check stops the three old copies. The new copy accepts all eight retries. The same eight replies, receipts and pending notifications should remain.
+
+The [check](blog/testdata/pressure/queued_test.go) uses the separate page reader above. Each process has one writer and one reader connection. Before releasing the edit it counts eight live app connections by name in [`pg_stat_activity`](https://www.postgresql.org/docs/18/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW). This needs direct connections. The sample excludes the editor and test harness and misses connections already closed. The test runs without schedules or SMTP. [Count the replacement too](DECISIONS.md#d189-leave-room-for-the-replacement) before choosing pool sizes.
+
 ### Keep unrelated schedules moving
 
 From the repository root, try the same two databases as above.

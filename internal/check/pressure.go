@@ -86,7 +86,7 @@ func pressure(name string) func(context.Context, string) error {
 				}
 				return nil
 			}
-			if name == "copies" {
+			if name == "copies" || test == "TestReplyOverlap" {
 				err = postgresTrial(ctx, run)
 			} else {
 				err = databases(ctx, fixture, run)
@@ -103,6 +103,12 @@ func pressure(name string) func(context.Context, string) error {
 func pressureFinished(test, log string) bool {
 	if !strings.Contains(log, "\n--- PASS: "+test+" (") {
 		return false
+	}
+	if test == "TestReplyOverlap" {
+		return strings.Contains(log, "read Quiet, Busy and the index within 2s each on 4 copies with 8 connections while 8 replies waited\n") &&
+			strings.Contains(log, "verified 8 replies, receipts and pending notifications after 0 retries\n") &&
+			strings.Count(log, "stopped an original copy before retries\n") == 3 &&
+			strings.Contains(log, "verified 8 replies, receipts and pending notifications after 8 retries\n")
 	}
 	if test == "TestQueuedReplies" {
 		return strings.Contains(log, "read 2 story pages and the list within 2s each while one reply held the connection and three waited\n") &&

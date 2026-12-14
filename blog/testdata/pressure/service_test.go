@@ -166,7 +166,7 @@ func TestService(t *testing.T) {
 
 		// Observe both pools without joining the queue for a connection.
 		mux.HandleFunc("/pool", func(w http.ResponseWriter, r *http.Request) {
-			if reader.Stats().MaxOpenConnections != 1 {
+			if s := reader.Stats(); s.MaxOpenConnections != 1 || s.OpenConnections != 1 {
 				http.Error(w, "expected a one-connection page reader", http.StatusInternalServerError)
 				return
 			}

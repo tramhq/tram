@@ -1,6 +1,7 @@
 package pressure
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,19 +25,75 @@ func TestQueuedReplies(t *testing.T) {
 	if !*enabled {
 		t.Skip("run go run ./internal/check queued from the repository root")
 	}
+	queuedReplies(t, 1, 4)
+}
+
+func TestReplyOverlap(t *testing.T) {
+	if !*enabled {
+		t.Skip("run go run ./internal/check overlap from the repository root")
+	}
+	queuedReplies(t, 3, 8)
+}
+
+type queuedCopy struct {
+	base, name string
+	crash      func()
+	before     sql.DBStats
+	posts      int64
+}
+
+func startQueuedCopy(t *testing.T, dsn string, overlap bool) queuedCopy {
+	var c queuedCopy
+	if overlap {
+		// Tag only app connections. The editor and harness use the original URL.
+		u, err := url.Parse(dsn)
+		checkDB(t, "parse app database", err)
+		c.name = "tram-" + rand.Text()
+		q := u.Query()
+		q.Set("application_name", c.name)
+		u.RawQuery = q.Encode()
+		dsn = u.String()
+	}
+	c.base, c.crash = startService(t, dsn, "", nil, "-read-pages")
+	return c
+}
+
+// Without SMTP or schedules, one POST holds the writer and the rest
+// wait for it. No waiter should get the connection until the edit commits.
+func (c queuedCopy) checkQueue(t *testing.T, deadline time.Time) {
+	t.Helper()
+	for {
+		s := writerPool(t, c.base)
+		if s.InUse == 1 && s.WaitCount-c.before.WaitCount == c.posts-1 && s.WaitDuration == c.before.WaitDuration {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected %d replies at writer pool, got %+v", c.posts, s)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func queuedReplies(t *testing.T, old, replies int) {
 	dsn := seed(t)
-	base, _ := startService(t, dsn, "", nil, "-read-pages")
-	var forms [4]url.Values
+	overlap := old > 1
+	copies := make([]queuedCopy, old)
+	for i := range copies {
+		copies[i] = startQueuedCopy(t, dsn, overlap)
+	}
+	forms := make([]url.Values, replies)
 	want := map[string]int{}
 	receipts := map[string]string{}
 	for i := range forms {
-		forms[i] = emptyForm(t, base, fmt.Sprintf("Busy\n\nreply %d", i+1))
+		c := &copies[i%old]
+		c.posts++
+		forms[i] = emptyForm(t, c.base, fmt.Sprintf("Busy\n\nreply %d", i+1))
 		body := forms[i].Get("body")
 		want["Corrected\n\n"+body]++
 		receipts[forms[i].Get("reply_id")] = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
 	}
 	if len(receipts) != len(forms) {
-		t.Fatal("expected four distinct reply forms")
+		t.Fatalf("expected %d distinct reply forms", replies)
 	}
 	ctx := t.Context()
 	d, err := db.Open(ctx, dsn)
@@ -42,6 +101,8 @@ func TestQueuedReplies(t *testing.T) {
 	defer d.Close()
 	tx, err := d.BeginTx(ctx, nil)
 	checkDB(t, "start title correction", err)
+	var posts sync.WaitGroup
+	defer posts.Wait()
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, "UPDATE posts SET title='Corrected' WHERE id=1 AND title='Busy'")
 	checkDB(t, "hold title correction", err)
@@ -51,50 +112,81 @@ func TestQueuedReplies(t *testing.T) {
 		t.Fatal("expected to hold one uncommitted change to Busy")
 	}
 
-	// No SMTP or schedules, so only the four POSTs use this pool.
-	stats := func(t *testing.T) sql.DBStats {
-		var s sql.DBStats
-		check(t, json.Unmarshal([]byte(get(t, base+"/pool")), &s))
-		return s
-	}
-	before := stats(t)
-	queued := func(s sql.DBStats) bool {
-		return s.MaxOpenConnections == 1 && s.InUse == 1 &&
-			s.WaitCount-before.WaitCount == int64(len(forms)-1) && s.WaitDuration == before.WaitDuration
+	for i := range copies {
+		copies[i].before = writerPool(t, copies[i].base)
 	}
 	path := paths["Busy"]
-	// internal/check gives the four submitters and the observer parallel slots.
-	if !t.Run("overlap", func(t *testing.T) {
-		for _, form := range forms {
-			t.Run("reply", func(t *testing.T) {
-				t.Parallel()
-				submit(t, base, path, form)
-			})
-		}
-		t.Run("guests", func(t *testing.T) {
-			t.Parallel()
-			defer tx.Rollback()
-			deadline := time.Now().Add(2 * time.Second)
-			for {
-				s := stats(t)
-				if queued(s) {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("four replies did not reach the writer pool: %+v", s)
-				}
-				time.Sleep(time.Millisecond)
+	client := guest
+	if overlap {
+		// Keep POSTs alive through up to twelve sequential two-second reads.
+		client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: guest.CheckRedirect}
+	}
+	var returned atomic.Bool
+	for i, form := range forms {
+		base := copies[i%old].base
+		posts.Go(func() {
+			err := postReply(client, base, path, form)
+			returned.Store(true)
+			if err != nil {
+				t.Error(err)
 			}
-			readWhileQueued(t, base, path)
-			if !queued(stats(t)) {
-				t.Fatal("writer queue changed before commit")
-			}
-			checkDB(t, "commit title correction", tx.Commit())
 		})
-	}) {
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for _, c := range copies {
+		c.checkQueue(t, deadline)
+	}
+	first := "Busy"
+	if overlap {
+		copies = append(copies, startQueuedCopy(t, dsn, true))
+		first = "Quiet"
+	}
+	reads := map[string]int{}
+	for i, c := range copies {
+		t.Logf("copy %d", i+1)
+		readWhileQueued(t, c.base, first, reads)
+	}
+	// First activity snapshot on the editor transaction, after all reads.
+	// This includes any additional pools that /pool doesn't know about.
+	total := 0
+	if overlap {
+		writerPool(t, copies[old].base)
+		if len(reads) != 3*len(copies) {
+			t.Fatalf("read %d distinct URLs, want three per copy", len(reads))
+		}
+		for i, c := range copies {
+			if reads[c.base+paths["Quiet"]] != 1 || reads[c.base+paths["Busy"]] != 1 || reads[c.base+routes.PostsPath()] != 1 {
+				t.Fatalf("copy %d did not serve Quiet, Busy and the index once each", i+1)
+			}
+			var n int
+			err := tx.QueryRowContext(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name=$1", c.name).Scan(&n)
+			checkDB(t, "count app connections", err)
+			if n != 2 {
+				t.Fatalf("copy %d has %d PostgreSQL connections, want 2", i+1, n)
+			}
+			total += n
+		}
+	}
+	for _, c := range copies[:old] {
+		c.checkQueue(t, time.Time{})
+	}
+	if returned.Load() {
+		t.Fatal("a POST returned before the editor released the title")
+	}
+	if overlap {
+		t.Logf("read Quiet, Busy and the index within 2s each on %d copies with %d connections while %d replies waited", len(copies), total, replies)
+	} else {
+		t.Logf("read %d story pages and the list within 2s each while one reply held the connection and three waited", reads[copies[0].base+paths["Busy"]])
+	}
+	checkDB(t, "commit title correction", tx.Commit())
+	posts.Wait()
+	if t.Failed() {
 		t.FailNow()
 	}
 
+	// In the overlap trial every retry goes through the new copy.
+	base := copies[len(copies)-1].base
 	type record struct {
 		kind  string
 		id    int64
@@ -136,6 +228,12 @@ func TestQueuedReplies(t *testing.T) {
 		return saved
 	}
 	original := verify(0)
+	if overlap {
+		for _, c := range copies[:old] {
+			c.crash()
+			t.Log("stopped an original copy before retries")
+		}
+	}
 	retries := 0
 	for _, form := range forms {
 		submit(t, base, path, form)
@@ -146,10 +244,20 @@ func TestQueuedReplies(t *testing.T) {
 	}
 }
 
-func readWhileQueued(t *testing.T, base, path string) {
-	client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: guest.CheckRedirect, Transport: &http.Transport{DisableKeepAlives: true}}
+func writerPool(t *testing.T, base string) sql.DBStats {
+	t.Helper()
+	var s sql.DBStats
+	check(t, json.Unmarshal([]byte(get(t, base+"/pool")), &s))
+	if s.MaxOpenConnections != 1 || s.OpenConnections != 1 {
+		t.Fatalf("expected one writer connection, got %+v", s)
+	}
+	return s
+}
+
+func readWhileQueued(t *testing.T, base, first string, reads map[string]int) {
 	read := func(path string) string {
 		t.Helper()
+		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: guest.CheckRedirect, Transport: &http.Transport{DisableKeepAlives: true}}
 		start := time.Now()
 		res, err := client.Get(base + path)
 		check(t, err)
@@ -160,22 +268,23 @@ func readWhileQueued(t *testing.T, base, path string) {
 		if res.StatusCode != 200 || elapsed > client.Timeout || !strings.Contains(string(body), "</html>") {
 			t.Fatalf("GET %s returned %s in %s, want full page within 2s", path, res.Status, elapsed)
 		}
+		if strings.Contains(string(body), "Corrected") {
+			t.Fatal("uncommitted change visible")
+		}
+		reads[res.Request.URL.String()]++
 		t.Logf("GET %s during wait took %s", path, elapsed)
 		return string(body)
 	}
 	var previous string
-	guests := 0
-	for range 2 {
-		page := read(path)
-		checkReplies(t, "during correction", displayed(t, page, "Busy"), nil)
-		previous = replyID(t, page, "Busy", previous)
-		if !strings.Contains(page, "<p>Story Busy</p>") || strings.Contains(page, "Corrected") {
-			t.Fatal("missing story body or uncommitted change visible")
+	for _, title := range []string{first, "Busy"} {
+		page := read(paths[title])
+		checkReplies(t, "during correction", displayed(t, page, title), nil)
+		previous = replyID(t, page, title, previous)
+		if !strings.Contains(page, "<p>Story "+title+"</p>") {
+			t.Fatalf("missing story body for %s", title)
 		}
-		guests++
 	}
 	checkList(t, read(routes.PostsPath()), "Busy")
-	t.Logf("read %d story pages and the list within 2s each while one reply held the connection and three waited", guests)
 }
 
 func checkList(t *testing.T, list, title string) {

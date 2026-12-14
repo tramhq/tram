@@ -6,21 +6,21 @@
 | --- | --- |
 | First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Change a form](REFERENCE.md#give-a-form-its-own-fields), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
-| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [upgrade a worker](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [start a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [upgrade a worker](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep reading during a rush of replies with eight PostgreSQL connections](#try-next). |
+| Next | [Keep an unrelated job moving during a deployment](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can a guest keep reading while replies to one busy story tie up the database? From the repository root on SQLite run
+A digest is running when a new copy registers a change to another job. Can another worker still queue a reply notification? Export `TRAM_TEST_POSTGRES_URL` for a [dedicated PostgreSQL database](REFERENCE.md#checks) and run
 
 ```sh
-go run ./internal/check queued
+go test -count=1 -v ./jobs -run '^Test(TickDuringScheduledJob|SkipLockedBatches)$'
 ```
 
-Expect [two story pages and the list to load](REFERENCE.md#read-a-story-while-replies-wait) in under two seconds each while four replies wait, then each reply to appear once. Repeat on a [dedicated PostgreSQL test database](REFERENCE.md#checks). Now give one, two and four copies eight PostgreSQL connections **in total**. Hold a title correction open, submit more replies and start a replacement. Count connections, time a second story, let the editor finish and check submitted text, receipts and mail after retrying. Reject a plan that needs extra slots to recover or strands a quiet reader behind the editor.
+Expect a second schedule to enqueue while the first runs, and a worker to skip 35 occupied rows. Now leave several runs pending for one job while a replacement updates its registration. Make the installer wait on the digest. Require a later reply notification to reach the mail queue before the digest finishes. Reject any fix that charges a retry to a waiting job or runs it with an obsolete registration.
 
 ## Which app goes where
 
