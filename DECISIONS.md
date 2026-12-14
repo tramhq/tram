@@ -3136,3 +3136,13 @@ On the changed blog another maintainer used the README to accept a post link at 
 **Keep the pieces together.** In an interrupted change the old controller and router could still pass tests. An older generator refuses the new declaration. Update the app pin or restore the declaration and controller together before regenerating. If a migration already committed, check `db:status` and the saved schema. Fix the form or the CLI and run `go tool tram generate`. Never edit a recorded version.
 
 A distinct controller type made a stale model call fail to compile. An alias kept it compiling. Even without a controller form, narrowing `Permit` alone left old bindings in a plain Go build. [Check generation](REFERENCE.md#check-a-change-before-testing-it) before testing or building a clean copy. See sections 2, 5, 6 and 13.
+
+## D180. Read back what the scaffold saved
+
+**Choice.** Read each submitted string and text field from the row the test already fetched, just as for [integers](#d80-scaffold-an-invoice-with-an-amount-in-cents). Keep the redirect, parent and page assertions. A [Rails scaffold test](https://github.com/rails/rails/blob/main/railties/lib/rails/generators/test_unit/scaffold/templates/functional_test.rb.tt) checks creation and redirect. Go can also name the saved fields directly. Prefer an ordinary comparison beside the request to a new assertion helper or a loop over a second list of fields. Give failures a field name and leave the whole record out of the log.
+
+**Why pay three lines per text field?** With a post’s summary and body swapped in the controller, the old test passed. The two values were in the wrong columns on SQLite and PostgreSQL. Under a post, swapping a comment’s heading and body kept the heading somewhere on the page. Even one text field could gain a newline unnoticed.
+
+Direct comparisons and a table of checks both caught all three. In the [post example](REFERENCE.md#check-what-the-scaffold-saved) the test grew from 26 lines to 35 either way. The direct version was shorter for a single field. A fresh maintainer inherited the direct version with the post values crossed. The failing summary check helped them fix the mix-up, trim a pasted summary, reject a blank one and keep the body’s spaces and line breaks on SQLite. This was an app exercise. Normalization belongs to the app.
+
+**Upgrade.** The [test template](internal/generate/seed/controller_test.tmpl) seeds an editable file once. Add checks by hand to an existing test and change the expected values when the app starts transforming input. Neither regeneration nor a change of pin rewrites that test. [Check the router](#d86-check-the-submitted-app-before-repairing-it) too. See sections 3, 4, 6 and 13.

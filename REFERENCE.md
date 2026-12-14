@@ -63,6 +63,28 @@ The CLI prints the files it changed. Review the added route, permitted fields, m
 
 To update forms seeded by an older CLI, add `autocomplete="off"` to the form in its HTML and call `ctx.NoStore()` before rendering the page that contains it. Include parent pages, separate lists and validation responses. These two changes [address different ways Back can restore unsent text in Chrome](DECISIONS.md#when-back-restores-the-whole-page). Save your work before leaving a page and close other tabs on a shared browser. Regeneration never replaces your controllers or form templates.
 
+### Check what the scaffold saved
+
+Start a [fresh app](#start-from-an-empty-directory) with a post and a summary. With `tram` installed, run
+
+```sh
+tram new journal
+cd journal
+go tool tram generate scaffold Post title:string summary:string body:text reading_minutes:integer
+go tool tram db:migrate
+go tool tram test
+```
+
+In `app/controllers/posts.go`, try this before the call to `models.Posts().Create`.
+
+```go
+submitted.Summary, submitted.Body = submitted.Body, submitted.Summary
+```
+
+Run `go tool tram test` again. Expect `TestCreatePost` to stop at `wrong saved Summary`. The redirect and the page title can both be right when two values changed places. Remove the swap and check again.
+
+For an existing app, add checks to its own controller test after `apptest.Last`. Compare each field with what the app should store. Keep a separate page assertion as in [the comment example](README.md#what-an-app-looks-like). The test sends a POST directly. To check the names on the inputs too, fill in the actual form with different values. [D180](DECISIONS.md#d180-read-back-what-the-scaffold-saved) covers the tradeoff.
+
 ### Scaffold an invoice
 
 Start in another [empty directory](#start-from-an-empty-directory). A reference needs a parent with its own page. It can still be waiting for its first migration.

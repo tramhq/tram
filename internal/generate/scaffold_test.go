@@ -162,6 +162,9 @@ func TestSeveralChildren(t *testing.T) {
 		"app/views/reviews/input.go":          "type Input struct",
 		"app/views/reviews/index.html":        "{{ render List(parent, items, input, message) }}",
 		"app/controllers/reviews.go":          "input := reviews.Input{",
+		"app/controllers/blog_posts_test.go":  `if record.Body != "Sample Body"`,
+		"app/controllers/reviews_test.go":     `if record.Rating != "Sample Rating"`,
+		"app/controllers/notes_test.go":       `if record.Text != "Sample Text"`,
 	} {
 		if !strings.Contains(files[name], fragment) {
 			t.Errorf("%s: missing %q in %s", name, fragment, files[name])
@@ -265,6 +268,7 @@ func TestScaffoldInvoice(t *testing.T) {
 		"app/views/invoices/list.html":     "<p>{{ item.AmountCents }}</p>",
 		"config/routes.go":                 `Permit: []string{"amount_cents", "status"}`,
 		"apptest/invoice_fixtures.go":      `AmountCents: 1, Status: "First Status"`,
+		"app/controllers/accounts_test.go": `if record.Name != "Sample Name"`,
 		"app/controllers/invoices_test.go": "record.AmountCents != 4900",
 	} {
 		if !strings.Contains(files[path], fragment) {
