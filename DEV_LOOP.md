@@ -2559,6 +2559,8 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Show a count](REFERENCE.md#show-how-many-comments-are-on-this-page) | 528 / 540 | 600 / 606 | 543 / 557 | 629 / 629 | 442 / 457 | 454 / 459 | 3.738 s |
 | [Leave the dev server running](DECISIONS.md#d169-leave-a-large-app-open) | 512 / 513 | 594 / 596 | 546 / 552 | 624 / 637 | 443 / 443 | 442 / 460 | 3.799 s |
 | [First build in watcher tests](#waiting-for-the-first-compiler-error) | 516 / 518 | 597 / 608 | 548 / 561 | 605 / 626 | 441 / 457 | 439 / 448 | 3.792 s |
+| [Invoice trial on `1b967cd0`](DECISIONS.md#have-mysql-number-the-next-invoice) | 526 / 541 | 615 / 630 | 553 / 571 | 623 / 646 | 448 / 468 | 453 / 472 | 3.758 s |
+| [Save a Rails invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) | 513 / 531 | 605 / 620 | 542 / 567 | 611 / 628 | 452 / 463 | 435 / 462 | 3.841 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
