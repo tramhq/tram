@@ -2542,6 +2542,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Keep a discussion current on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers) | 525 / 544 | 630 / 659 | 560 / 574 | 603 / 608 | 441 / 448 | 455 / 462 | 3.786 s |
 | [Synchronize the test responses](app/watch_test.go) | 518 / 527 | 591 / 607 | 548 / 562 | 623 / 643 | 431 / 447 | 452 / 457 | 6.962 s |
 | [Compare generators](DECISIONS.md#d154-choose-what-tram-must-maintain) | 515 / 546 | 584 / 589 | 556 / 594 | 612 / 634 | 448 / 462 | 448 / 479 | 3.739 s |
+| [Count SQL across reading servers](REFERENCE.md#count-sql-across-reading-servers) | 523 / 531 | 599 / 616 | 561 / 588 | 622 / 636 | 431 / 441 | 447 / 452 | 6.964 s |
 
 ## Trying another generator behind the same HTML
 
