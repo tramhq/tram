@@ -65,3 +65,32 @@ func TestWatchHints(t *testing.T) {
 		check(30, 5)
 	})
 }
+
+func TestWatchTestHint(t *testing.T) {
+	dir := t.TempDir()
+	event := fsnotify.Event{Name: filepath.Join(dir, "page_test.go"), Op: fsnotify.Write}
+	if err := os.WriteFile(event.Name, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var events sourceEvents
+	if wake, _ := events.changed(dir, event, nil); wake {
+		t.Fatal("test edit woke a healthy watcher")
+	}
+	tests := testFiles{}
+	tests.observe(t.Context(), dir)
+	tests.changed(dir)
+	if err := os.Remove(event.Name); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if wake, reset := events.changed(dir, event, tests); !wake || reset {
+			t.Fatal("repair must wake a comparison without resetting watches")
+		}
+		if edit, _, confirm := tests.changed(dir); edit || !confirm {
+			t.Fatal("a write between observations must restart confirmation")
+		}
+	}
+	if edit, _, _ := tests.changed(dir); !edit {
+		t.Fatal("missed a settled deletion")
+	}
+}

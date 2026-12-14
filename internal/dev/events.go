@@ -49,7 +49,7 @@ func subscribe(ctx context.Context, dir string) sourceEvents {
 
 // A directory can arrive already full. Refresh the watches before reading
 // sources, so subsequent saves in the new subtree can wake us too.
-func (e sourceEvents) changed(dir string, event fsnotify.Event) (wake, refresh bool) {
+func (e sourceEvents) changed(dir string, event fsnotify.Event, tests testFiles) (wake, refresh bool) {
 	name, err := filepath.Rel(dir, event.Name)
 	name = filepath.ToSlash(name)
 	if err != nil || skipSource(name) {
@@ -62,6 +62,13 @@ func (e sourceEvents) changed(dir string, event fsnotify.Event) (wake, refresh b
 	}
 	if e.dirs[name] && event.Has(fsnotify.Remove|fsnotify.Rename) {
 		return true, true
+	}
+	if test, ok := tests[name]; ok {
+		// Two observations of a missing file can straddle a replacement.
+		// Confirm it again after the last event for this particular test.
+		test.pending = test.before
+		tests[name] = test
+		return true, false
 	}
 	return watchedFile(name), false
 }

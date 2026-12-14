@@ -2561,6 +2561,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [First build in watcher tests](#waiting-for-the-first-compiler-error) | 516 / 518 | 597 / 608 | 548 / 561 | 605 / 626 | 441 / 457 | 439 / 448 | 3.792 s |
 | [Invoice trial on `1b967cd0`](DECISIONS.md#have-mysql-number-the-next-invoice) | 526 / 541 | 615 / 630 | 553 / 571 | 623 / 646 | 448 / 468 | 453 / 472 | 3.758 s |
 | [Save a Rails invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) | 513 / 531 | 605 / 620 | 542 / 567 | 611 / 628 | 452 / 463 | 435 / 462 | 3.841 s |
+| [Repair a test during a build](REFERENCE.md#save-and-refresh) | 548 / 558 | 600 / 657 | 562 / 574 | 643 / 648 | 449 / 450 | 473 / 480 | 3.783 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
@@ -2641,3 +2642,39 @@ GOMAXPROCS=4 CGO_ENABLED=1 TRAM_TEST_POSTGRES_URL= taskset -c 0-1 go test -race 
 ```
 
 At 60.81 s the original test failed with the same message. Sampling the child processes showed the broken source in both `main.go` and Go’s overlay. Four builds were still compiling `modernc.org/libc` just before the timeout. On the same command after the [setup change](DECISIONS.md#d169-leave-a-large-app-open), the router build took about 91 seconds. We saw the build of the repaired app 658 ms after the first sample of the broken one. The test passed, including the 503 while the app was broken. The whole command took 144 seconds. These are cold test runs with competing builds. Measure [warm edits](#following-a-live-reply) separately.
+
+### Fixing one test in a large app
+
+[Run the related exercise](REFERENCE.md#edit-a-post-with-three-child-collections). After five button edits an empty test blocks a sixth. Check the last good post, then save only `app/views/comments/repair_test.go`. Stop the clock at the new label on the post. Check the label and saved reply on both pages.
+
+On `5bd99b4` with this check restricted to four resources, all 15 ordinary edits passed in 421–496 ms. After the test repair, `/posts/1` timed out waiting for the label at 30 seconds. All four creation tests passed.
+
+[The updated watcher](DECISIONS.md#recover-after-saving-a-test) passed all 64 edits and all 228 creation tests. WSL2, Go 1.27.5, SQLite, cgo off. Median / worst ms over five ordinary saves, then one repair. The bookmark column times separate test commands.
+
+| Resources | Controller | Index | Comment button | Test repair | Bookmark test before / after / unchanged |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 451 / 492 | 456 / 459 | 478 / 492 | 499 | 680 / 535 / 485 |
+| 32 | 523 / 536 | 546 / 552 | 554 / 571 | 579 | 993 / 593 / 552 |
+| 64 | 628 / 642 | 625 / 633 | 653 / 656 | 695 | 1,459 / 675 / 609 |
+| 128 | 821 / 839 | 803 / 809 | 827 / 843 | 879 | 2,478 / 900 / 842 |
+
+**Two misses in separate trials.** Repeat the [two pinned apps](#leaving-a-large-app-open) at 128 resources. The first version that recovered successive failures passed 22 ordinary saves. Median / worst ms were 829 / 861 and 770 / 790. Replacements keeping size and timestamp took 799 and 761 ms.
+
+1. Add a route test in `app/views/bookmark31s/url31_test.go` to the 129 test files in the related app. Empty it, change a heading and confirm the diagnostic and old page. Wait 2.475 s. Restoring just the test took **1,033 ms** to reach HTTP. Generation began at 243 ms including a 0.09 ms write. Generation, build, startup and response took 19, 756, 11 and 3 ms. We stopped. After letting test notifications wake an earlier check, generation began at 70 ms. All ten repairs below passed with the pause increasing by 26 ms each time. The larger set adds 32 tests per view package to the original 129.
+2. After that change the second ordinary index save took **1,001.15 ms**. We stopped after seven edits. The first six took 837, 841, 824, 925, 886 and 958 ms. Generation began at 43 ms and took 20 ms. The build phase took 923 ms, startup 12 ms and response another 4 ms. No extra builds. After 47 s the same edit on unchanged code took **819.52 ms**, including a 745 ms build. The log cannot separate file checks from Go work within that phase. All 11 saves in that repeat and all 11 in the unrelated app passed. Median / worst ms were 815 / 859 and 763 / 796. Replacements took 796 and 750 ms.
+
+| Files ending in `_test.go` | Repair times (ms) |
+| ---: | --- |
+| 130 | 846, 847, 858, 824, 842 |
+| 4,225 | 904, 875, 869, 890, 859 |
+
+**Idle cost before the timing fix.** CLI CPU in ms per second over four quiet seconds per state. One run per row, no builds in the samples. On `e4995a2` we needed a controller edit after the test repair. An unrelated test comment during a controller error caused one extra attempt on the first repair version.
+
+| Test files | CLI | Healthy | Controller error | Empty test | After repair |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 130 | `e4995a2` | 77 | 75 | 75 | 75 |
+| 4,225 | `e4995a2` | 100 | 100 | 102 | 102 |
+| 4,225 | Before timing fix | 102 | 155 | 155 | 102 |
+| 130 | Before timing fix | 77 | 77 | 77 | 75 |
+
+Setup failures before measurements included a closed file descriptor while counting watches, a misplaced module check in a seed directory and a shell starting outside the intended checkout. We verified the inputs and working directory and counted live watches before continuing.

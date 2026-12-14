@@ -129,3 +129,20 @@ func TestRelatedRequiresEachCreateTest(t *testing.T) {
 		}
 	}
 }
+
+func TestRelatedBrokenTestDiagnostic(t *testing.T) {
+	const diagnostic = "app/views/comments/repair_test.go:1:1: expected 'package', found 'EOF'\n"
+	const waiting = "tram dev: go build: exit status 1 (waiting for an edit)\n"
+	if !brokenTestReported([]byte(diagnostic+waiting), "repair_test.go") {
+		t.Fatal("missed the broken test")
+	}
+	for _, output := range []string{
+		waiting + diagnostic, // A previous controller edit already failed.
+		strings.Replace(diagnostic, "repair", "other", 1) + waiting,
+		"repair_test.go:1:1: another error\nother_test.go:1:1: expected 'package'\n" + waiting,
+	} {
+		if brokenTestReported([]byte(output), "repair_test.go") {
+			t.Errorf("accepted %q", output)
+		}
+	}
+}

@@ -49,6 +49,7 @@ type builder struct {
 	overlayFiles   map[string][]byte
 	checkedOverlay bool
 	userOverlay    bool
+	failedTests    testFiles
 }
 
 // Generation reads the app itself for directory and ownership checks.
@@ -82,6 +83,7 @@ func (env *builder) generate(ctx context.Context, dir string, sources snapshot) 
 }
 
 func (env *builder) build(ctx context.Context, dir, work string, public net.Addr, log io.Writer, removals *sync.WaitGroup, sources snapshot) (*child, error) {
+	env.failedTests = nil
 	start := time.Now()
 	if err := env.generate(ctx, dir, sources); err != nil {
 		return nil, err
@@ -113,6 +115,8 @@ func (env *builder) build(ctx context.Context, dir, work string, public net.Addr
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0")
 	env.Apply(ctx, cmd)
+	tests := testFiles{}
+	tests.observe(ctx, dir)
 	err = env.compile(ctx, cmd, work, sources, log)
 	if sources.superseded(ctx, dir) {
 		remove()
@@ -120,6 +124,11 @@ func (env *builder) build(ctx context.Context, dir, work string, public net.Addr
 	}
 	if err != nil {
 		remove()
+		if cmd.ProcessState != nil {
+			// A new test can arrive during any attempt, even a retry.
+			tests.observe(ctx, dir)
+			env.failedTests = tests
+		}
 		return nil, fmt.Errorf("go build: %w", err)
 	}
 	built := time.Now()

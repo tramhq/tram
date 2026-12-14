@@ -208,6 +208,26 @@ func init() {
 	if page(202) != before {
 		t.Fatal("controller edit served a stale view")
 	}
+	// Go reads test package declarations during a build. Fix just the
+	// test and expect the pending controller edit without another save.
+	noise := filepath.Join(root, "noise_test.go")
+	if err := os.WriteFile(noise, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(controller, code, 0644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("noise_test.go:")
+	if page(202) != before {
+		t.Fatal("test package error replaced the last working app")
+	}
+	if err := os.WriteFile(noise, []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	waitReady(4)
+	if page(200) != before {
+		t.Fatal("fixing the test did not recover the controller edit")
+	}
 	if strings.Contains(log.String(), "/_tram/mail") {
 		t.Fatal("advertised mail preview for a starter app")
 	}
