@@ -96,6 +96,9 @@ func sqliteFile(name string) (os.FileInfo, error) {
 
 // Open accepts a SQLite filename or a PostgreSQL URL. A blank name uses
 // a local file so a deployed binary also works in an empty directory.
+// SQLite transactions reserve the writer when they start. Passing
+// &sql.TxOptions{ReadOnly: true} to BeginTx skips that reservation but
+// does not prevent writes on SQLite.
 func Open(ctx context.Context, name string) (*Database, error) {
 	if name == "" {
 		name = defaultDatabase
@@ -112,8 +115,9 @@ func Open(ctx context.Context, name string) (*Database, error) {
 				return nil, err
 			}
 		}
-		// These settings must apply to every pooled connection.
-		name += "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+		// Reserve SQLite's writer before a transaction reads, since upgrading
+		// a read lock can fail immediately despite the busy timeout.
+		name += "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 	}
 	pool, err := sql.Open(driver, name)
 	if err != nil {

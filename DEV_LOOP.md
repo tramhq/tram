@@ -2423,3 +2423,14 @@ The [stream change](DECISIONS.md#d144-slow-down-after-a-short-lived-connection) 
 | New app | — | — | 439 / 456 | 445 / 458 |
 
 From an empty directory to a saved browser reply took 3.759 seconds with the matching CLI already installed.
+
+## Reading an archive during a write
+
+[D145](DECISIONS.md#d145-start-a-sqlite-write-before-the-first-read) changes when SQLite reserves the writer. These timings cover everyday edits with the upgraded app. The contention trial uses two processes separately. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 561 / 586 | 635 / 692 | 584 / 590 | 653 / 701 |
+| New app | — | — | 464 / 477 | 474 / 491 |
+
+From an empty directory to a saved browser reply took 3.950 seconds with the matching CLI already installed.
