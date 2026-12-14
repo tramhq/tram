@@ -1564,6 +1564,20 @@ Expect both tests to pass. They check that setup refuses a partitioned parent, a
 
 Once the layout is supported, rerun migration and check the rows. If a write or layout change could have escaped tracking, clear cached entries in `_tram_cache_entries` with traffic still stopped. Never reset the revisions or migration history to clear entries. Restart all copies with fresh memory stores and reload open pages. Check a known changed discussion on each reader. [Why this matters](DECISIONS.md#d175-check-what-a-cache-group-can-track).
 
+### Import replies while two readers are watching
+
+Run this at the repository root with `TRAM_TEST_POSTGRES_URL` unset for SQLite. Set it to a [dedicated PostgreSQL test database](#checks) and repeat.
+
+```sh
+go -C blog test -count=1 -v ./testdata/pressure -run '^TestReplyImport$'
+```
+
+The [exercise](blog/testdata/pressure/import_test.go) starts two discussions. One reader uses memory and one uses the database cache. They call the blog model in turn on one database pool after each commit or rollback. After a direct insert of ten replies both should see eleven. Roll back another fifteen, then commit fifteen different replies. Expect revisions 1, 11, 11 and 26. The other story should stay at 1. Each reader checks both pages after the last commit.
+
+**Check which replies are visible.** The last 25 have dates in 2001. They have the newest IDs, so the original live reply moved to the earlier page. Decide whether to keep history separate before loading real data. The exercise uses synthetic data and direct SQL. It skips the app’s validations, receipts, mail and broadcasts.
+
+Compare the four lines for 10,000 replies. Each uses a fresh database or schema. `app_only` omits tracking. `tracked` adds the blog’s revision triggers. `ten_statements` splits the same insert inside one transaction. `ten_commits` commits each part separately. The check verifies all 10,000 bodies in order after measuring the writes. A shorter run with more commits can leave a [partial import](DECISIONS.md#d176-import-a-discussion-in-batches).
+
 ## Deploy one file
 
 From the repo root, run `go -C blog tool tram generate --check` [before testing](#check-a-change-before-testing-it). After a clean check and passing tests, run `CGO_ENABLED=0 go -C blog build -o blog .`. Copy just `blog/blog` to the deployment directory. [Check the migration target](#choose-a-migration-target) and run `./blog migrate` then `./blog author:add` for each new deployment author. Start `./blog` there with the same database settings. Supply credentials at the prompts. A non-interactive invocation reads an email address and password on successive lines from stdin. Keep credentials out of shell arguments and logs. Development and deployed accounts are separate even at the same email address. Use HTTPS outside local loopback. Deployment migration does not write a source dump.
