@@ -604,6 +604,12 @@ One in-process worker claims a due message with a conditional update using datab
 
 [D117](#d117-keep-replies-and-ready-mail-moving) stops the worker after it sends a message body, before the mail server accepts it. It checks whether other mail and replies can continue.
 
+### When the sender stops after acceptance
+
+**Confirmed in the blog.** A guest can retry a [saved reply](#d150-keep-one-guest-reply-when-the-redirect-is-lost) without creating a second notification. A relay can still accept that one notification twice. Deleting the queue entry before sending could lose it instead. Keep [the recoverable claim](#d56-give-pending-deliveries-a-recoverable-claim). Check saved replies, mail accepted by the relay and the surviving queue separately.
+
+[Stop the sender](REFERENCE.md#lose-a-sender-after-the-relay-accepts-mail) after the relay answers `250` and receives `QUIT`. That proves the sender heard the answer. Withhold `221` to stop the process before [the call returns](mail/smtp.go). The surviving process delivered Quiet’s notification while Busy’s reservation was still active. It reclaimed the same row on attempt two. In a separate trial, dropping the connection at the same point with the sender still running left no pending mail. See [D117](#d117-keep-replies-and-ready-mail-moving) for a stop before acceptance. Follows from sections 5, 11 and 13.
+
 ### Retry mail after an interrupted read
 
 **Decision.** Keep the [SMTP reservation](jobs/queue.go) provisional until the worker has read the whole message. Commit the 60-second lease before contacting the receiver. A failed read rolls the update back. When rollback succeeds, another worker can try on its next poll. Before this change, a worker could reserve a message, time out reading the result and leave it unavailable for a minute without attempting delivery.

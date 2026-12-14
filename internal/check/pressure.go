@@ -91,6 +91,9 @@ func pressureFinished(test, log string) bool {
 	if !strings.Contains(log, "\n--- PASS: "+test+" (") {
 		return false
 	}
+	if test == "TestMailTakeover" {
+		return strings.Contains(log, "verified Busy/Quiet replies=1/1 DATA=2/1 accepted=2/1 pending=0\n")
+	}
 	if strings.HasPrefix(test, "TestBackfill") {
 		mode := map[string]string{
 			"TestBackfillBaseline": "maintenance=false pause=0s",
