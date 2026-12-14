@@ -17,6 +17,14 @@ import (
 	"time"
 )
 
+func startingInvoices() []uint64 {
+	ids := []uint64{math.MaxInt64}
+	for id := uint64(40); id > 0; id-- {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 func TestInvoiceLinks(t *testing.T) {
 	admin, socket := startMySQL(t)
 	execSQL(t, admin, "CREATE USER editor@localhost, reader@localhost")
@@ -26,10 +34,7 @@ func TestInvoiceLinks(t *testing.T) {
 
 	// The same 41 invoice IDs fit int64 in both schemas.
 	const max = math.MaxInt64
-	low := []uint64{max}
-	for id := uint64(40); id > 0; id-- {
-		low = append(low, id)
-	}
+	low := startingInvoices()
 	high := []uint64{math.MaxUint64}
 	for n := uint64(20); n > 0; n-- {
 		high = append(high, max+n)

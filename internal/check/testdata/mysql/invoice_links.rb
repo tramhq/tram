@@ -10,6 +10,7 @@ require "json"
 ActiveRecord::Base.establish_connection(adapter: "mysql2", host: "localhost", socket: socket,
                                         database: "tram_test", username: "editor", encoding: "utf8mb4")
 class Invoice < ActiveRecord::Base; end
+class Notification < ActiveRecord::Base; end
 
 class InvoicesController < ActionController::Base
   def show
@@ -26,21 +27,31 @@ http = Rack::MockRequest.new(routes)
 
 max = 2**63 - 1
 case action
-when "signed", "unsigned"
-  # Two independent fixtures with the same starting rows.
-  unsigned = action == "unsigned"
+when "signed", "unsigned", "auto"
+  unsigned = action != "signed"
+  auto = action == "auto"
   ActiveRecord::Schema.verbose = false
   ActiveRecord::Schema.define do
     create_table :invoices, force: true, id: unsigned ? false : :primary_key do |t|
-      t.bigint :id, unsigned: true, primary_key: true, auto_increment: false if unsigned
+      t.bigint :id, unsigned: true, primary_key: true, auto_increment: auto if unsigned
       t.bigint :account_id, null: false
       t.bigint :amount_cents, null: false
       t.string :status, null: false
+    end
+    if auto
+      create_table :notifications, id: false do |t|
+        t.string :invoice_id, limit: 20, primary_key: true
+      end
     end
   end
   (1..40).each { |id| Invoice.create!(id: id, account_id: 1, amount_cents: 999 + id, status: "paid") }
   Invoice.create!(id: 100, account_id: 2, amount_cents: 55, status: "open")
   Invoice.create!(id: max, account_id: 1, amount_cents: 1040, status: "paid")
+when "create"
+  Invoice.transaction do
+    invoice = Invoice.create!(account_id: 1, amount_cents: 1042, status: "paid")
+    Notification.create!(invoice_id: invoice.id.to_s)
+  end
 when "extend"
   (1..20).each do |n|
     Invoice.create!(id: max + n, account_id: 1, amount_cents: 1040 + n, status: n == 1 ? "refunded" : "paid")

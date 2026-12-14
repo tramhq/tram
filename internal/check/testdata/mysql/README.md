@@ -78,6 +78,25 @@ GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -r
 
 See [D161](../../../../DECISIONS.md#d161-keep-the-original-invoice-number). This checks fixed data, a Go HTTP handler and Rails through Rack. It leaves the Rails schema and writes with Rails. It does not connect a generated Tram reader to MySQL or exercise Aurora.
 
+## Save a Rails invoice and hand the next back
+
+Use the [Rails and MySQL setup](#read-a-rails-post-during-two-corrections). From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestInvoiceWrite$' .
+```
+
+In a separate fixture [Rails](invoice_links.rb) loads the same starting invoices and enables automatic numbering on the unsigned key. On MySQL 8.4.13, follow [two pairs of overlapping Go transactions](invoice_write_test.go) and then let Rails save again.
+
+1. Leave buyer 1’s insert open. Commit buyer 2’s invoice and notice. The signed Go result for buyer 1 is negative. Asking the pool for the last ID returns buyer 2’s number. Read the invoice back [in its own transaction](../../../../DECISIONS.md#have-mysql-number-the-next-invoice).
+2. Before buyer 1 commits, both Rails and Go should see only buyer 2’s new invoice. The pending list should show only `9223372036854775809`. Commit. Expect both new links, including `/invoices/9223372036854775808` for 1,041 cents, and both notices. The other buyer gets a 404 at each link.
+3. This time let buyer 2 make two purchases. Keep the 9,700-cent insert open until the 57-cent purchase commits. Looking up this buyer’s latest invoice would return the 57-cent one. The original transaction must still read its own 9,700-cent invoice.
+4. Insert its notice twice. Expect neither the 9,700-cent row nor its notice to survive rollback. Keep the 57-cent purchase and notice. Rails should save invoice `9223372036854775812` for 1,042 cents with its notice. The missing number `9223372036854775810` is expected in this fixture.
+
+**Try an early notice.** In a disposable copy insert only buyer 1’s first notice through `db` instead of `tx`. Checking after both commits passed even with that mistake. The check before commit finds two pending IDs when there should be one.
+
+This exercises one handwritten writer and a pending ID table. It does not run a Tram worker or test delivery, automatic retries or Aurora MySQL.
+
 ## Publish while two jobs are running
 
 Use the [same Go and server setup](#interrupt-a-migration-and-save-a-reply). From the repository root run

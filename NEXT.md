@@ -9,19 +9,23 @@
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. [Compare the idle cost](DEV_LOOP.md#leaving-a-large-app-open) between saves. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Read a cancellation](REFERENCE.md#read-a-cancellation-in-the-server-log) and [upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs). [Queue work for one post](REFERENCE.md#queue-work-for-one-post), [start a second worker](REFERENCE.md#start-another-copy-during-a-job) and [read while replies wait](REFERENCE.md#read-a-story-while-replies-wait). After a restore, [retry a reply](REFERENCE.md#retry-an-accepted-reply-after-a-restore) and [save a second story](REFERENCE.md#save-a-second-story-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
-| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [keep an invoice link](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Save a Rails invoice on MySQL and hand the next back](#try-next). |
+| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [keep an invoice link](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit), [save the next invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
+| Next | [Recover from a broken test file in the running app](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
+In a new directory with the [matching CLI](REFERENCE.md#start-from-an-empty-directory), try
+
 ```sh
-GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestInvoiceLinks$' .
+tram new diary
+cd diary
+go tool tram dev
 ```
 
-With the [MySQL and Rails tools](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit), expect the same account, amount and status at each link in Go and Rails. These IDs were supplied by Rails. Now let MySQL assign the next one. In an early trial the [signed Go result](https://pkg.go.dev/database/sql#Result) was negative with no error for the first invoice above the signed limit.
+At `/pages`, expect “Welcome to Tram”. Create an empty `noise_test.go` in the app root, then change the [welcome heading](internal/project/starter/app/views/pages/index.html). After Go reports the empty file, put `package main` in it and refresh. The [last good page](DECISIONS.md#d169-leave-a-large-app-open) can stay on screen until you restart.
 
-Can Go take over one insert and hand the next back to Rails? Use an explicitly unsigned key, overlap two buyers, fail the notification, then save again. Verify the exact links and pending work. Reject a link to the other buyer’s invoice even if the amount matches. Compare [sqlc](DECISIONS.md#d161-keep-the-original-invoice-number) with direct Go inside one transaction. Keep the signed default.
+Can the next refresh show the new heading without another source edit? Try a fix before the failed build returns, a file deletion and a blocked first startup. Keep ordinary test saves quiet and recheck [the cost in a large app](DEV_LOOP.md#leaving-a-large-app-open).
 
 ## Which app goes where
 
