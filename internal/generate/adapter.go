@@ -53,7 +53,17 @@ type Fixtures struct {
 
 func New(t *testing.T) *Session {
  t.Helper()
- s := apptest.New(t, router.New%s)
+ return withFixtures(t, apptest.New(t, router.New%s))
+}
+
+// NewWithSQLCounts enables Response.SQLCalls. Make requests one at a time
+// and keep other work off this test database while a request runs.
+func NewWithSQLCounts(t *testing.T) *Session {
+ t.Helper()
+ return withFixtures(t, apptest.NewWithSQLCounts(t, router.New%s))
+}
+
+func withFixtures(t *testing.T,s *apptest.Session) *Session {
  return &Session{Session: s, fixtures: Fixtures{
   t: t,
   %s}}
@@ -77,6 +87,6 @@ func Last[T any](s *Session, query apptest.LastQuery[T]) T {
  s.fixtures.t.Helper()
  return apptest.Last(s.Session, query)
 }
-`, modelsImport, in.Module+"/db/migrate", setupImport, in.Module+"/internal/router", fields.String(), systems, initializers.String())
+`, modelsImport, in.Module+"/db/migrate", setupImport, in.Module+"/internal/router", fields.String(), systems, systems, initializers.String())
 	return nil
 }

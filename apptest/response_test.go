@@ -41,6 +41,7 @@ func TestOnlyReturnedResponseAcceptsCheckedStatus(t *testing.T) {
 	}
 	const mismatch = "want HTTP 200, got 422"
 	wantFailure(t, mismatch, func() { original.Body() })
+	wantFailure(t, mismatch, func() { original.SQLCalls() })
 	wantFailure(t, mismatch, func() { original.Header("Cache-Control") })
 	wantFailure(t, mismatch, func() { original.AssertHeader("Cache-Control", "no-store") })
 	wantFailure(t, mismatch, func() { original.AssertContains("private") })

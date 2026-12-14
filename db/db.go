@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tramhq/tram/internal/dbopen"
+
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
 )
@@ -119,7 +121,11 @@ func Open(ctx context.Context, name string) (*Database, error) {
 		// a read lock can fail immediately despite the busy timeout.
 		name += "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 	}
-	pool, err := sql.Open(driver, name)
+	open := sql.Open
+	if test, ok := ctx.(dbopen.Context); ok {
+		open = test.Open
+	}
+	pool, err := open(driver, name)
 	if err != nil {
 		return nil, err
 	}

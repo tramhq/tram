@@ -57,6 +57,14 @@ Make requests in turn with `author.Get(path)` and `reader.Post(path, form)`. Eac
 
 After `As`, `Post` supplies the browser’s current token unless you set `_csrf`, so use `FormToken()` only to read a hidden `_csrf` field. `AssertEmailEnqueued(want)` checks that the app queued one matching message and no others.
 
+## Count SQL calls for one request
+
+In a controller test use `s := apptest.NewWithSQLCounts(t)` when you want to check the work behind a page. Use your app’s own `apptest` package. Make a request, check the visible result and read `page.SQLCalls()` from the response. Try one record and a full page. You can create more rows without posting forms. For the [account example](#add-a-feature), pass `s` to `models.Accounts().Create(s, models.AccountParams{Name: "Acme"})` and check the returned error. Adding a lookup for each record should fail the test even if the page looks right.
+
+This counts attempts to query or execute SQL through that test app’s database pool during the request. Make requests one at a time and keep other work off that pool. Setup and the form helper’s separate token request are outside the count. A retry can add calls. One call can still read a whole table. See `go doc github.com/tramhq/tram/apptest.Response.SQLCalls`.
+
+Keep `apptest.New(t)` for ordinary tests. After upgrading Tram, run `go tool tram generate` to refresh the app’s test helpers.
+
 ## Recover from a migration error
 
 Check which version failed. If the command rejected a field before recording its version, correct that migration and rerun `go tool tram db:migrate`. For example, a required title uses `t.String("title").Null(false)`. For deployment, rebuild before retrying `./server migrate`. Earlier successful versions stay applied.

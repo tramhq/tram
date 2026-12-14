@@ -82,6 +82,9 @@ var Routes = route.Map{
 
 	const adapter = "apptest/app_gen.go"
 	plain := files[adapter]
+	if !strings.Contains(plain, "apptest.NewWithSQLCounts(t, router.New)") {
+		t.Error("missing SQL counts without setup")
+	}
 	if strings.Contains(plain, "/db/setup") || strings.Contains(plain, "session:") || !strings.Contains(plain, "apptest.New(t, router.New)") {
 		t.Fatalf("unexpected adapter without setup: %s", plain)
 	}
@@ -96,6 +99,7 @@ var Routes = route.Map{
 	for _, want := range []string{
 		`"test.example/site/db/setup"`,
 		"apptest.New(t, router.New, setup.Systems...)",
+		"apptest.NewWithSQLCounts(t, router.New, setup.Systems...)",
 		"session *apptest.Session",
 		"session: s,",
 	} {

@@ -3,6 +3,7 @@ package controllers_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"example.com/blog/app/models"
@@ -253,4 +254,60 @@ func TestSearchSavedPostsOpenForReplies(t *testing.T) {
 	last.AssertNotContains(routes.PostPath(boundary.ID) + `"`)
 	last.AssertContains(`href="/bookmarks?q=A%2BB&amp;replies=open">Latest`)
 	last.AssertContains(`href="/bookmarks?q=A%2BB">Show all saved posts`)
+}
+
+func TestSavedPostsSQLCalls(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewWithSQLCounts(t)
+	reader := s.LoginAccount("first")
+	browser := s.NewBrowser().As(reader)
+	posts := []models.Post{s.Fixtures().Post("first")}
+	if browser.Fixtures().Post("first").ID != posts[0].ID {
+		t.Fatal("browsers must share the named post")
+	}
+	if err := posts[0].SetSaved(s, reader.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := models.Posts().Create(s, models.PostParams{Title: "Locked story", Body: "Journal", RepliesClosed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(path string) {
+		t.Helper()
+		page := browser.Get(path)
+		if got := strings.Count(page.Body(), "<article>"); got != len(posts) {
+			t.Fatalf("%s got %d articles, want %d", path, got, len(posts))
+		}
+		for _, post := range posts {
+			page.AssertContains(`href="` + routes.PostPath(post.ID) + `">` + post.Title + `</a>`)
+		}
+		// One session lookup and one page of saved posts, regardless of size.
+		if got := page.SQLCalls(); got != 2 {
+			t.Errorf("%s got %d SQL calls with list size %d, want 2", path, got, len(posts))
+		}
+	}
+	checkBoth := func() {
+		t.Helper()
+		check(routes.BookmarksPath())
+		// The newest save must be filtered out before paging.
+		if err := closed.SetSaved(s, reader.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		check(routes.BookmarksPath() + "?replies=open")
+		if err := closed.SetSaved(s, reader.ID, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkBoth()
+	for len(posts) < 20 {
+		post, err := models.Posts().Create(s, models.PostParams{Title: fmt.Sprintf("Story %d", len(posts)+1), Body: "Journal"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := post.SetSaved(s, reader.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		posts = append(posts, post)
+	}
+	checkBoth()
 }

@@ -28,6 +28,7 @@ type Session struct {
 }
 
 type testApp struct {
+	counts   *sqlCounter
 	database *db.Database
 	handler  http.Handler
 	queue    *testQueue
@@ -37,7 +38,11 @@ type testApp struct {
 
 func New(t *testing.T, router func(*db.Database) http.Handler, systems ...db.SystemSchema) *Session {
 	t.Helper()
-	database := NewDatabase(t, systems...)
+	return newSession(t, router, NewDatabase(t, systems...))
+}
+
+func newSession(t *testing.T, router func(*db.Database) http.Handler, database *db.Database) *Session {
+	t.Helper()
 	queue := newTestQueue(t, database)
 	store := &testStore{objects: make(map[string][]byte)}
 	handler := app.WithStorage(app.WithMailQueue(router(database), queue), store)
@@ -168,9 +173,15 @@ func (s *Session) request(handler http.Handler, r *http.Request) Response {
 		r.AddCookie(c)
 	}
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, r)
+	response := Response{t: s.t, rec: rec}
+	if s.counts == nil {
+		handler.ServeHTTP(rec, r)
+	} else {
+		response.calls = s.counts.measure(s, handler, rec, r)
+		response.measured = s.counts.pool == s.database.DB
+	}
 	s.jar.SetCookies(r.URL, rec.Result().Cookies())
-	return Response{t: s.t, rec: rec}
+	return response
 }
 
 // Response page helpers expect HTTP 200 unless called on the result of AssertStatus.
@@ -179,6 +190,8 @@ type Response struct {
 	t             testing.TB
 	rec           *httptest.ResponseRecorder
 	statusChecked bool
+	measured      bool
+	calls         int64
 }
 
 // FormToken reads the first nonempty hidden _csrf input on the page.
