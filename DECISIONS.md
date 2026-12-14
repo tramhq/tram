@@ -2523,6 +2523,12 @@ go -C blog test -count=1 ./testdata/rails_editor -run InterruptedCorrection
 
 The same Rails address led [status](db/status.go) to ask for a supported source, [the reader](db/reader.go) to ask for a filename and [migration](db/output.go) to warn about SQLite files. [Choose once by scheme](db/db.go) before inspecting any SQLite path. Recognize `mysql://` and `mysql2://` so the [diagnostic](REFERENCE.md#check-a-database-url) can name the missing support. Omit the input from that message. A single colon can be part of [a real filename](db/db_test.go). Do not guess the engine from a word like `mysql` in the name.
 
+### Count open invoices for each account
+
+A new maintainer used [one query](internal/check/testdata/mysql/invoices_test.go) for one account and 20. The [call count](#d149-count-sql-calls-for-the-whole-request) stayed flat. The same query could still overstate the number of open invoices. On MySQL 8.4.13 the default comparison matched `OPEN` to `open`. Switching to `utf8mb4_bin` still counted a value with a trailing space.
+
+[Replay three comparisons](internal/check/testdata/mysql/#count-open-invoices). Consider `utf8mb4_0900_bin` for new columns where the application needs exact status values. The tested values also matched with `TEXT` in a separate trial. Before choosing defaults for other fields, test search, sort and unique keys separately. Keep the original application’s comparisons on a handoff. Changing those rules can change which row a lookup finds.
+
 ## D148. Accept a job without a recurring schedule
 
 **Extends [D58](#d58-run-the-editors-digest-on-a-schedule), [D91](#d91-publish-the-reviewed-revision-once) and [D124](#d124-retire-a-schedule-after-the-last-accepted-run).** Publishing a reviewed draft can request an activity digest in the same transaction. The reader of [the action](blog/app/controllers/publications.go) can see where the request originates and what happens if the queue refuses. Leave the daily digest as the default. [Choose publication at startup](REFERENCE.md#queue-a-digest-when-a-draft-is-published).

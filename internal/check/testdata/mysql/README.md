@@ -37,3 +37,23 @@ The [test](rails_test.go) starts its own MySQL server. The [Rails editor](../rai
 4. Return to Rails. Submit 255 copies of `é` followed by a space. Expect a **known loss** in revision 6. Rails reports success but [MySQL drops the extra space](https://dev.mysql.com/doc/refman/8.4/en/char.html). Check both copies against the submitted value. Inspect every history entry and the untouched records, including the hidden draft.
 
 A pass reproduces these hazards. A future Tram writer must preserve what the app accepted or clearly refuse the edit. An app that intentionally trims input should do so explicitly. The test uses Rails through Rack and a small Go handler through `httptest`. It checks two paths. It does not run a Tram reader, route real traffic or transfer ownership of writes.
+
+## Count open invoices
+
+Use the [same Go and server setup](#interrupt-a-migration-and-save-a-reply). From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run OpenInvoices .
+```
+
+A maintainer extended the [account example](../../../../blog/README.md#add-a-feature). The page needed one row per account, including accounts with no open invoices. [Replay the query](invoices_test.go) against four accounts named Acme. Join with `i.status = 'open'` and count `i.id`. The first account starts with two open invoices. Add these four statuses one at a time, keeping the earlier ones.
+
+| Comparison on the new status column | After `OPEN` | After `open` plus a space | After `ópen` | After `o` plus a combining acute accent and `pen` |
+| --- | ---: | ---: | ---: | ---: |
+| Server default `utf8mb4_0900_ai_ci` | 3 | 3 | 4 | 5 |
+| `utf8mb4_bin` | 2 | 3 | 3 | 3 |
+| `utf8mb4_0900_bin` | 2 | 2 | 2 | 2 |
+
+The second account has only a paid invoice, the third has one open invoice and the last has none. Check the IDs in order, every count and the final bytes and account of each invoice. Moving the paid invoice from the second account to the last keeps every count correct while losing the original case.
+
+Only the last row matched the generated application on SQLite and PostgreSQL in this trial. MySQL’s two binary collations differ on [trailing spaces](https://dev.mysql.com/doc/refman/8.4/en/charset-binary-collations.html). The MySQL test uses hand-written tables and a `VARCHAR(255)` status. It does not prescribe how to compare titles, names or columns inherited from Rails.
