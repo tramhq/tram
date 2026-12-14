@@ -55,3 +55,23 @@ func TestTakeoverNeedsFinishedTrial(t *testing.T) {
 		t.Fatal("rejected completed trial")
 	}
 }
+
+func TestRestoredReplyNeedsFinishedTrial(t *testing.T) {
+	const name = "TestRestoredReply"
+	const pass = "\n--- PASS: TestRestoredReply (0.30s)\n"
+	const broken = "missing index caused 2 HTTP 500 responses without saving\n"
+	const repaired = "after repair: earlier form redirects=1, new form redirects=2, one reply, receipt and pending notification each\n"
+	const lost = "missing receipt caused two replies and notifications for one form, earlier mail, job and schedule unchanged\n"
+	const short = "after repair: earlier form redirects=1, new form redirects=1, one reply, receipt and pending notification each\n"
+	for _, log := range []string{
+		pass, broken + repaired + pass, repaired + lost + pass, broken + lost + pass,
+		broken + short + lost + pass, broken + repaired + lost + "--- SKIP: TestRestoredReply (0.00s)\n",
+	} {
+		if pressureFinished(name, log) {
+			t.Fatalf("accepted incomplete restore trial %q", log)
+		}
+	}
+	if !pressureFinished(name, broken+repaired+lost+pass) {
+		t.Fatal("rejected completed trial")
+	}
+}
