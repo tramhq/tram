@@ -74,3 +74,23 @@ GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -r
 In both cases finish the second job and roll back the first. Require the first to be ready again at attempt zero. Retry the blocked publication after releasing the workers. Require exactly one post for each author and one pending job for each notice name.
 
 Releasing the second worker’s lock too early used to pass. The test now verifies that both job rows exist and remain locked before each publication that overlaps the claims. It does not choose candidate IDs, prove fair scheduling or test a running Tram worker.
+
+## Retry a guest reply across the handoff
+
+Use the [same Rails and MySQL setup](#read-a-rails-post-during-two-corrections). From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestReply$' .
+```
+
+A writer saves a comment and a pending notification. A second writer gets the same form after the first response is lost. [The Go test](reply_test.go) and [the Active Record script](reply.rb) run against a fresh MySQL database. First, try inserting a receipt and leaving the original unchanged on a duplicate key. Treat one affected row as permission to save. Each row shows what’s left for that form after the retry.
+
+| First save | Retry | Affected rows on retry | Comments | Notifications |
+| --- | --- | ---: | ---: | ---: |
+| Go | Active Record | 1 | 2 | 2 |
+| Active Record | Go defaults | 0 | 1 | 1 |
+| Active Record | Go with `ClientFoundRows` | 1 | 2 | 2 |
+
+A passing test reproduces both cases of duplication. Then try inserting a unique receipt and checking the original submission on reuse. Require one comment with its original ID and one notification in **both** directions. Changing just the post or just the spelling must conflict. Another form can deliberately say the same thing.
+
+The test uses synthetic form numbers, plain text in the receipts and two small writers. The [blog](../../../../REFERENCE.md#retry-a-guest-reply) uses random IDs and hashes. These attempts run in order. The test does not use a Tram adapter, switch live HTTP traffic, send email or interrupt a commit.
