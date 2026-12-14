@@ -18,10 +18,13 @@ var turboLicense string
 //go:embed assets/integer.js
 var integerSource string
 
+//go:embed assets/submit.js
+var submitSource string
+
 //go:embed assets/streams.js
 var streamsSource string
 
-var serveTurbo = serveModule("turbo.js", "/*\n"+turboLicense+"*/\n"+turboSource+"\n"+integerSource)
+var serveTurbo = serveModule("turbo.js", "/*\n"+turboLicense+"*/\n"+turboSource+"\n"+integerSource+"\n"+submitSource)
 var serveStreams = serveModule("streams.js", streamsSource)
 
 // Keep one URL across upgrades. Revalidate the embedded content so a cached

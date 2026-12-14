@@ -2546,6 +2546,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Retry an accepted reply](REFERENCE.md#retry-an-accepted-reply-after-a-restore) | 517 / 521 | 594 / 612 | 545 / 570 | 610 / 623 | 442 / 460 | 434 / 461 | 3.767 s |
 | [A saved list in two tabs](REFERENCE.md#keep-a-saved-list-open) | 520 / 525 | 628 / 635 | 547 / 555 | 625 / 631 | 439 / 447 | 447 / 453 | 3.718 s |
 | [One reader among many](REFERENCE.md#check-a-private-list-as-other-accounts-grow) | 519 / 538 | 601 / 620 | 550 / 588 | 648 / 687 | 450 / 474 | 460 / 471 | 3.862 s |
+| [Waiting for a confirmation](REFERENCE.md#wait-for-an-invoice-to-appear) | 515 / 519 | 608 / 625 | 546 / 561 | 611 / 632 | 436 / 443 | 448 / 466 | 3.825 s |
 
 ## Trying another generator behind the same HTML
 

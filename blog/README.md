@@ -118,13 +118,15 @@ go tool tram test
 
 Start the server and open `/accounts`. Create an account, then add an invoice on that account’s page. Enter `1250` cents and `draft` for the status. Both fields are required. This account owns invoices. Signing in alone gives no protection to these public forms.
 
+In `app/views/invoices/list.html`, keep the fields, `data-tram-submitting` message and its link inside the form so Turbo can pause edits. If confirmation never arrives, check the linked invoice list before retrying to avoid saving twice.
+
 In [db/migrate](db/migrate/), look for `return m.AddIndex("invoices", "account_id", "id")` in the new scaffold. This helps `account.Invoices().All(ctx)` list invoices in ID order and `Last(ctx)` find the highest ID. `All` still loads every invoice for that account. If an older table lacks the index, add this line in a new migration. See `go doc github.com/tramhq/tram/db.Migrator.AddIndex`.
 
 If the app has no sign-in yet, `go tool tram generate auth` prints the next steps. Existing actions stay public. Protect the write itself with `auth.Require(ctx)`. See `go doc github.com/tramhq/tram/auth`.
 
 For one private row per signed-in account, set the owner from the session and check it on every read and write. In the migration, make the owner column non-null and add a unique index after creating the table, for example `return m.AddUniqueIndex("drafts", "author_id")`. Two tabs can both see an empty form. Let the database enforce the limit and handle the losing save in the app. See `go doc github.com/tramhq/tram/db.Migrator.AddUniqueIndex`.
 
-For a checkbox, `go tool tram generate migration add invoices recurring:boolean` adds a Go `bool` with a false default. [Review and apply the migration](#add-a-column). Permit a checkbox only when visitors may set the value. Set its `value="true"` and let an unchecked box omit the field. For a required yes or no decision, send exactly one `true` or `false`. See `go doc github.com/tramhq/tram/app.Context.FormBool`.
+For a checkbox, `go tool tram generate migration add invoices recurring:boolean` adds a Go `bool` with a false default. [Review and apply the migration](#add-a-column). Add `recurring` to `Permit` only if visitors may set it. To keep the choice after a rejection, add `Recurring bool` to `invoices.Input` and set `Recurring: submitted.Recurring` on each rejection path. Use `<input type="checkbox" name="recurring" value="true"{{ if input.Recurring }} checked{{ end }}>`. An unchecked box omits the field. For a required yes or no decision, send exactly one `true` or `false`. See `go doc github.com/tramhq/tram/app.Context.FormBool`.
 
 For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
 

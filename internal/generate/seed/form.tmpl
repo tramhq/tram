@@ -5,4 +5,5 @@
 [[range .Fields]]  [[if $.Parent]]  [[end]]<label>[[.Label]][[if eq .Column "Text"]]<textarea name="[[.Key]]" rows="4" required>[[if .Refill]]
 {{ input.[[.Name]] }}[[end]]</textarea>[[else]]<input name="[[.Key]]"[[if .Refill]] value="{{ input.[[.Name]] }}"[[end]][[if .Integer]] pattern="[+\-]?[0-9]+" title="Enter a whole number such as -12, 0 or 42." data-tram-integer[[end]] required>[[end]]</label>
 [[end]]  [[if .Parent]]  [[end]]<button>Add [[.SingularLabel]]</button>
-[[if .Parent]]  [[end]]</form>
+[[if .Parent]]    <p data-tram-submitting role="status" tabindex="-1" hidden>Waiting for confirmation. <a data-turbo="false" href="{{ routes.[[.Parent]][[.Collection]]Path(parent.ID) }}" target="_blank" rel="noopener">Check [[.PluralLabel]] in a new tab</a> before trying again.</p>
+  [[end]]</form>

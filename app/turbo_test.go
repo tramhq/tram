@@ -8,7 +8,7 @@ import (
 )
 
 func TestEmbeddedTurbo(t *testing.T) {
-	testModule(t, "/_tram/turbo.js", "/*\n"+turboLicense+"*/\n"+turboSource+"\n"+integerSource)
+	testModule(t, "/_tram/turbo.js", "/*\n"+turboLicense+"*/\n"+turboSource+"\n"+integerSource+"\n"+submitSource)
 }
 
 func TestEmbeddedStreams(t *testing.T) {
