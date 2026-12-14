@@ -2464,3 +2464,11 @@ The [new exercise](DECISIONS.md#d146-leave-room-for-readers-between-batches) run
 | New app | — | — | 452 / 461 | 454 / 469 |
 
 From an empty directory to a saved browser reply took 3.819 seconds with the matching CLI already installed.
+
+## Warm edits during the MySQL experiments
+
+[These trials](DECISIONS.md#d147-keep-mysql-in-production) leave the ordinary app on SQLite. Start with the unchanged app. Run `go run ./internal/check devloop viewloop watchloop` after warming it and `go run ./internal/check benchmark` separately with the matching CLI installed. WSL2, Go 1.27.5. Each cell gives the median / worst milliseconds for five edits on the first run. The final column gives elapsed time from an empty directory to a saved browser reply.
+
+| Trial | Controller | View | Live controller | Live view | New app live controller | New app live view | First reply |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Before adding the optional checks | 540 / 550 | 605 / 620 | 564 / 583 | 622 / 640 | 455 / 465 | 458 / 471 | 3.879 s |
