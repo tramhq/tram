@@ -7,6 +7,7 @@
 //	{{ if len(titles) == 0 }}
 //	  <p>No headlines yet.</p>
 //	{{ else }}
+//	  <h2>Headlines ({{ len(titles) }})</h2>
 //	  <ul>
 //	    {{ for _, title := range titles }}
 //	      <li>{{ title }}</li>
@@ -16,7 +17,7 @@
 //
 // The first line declares a Go function. The layout wraps the page.
 // Use one optional {{ else }} per {{ if }}. Close each if and for with
-// {{ end }}. Ordinary expressions accept strings and int64 values. Tram
+// {{ end }}. Ordinary expressions accept string, int and int64. Tram
 // formats integers in base ten and escapes the text for its HTML context.
 //
 // Run go tool tram generate after editing the HTML. In a controller,
@@ -51,13 +52,17 @@ type Data struct {
 }
 
 // Text converts an ordinary view expression to text before contextual escaping.
-// Exact types keep named strings (including trusted markup) and other numeric
-// types out of ordinary expressions. A bare integer literal defaults to int.
-func Text[T string | int64](value T) string {
-	if n, ok := any(value).(int64); ok {
-		return strconv.FormatInt(n, 10)
+// The constraint accepts aliases and excludes distinct types such as
+// template.HTML. A bare integer literal defaults to int.
+func Text[T string | int | int64](value T) string {
+	switch v := any(value).(type) {
+	case int:
+		return strconv.Itoa(v)
+	case int64:
+		return strconv.FormatInt(v, 10)
+	default:
+		return v.(string)
 	}
-	return any(value).(string)
 }
 
 func (d *Data) Text(s string) { d.values = append(d.values, s) }

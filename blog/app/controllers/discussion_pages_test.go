@@ -32,6 +32,7 @@ func TestEarlierComments(t *testing.T) {
 	}
 	for _, url := range []string{main, path} {
 		page := s.Get(url)
+		page.AssertContains("Showing the latest 25 comments.")
 		page.AssertNotContains("Reply [26]")
 		page.AssertContains("Reply [27]")
 		page.AssertContains("Reply [51]")
@@ -41,6 +42,7 @@ func TestEarlierComments(t *testing.T) {
 	checkEarlier := func() {
 		t.Helper()
 		page := s.Get(links[27])
+		page.AssertNotContains("Showing the latest")
 		page.AssertNotContains("<tram-stream")
 		page.AssertHeader("Cache-Control", "no-store")
 		page.AssertNotContains("<form")
@@ -104,18 +106,22 @@ func TestDiscussionStartsPaging(t *testing.T) {
 			links[i] = fmt.Sprintf("%s?before=%d", path, c.ID)
 		}
 	}
-	reader.Get(main).AssertNotContains("?before=")
+	page := reader.Get(main)
+	page.AssertNotContains("Showing the latest")
+	page.AssertNotContains("?before=")
 	submit := func(i int) {
 		t.Helper()
 		writer.Post(path, apptest.Form{"body": fmt.Sprintf("Reply [%d]", i)}).AssertRedirect(main)
 	}
 	submit(25)
-	page := reader.Get(main)
+	page = reader.Get(main)
+	page.AssertNotContains("Showing the latest")
 	page.AssertContains("Reply [1]")
 	page.AssertContains("Reply [25]")
 	page.AssertNotContains("?before=")
 	submit(26)
 	page = reader.Get(main)
+	page.AssertContains("Showing the latest 25 comments.")
 	page.AssertNotContains("Reply [1]")
 	page.AssertContains("Reply [2]")
 	page.AssertContains("Reply [26]")

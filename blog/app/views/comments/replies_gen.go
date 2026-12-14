@@ -29,30 +29,32 @@ func Replies(postID int64, replies models.Discussion) view.HTML {
 			add3 := data1.Group()
 			var data2 view.Data
 //line replies.html:7
+			data2.Text(view.Text(len(replies.Items)))
+//line replies.html:8
 			data2.Text(view.Text(routes.PostCommentsPath(postID) + "?before=" + replies.NextBefore))
 			add3(data2)
 		}
 		add1(data1)
 	}
 	add4 := data0.Group()
-//line replies.html:10
+//line replies.html:11
 	if len(replies.Items) == 0 && replies.Earlier {
 		var data1 view.Data
 		add4(data1)
 	}
 	add5 := data0.Group()
-//line replies.html:13
+//line replies.html:14
 	if len(replies.Items) == 0 && !replies.Earlier {
 		var data1 view.Data
 		add5(data1)
 	}
 	add6 := data0.Group()
-//line replies.html:16
+//line replies.html:17
 	for _, reply := range replies.Items {
 		var data1 view.Data
-//line replies.html:17
+//line replies.html:18
 		data1.Text(view.Text(reply.Published))
-//line replies.html:17
+//line replies.html:18
 		data1.Text(view.Text(reply.Body))
 		add6(data1)
 	}
@@ -64,7 +66,8 @@ var templateReplies = view.MustParse("replies.html", `<div data-tram-revision="{
     {{range index . 0}}
       <a href="{{index . 0}}">Earlier comments</a>
     {{end}}{{range index . 1}}
-      <a id="earlier-comments" href="{{index . 0}}" target="_blank" rel="noopener" data-turbo="false">Earlier comments (opens in a new tab)</a>
+      <p>Showing the latest {{index . 0}} comments.</p>
+      <a id="earlier-comments" href="{{index . 1}}" target="_blank" rel="noopener" data-turbo="false">Earlier comments (opens in a new tab)</a>
     {{end}}
   {{end}}
   {{range index . 2}}
