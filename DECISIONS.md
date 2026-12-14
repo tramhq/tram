@@ -3072,3 +3072,22 @@ Removing a child with `NO INHERIT` left one parent row and a cached count of two
 Require logged storage for tracked tables and revisions. This adds one catalog lookup per PostgreSQL cache setup for the revision table. The group check reuses the schema lookup. Tram still creates a logged entries table. Losing just the entries cost a miss. In the trial we restored the missing source rows from known inputs, used logged tables, discarded all entries and started fresh readers. When the revision was lost the database still reported zero. A browser holding revision one could ignore a repair until a fresh page load.
 
 See [D67](#d67-share-public-replies-across-readers) and sections 5, 6 and 13.
+
+## D176. Import a discussion in batches
+
+**Keep the row triggers.** [Rails can insert a batch without callbacks](https://api.rubyonrails.org/classes/ActiveRecord/Relation.html#method-i-insert_all-21). [Try the same kind of write](REFERENCE.md#import-replies-while-two-readers-are-watching) on a table the Tram app owns. Both readers saw the committed page without any help from the controller. Neither freshness nor the [total](#d174-count-replies-for-one-author) says that a backdated reply belongs on the first page. Choose how readers reach older conversations before importing them.
+
+**What does one commit buy?** In a PostgreSQL trial we stopped a 30-reply import with a foreign key error in the last group of three. A single transaction left only the original live reply. With ten transactions, 27 imported replies stayed visible too. Retrying just the missing work reached the same 31 bodies in order. The last IDs were 63 and 36. Preserve source identities for retries. [GitLab’s background migrations](https://docs.gitlab.com/development/database/batched_background_migrations/) also have to balance progress and database load.
+
+On WSL2, Go 1.27.5, insert 10,000 short numbered replies for one post. One run per case in fresh app tables. Time in milliseconds from the first begin through the last commit. Checks and setup are outside the interval.
+
+| Database | One statement, no tracking | One with tracking | Ten tracked, one commit | Ten tracked, ten commits |
+| --- | ---: | ---: | ---: | ---: |
+| In-memory SQLite | 13 | 25 | 25 | 25 |
+| Local PostgreSQL 18.7 | 64 | 791 | 826 | 288 |
+
+Changing statement size alone left most of the work. In a separate PostgreSQL trial `EXPLAIN ANALYZE` attributed 711 of 817 ms to the cache trigger, including one revision insert and 9,999 updates. Doubling the replies to 20,000 took 2,920 ms including the app insert. These are observations for one shape of data. An actual guest submission includes more work.
+
+**Could PostgreSQL combine the updates?** A [statement trigger](https://www.postgresql.org/docs/18/sql-createtrigger.html) counted the inserted rows for each post. In a separate trial on one post, one insert of 10,000 replies fell from 1,094 ms to 74 ms. In the plans, 10,000 calls to the cache trigger took 769 ms and the single call took 1.4 ms. A loop of 10,000 individual statements in one transaction took 3.65 s before and 4.06 s after. Single reply results overlapped. The change took an exclusive table lock, the previous installer rejected the new triggers and a direct write to a partition escaped the parent trigger. The current installer rejects partitioned parents. [Restoring the old triggers](#d175-check-what-a-cache-group-can-track) left a stale entry intact. Reconsider for repeated large atomic writes on ordinary tables.
+
+**Did the test read a warm page?** In a fresh blog the first two posts with one reply each used the same [cache slot](cache/fetch.go). Reading the quiet post last evicted the busy one in both stores. A trial returning the old entry at revision 11 then passed. [Read Busy again](blog/testdata/pressure/import_test.go) before the next write and first after it. The same change failed on both databases. Replacing one earlier reply with a duplicate preserved the total and the visible 25. Checking every body caught it. Requiring 15 inserted rows before rollback caught a trial that rolled back nothing. See sections 5, 6 and 13.
