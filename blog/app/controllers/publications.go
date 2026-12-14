@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"example.com/blog/app/jobs"
 	"example.com/blog/app/models"
 	"example.com/blog/app/views/publications"
 	"example.com/blog/routes"
@@ -77,7 +78,13 @@ func (c *PublicationsController) Create(ctx *app.Context, params PublicationPara
 			return err
 		}
 		post, err = models.Posts().Create(tx, draft.PostParams())
-		return err
+		if err != nil {
+			return err
+		}
+		if jobs.DigestTrigger() == jobs.OnPublication {
+			return jobs.EditorDigest.PerformLater(tx)
+		}
+		return nil
 	})
 	var invalid app.Invalid
 	if errors.As(err, &invalid) {

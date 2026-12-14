@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"testing"
 
+	"example.com/blog/app/jobs"
+	"example.com/blog/app/mailers"
 	"example.com/blog/app/models"
 	"example.com/blog/apptest"
 	"example.com/blog/routes"
@@ -137,5 +139,54 @@ func TestPublicationRollsBackOnFailedInsert(t *testing.T) {
 	retry.AssertRedirect(routes.PostPath(post.ID))
 	if post.Body != draft.Body {
 		t.Fatalf("retry did not publish saved body: %+v", post)
+	}
+}
+
+func TestPublicationDigest(t *testing.T) {
+	for _, trigger := range []string{"", "drain", "@daily", "publication"} {
+		t.Run(trigger, func(t *testing.T) {
+			t.Setenv("BLOG_DIGEST_CRON", trigger)
+			s := apptest.New(t)
+			s.As(s.LoginAccount("first"))
+			edit, review := routes.DraftsPath(), routes.PublicationsPath()
+			s.Post(edit, apptest.Form{"revision": "0", "body": "Private"}).AssertRedirect(edit)
+			id := strconv.FormatInt(apptest.Last(s, models.Drafts()).ID, 10)
+			s.Post(review, apptest.Form{"draft_id": id, "revision": "1"}).AssertStatus(http.StatusUnprocessableEntity)
+			s.AssertNoJobEnqueued()
+
+			s.Post(edit, apptest.Form{"revision": "1", "title": "Reviewed", "body": "Public"}).AssertRedirect(edit)
+			form := apptest.Form{"draft_id": id, "revision": "2", "_csrf": s.Get(review).FormToken()}
+			s.Post(review, form).AssertStatus(http.StatusSeeOther)
+			s.Post(review, form).AssertStatus(http.StatusConflict)
+			s.AssertNoEmailEnqueued()
+			if trigger != "publication" {
+				s.AssertNoJobEnqueued()
+				return
+			}
+			s.AssertJobEnqueued(jobs.EditorDigest)
+
+			// The worker sees activity committed after publication, too.
+			s.Post(routes.PostsPath(), apptest.Form{"title": "Later", "body": "Direct post"}).AssertStatus(http.StatusSeeOther)
+			s.PerformEnqueued(jobs.EditorDigest)
+			s.AssertNoJobEnqueued()
+			s.AssertEmailEnqueued(mailers.EditorDigest(models.Activity{Posts: 2, LatestTitle: "Later"}))
+		})
+	}
+}
+
+func TestPublicationRollsBackWhenDigestRejected(t *testing.T) {
+	t.Setenv("BLOG_DIGEST_CRON", "publication")
+	s := apptest.New(t)
+	s.As(s.LoginAccount("first"))
+	path := routes.DraftsPath()
+	s.Post(path, apptest.Form{"revision": "0", "title": "Draft", "body": "Still private"}).AssertRedirect(path)
+	draft := apptest.Last(s, models.Drafts())
+	s.FailJobEnqueues()
+	s.Post(routes.PublicationsPath(), apptest.Form{"draft_id": strconv.FormatInt(draft.ID, 10), "revision": "1"}).AssertStatus(http.StatusInternalServerError)
+	s.AssertNoJobEnqueued()
+	s.AssertNoEmailEnqueued()
+	s.Get(routes.PostsPath()).AssertContains("No posts yet.")
+	if got := apptest.Last(s, models.Drafts()); got != draft {
+		t.Fatal("rejected digest changed the draft")
 	}
 }

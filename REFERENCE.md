@@ -692,6 +692,18 @@ s.PerformEnqueued(jobs.EditorDigest)
 s.AssertNoJobEnqueued()
 ```
 
+### Queue a digest when a draft is published
+
+Leave `BLOG_DIGEST_CRON` unset for the daily 08:00 UTC digest. To send one after each [reviewed publication](blog/app/controllers/publications.go) instead, set `BLOG_DIGEST_CRON=publication` when starting the new blog. A direct post, a draft save and a second submission of the same review add no digest. The worker reads activity when it runs. A later post can appear in that digest. Two publications can produce the same summary.
+
+[Register](blog/main.go) `jobs.OnDemand(blogjobs.EditorDigest)` with `jobs.Serve` to accept explicit requests without a clock. In the transaction that publishes the post, call `jobs.EditorDigest.PerformLater(tx)` and return its error. If the queue refuses, the author still has the draft. [Test this](blog/app/controllers/publications_test.go) with `s.FailJobEnqueues()` before submitting the review.
+
+**Switch all writers together.** Stop serving writes and let in-flight requests finish. Stop the old workers and keep them from restarting. Use the same job name, deployment database and mail settings. Start every instance with the same trigger before resuming writes. A running daily instance can still publish without requesting a digest. A restart with the old setting can take the registration back and cause new publishing requests to fail. Jobs already accepted, including retries from the daily schedule, still run.
+
+To switch back, repeat the stop and restart with the variable unset. An earlier binary rejects `publication`. Restoring the daily clock keeps accepted work. To stop new requests and finish pending work, [drain](#retire-the-daily-digest) instead.
+
+Run `go run ./internal/check authors scheduled` from the repository root with [Chrome and the test databases](#checks). Look for one summary after the two reviews, then the separate checks for recurring and draining work. See [D148](DECISIONS.md#d148-accept-a-job-without-a-recurring-schedule).
+
 ### Test a job without building the web pages
 
 From the repository root run `go -C blog test -count=1 ./app/jobs ./app/models ./app/mailers`. These tests can run while a controller or page is half written. They still need the models and migrations to compile. For a schema change, [regenerate](#check-a-change-before-testing-it) first.
@@ -712,7 +724,7 @@ After repairing the edits, run `go -C blog test -count=1 ./app/controllers -run 
 
 ### Upgrade a worker with pending jobs
 
-For an app using `jobs.Cron` or `jobs.Drain`, [back up](#verify-a-backup) and stop writers, including workers. Run the new app’s migration with [`jobs.Schema`](jobs/schema.go) before serving. For the deployed blog run `./blog migrate` with the deployment database. Building the index can block writes. A mail-only app can still start with the previous queue schema.
+For an app using `jobs.Cron`, `jobs.OnDemand` or `jobs.Drain`, [back up](#verify-a-backup) and stop writers, including workers. Run the new app’s migration with [`jobs.Schema`](jobs/schema.go) before serving. For the deployed blog run `./blog migrate` with the deployment database. Building the index can block writes. A mail-only app can still start with the previous queue schema.
 
 The migration records `tram:jobs:cron:v2` and builds `_tram_jobs_by_name` in one transaction. If interrupted, let it roll back and retry. If the record and the index disagree, keep scheduled workers stopped. Compare the database to a trusted backup and the [index definition](jobs/schema.go). Restore the correct index and history together before retrying. An index with different text comparison rules can be as expensive as a missing one. Keep the data and the earlier index when switching back to a compatible worker. Check whether that version would [restart a retired schedule](#retire-the-daily-digest).
 
@@ -745,7 +757,7 @@ An editor wants the existing deliveries to finish without any more daily runs. D
 
 The command reads the saved deployment state. It cannot tell you if a worker is running. It excludes the development preview and the mail queue. It fails if the job has no stored drain registration. If the count stays above zero, check the worker and fix any failing handler or dependency. Preserve the queued work and retry with the same name.
 
-Starting a version with `jobs.Cron` for that name resumes recurrence. In the blog, starting without `BLOG_DIGEST_CRON=drain` restores the daily schedule. Plan for this before switching binaries. Run `go run ./internal/check scheduled` from the repository root to [rehearse retirement](internal/check/scheduled.go) with synthetic work on both [configured databases](#checks). See [D124](DECISIONS.md#d124-retire-a-schedule-after-the-last-accepted-run).
+Starting a version with `jobs.Cron` for that name resumes recurrence. In the blog, leave `BLOG_DIGEST_CRON` unset to restore the daily schedule. The [publication setting](#queue-a-digest-when-a-draft-is-published) accepts new requests without starting a clock. Plan for this before switching binaries. Run `go run ./internal/check scheduled` from the repository root to [rehearse retirement](internal/check/scheduled.go) with synthetic work on both [configured databases](#checks). See [D124](DECISIONS.md#d124-retire-a-schedule-after-the-last-accepted-run).
 
 ## Save and refresh
 
@@ -1252,7 +1264,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `growth` | [Time a growing app](#time-the-same-edit-as-an-app-grows) with 1 to 128 resources on SQLite. Run separately from other builds. |
 | `related` | [Edit a post with three child collections](#edit-a-post-with-three-child-collections) at 4 to 128 resources on SQLite. Run separately from other builds. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
-| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
+| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go) and [check its digest](internal/check/scheduled.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
@@ -1264,7 +1276,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `backfill` | [Serve guests during an interrupted backfill](#keep-serving-guests-during-a-backfill). Compare no work, batches of 50 and a pause after each commit. |
 | `burst` | [Time one reply behind a burst](#time-one-reply-behind-a-burst). Run separately to compare guest requests, delivery and drain times. |
 | `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
-| `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. |
+| `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. It also drains a retry and restores the daily schedule. |
 | `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
 | `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome and exercises the live edit loop. |
 

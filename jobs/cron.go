@@ -14,22 +14,31 @@ import (
 	"github.com/tramhq/tram/db"
 )
 
-// Schedule registers a recurring or draining job.
+// Schedule registers a recurring, on-demand or draining job.
 type Schedule struct {
 	expression string
 	job        Job
-	draining   bool
+	recurring  bool
 }
 
 // Cron registers a five-field UTC schedule or descriptor such as "@every 2s".
 // Serve validates schedules together before starting any workers.
 func Cron(expression string, job Job) Schedule {
-	return Schedule{expression: strings.TrimSpace(expression), job: job}
+	return Schedule{expression: strings.TrimSpace(expression), job: job, recurring: true}
 }
 
-// Use a value outside the cron grammar so the existing expression checks
-// also fence workers that installed an earlier schedule.
-const drainExpression = "drain"
+// Keep these values outside the cron grammar to fence workers that
+// installed an earlier schedule. Cron must still validate its input.
+const (
+	drainExpression    = "drain"
+	onDemandExpression = "on_demand"
+)
+
+// OnDemand accepts PerformLater calls without scheduling recurring runs.
+// Workers also finish any runs and retries accepted under an earlier schedule.
+func OnDemand(job Job) Schedule {
+	return Schedule{expression: onDemandExpression, job: job}
+}
 
 // Drain keeps processing committed runs and retries while rejecting new
 // PerformLater calls and scheduling no new occurrences. Before switching,
@@ -37,7 +46,7 @@ const drainExpression = "drain"
 // Starting Cron for the same name again resumes scheduling. Queued mail
 // continues independently.
 func Drain(job Job) Schedule {
-	return Schedule{expression: drainExpression, job: job, draining: true}
+	return Schedule{expression: drainExpression, job: job}
 }
 
 type entry struct {
@@ -94,7 +103,7 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 			return nil, errors.New("jobs: duplicate job name")
 		}
 		e := entry{Schedule: s}
-		if !s.draining {
+		if s.recurring {
 			clock, err := parse(s.expression)
 			if err != nil {
 				return nil, err
@@ -109,10 +118,11 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 	pairs := strings.Join(params, ",")
 	p.candidate = q.candidateSQL(pairs, len(p.args))
 	if hasClock {
-		// A draining job can claim old work but must never advance a clock.
+		// All registrations can claim work. Only Cron advances a clock.
 		p.dueSQL = `SELECT name, next_at FROM _tram_schedules
 			WHERE queue = $1 AND (name, expression) IN (VALUES ` + pairs + `)
-			AND expression <> '` + drainExpression + `' AND next_at <= ` + q.now() + `
+			AND expression NOT IN ('` + drainExpression + `', '` + onDemandExpression + `')
+			AND next_at <= ` + q.now() + `
 			ORDER BY next_at, name`
 	}
 	return p, nil
@@ -167,7 +177,7 @@ func (p *pool) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
 	if !ok {
 		return errors.New("jobs: register this job with jobs.Serve before enqueueing it")
 	}
-	if e.draining {
+	if e.expression == drainExpression {
 		return errors.New("jobs: cannot enqueue a draining job")
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO _tram_jobs (queue, name, available_at)
@@ -200,7 +210,7 @@ func (p *pool) install(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(p.entries)) {
 		e := p.entries[name]
 		var next int64
-		if !e.draining {
+		if e.clock != nil {
 			next = e.clock.Next(time.Unix(now, 0).UTC()).Unix()
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO _tram_schedules (queue, name, expression, next_at)

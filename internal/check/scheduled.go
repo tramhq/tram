@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/testdb"
 	"github.com/tramhq/tram/internal/testsmtp"
 )
 
@@ -78,6 +79,7 @@ func (j journal) drainDigest(ctx context.Context) error {
 		return err
 	}
 	const drain = "BLOG_DIGEST_CRON=drain"
+	const wantDigest = "Posts: 1\nReplies: 1\n\nLatest post: " + postTitle
 	remaining := func(want int) error {
 		cmd := command(ctx, j.cwd, j.binary, "digest:remaining")
 		cmd.Env = append(cmd.Env, "DATABASE_URL="+j.database, drain, "ADDR=invalid")
@@ -92,7 +94,7 @@ func (j journal) drainDigest(ctx context.Context) error {
 		return nil
 	}
 	if err := j.run(ctx, delivery, func(_ *server, inbox *testsmtp.Recorder) error {
-		if err := drainedDigest(ctx, inbox, reply); err != nil {
+		if err := receiveDigest(ctx, inbox, reply, wantDigest); err != nil {
 			return err
 		}
 		return remaining(1)
@@ -108,7 +110,7 @@ func (j journal) drainDigest(ctx context.Context) error {
 		return err
 	}
 	if err := j.run(ctx, delivery, func(_ *server, inbox *testsmtp.Recorder) error {
-		if err := drainedDigest(ctx, inbox, ""); err != nil {
+		if err := receiveDigest(ctx, inbox, "", wantDigest); err != nil {
 			return err
 		}
 		// An outstanding scheduled job could hide a stray tick by coalescing.
@@ -127,10 +129,64 @@ func (j journal) drainDigest(ctx context.Context) error {
 		return fmt.Errorf("draining scheduled retry: %w", err)
 	}
 	fmt.Println("Verified queued reply, independent digest and scheduled retry across drain restarts")
+
+	// Clear the check harness's 24-hour override. Bound the next deadline
+	// by database time on either side of a restart that may cross 08:00 UTC.
+	now := "unixepoch()"
+	if d.IsPostgres() {
+		now = "CAST(FLOOR(EXTRACT(EPOCH FROM statement_timestamp())) AS BIGINT)"
+	}
+	var before int64
+	if err := d.QueryRowContext(ctx, "SELECT "+now).Scan(&before); err != nil {
+		return errors.New(testdb.Diagnostic("cannot read database time before digest restart", err))
+	}
+	return j.run(ctx, delivery, func(_ *server, _ *testsmtp.Recorder) error {
+		var ok bool
+		if err := d.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM _tram_schedules WHERE queue = 'smtp' AND name = 'editor_digest'
+			AND expression = '0 8 * * *' AND next_at % 86400 = 8 * 3600
+			AND next_at > $1 AND next_at <= `+now+` + 86400
+		)`, before).Scan(&ok); err != nil {
+			return errors.New(testdb.Diagnostic("cannot check daily digest after drain", err))
+		}
+		if !ok {
+			return errors.New("expected the daily 08:00 UTC digest to resume after drain")
+		}
+		return nil
+	}, "BLOG_DIGEST_CRON=")
+}
+
+func publicationDigest(ctx context.Context, database string, inbox *testsmtp.Recorder, reply string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	const want = "Posts: 3\nReplies: 1\n\nLatest post: Reviewed copy"
+	if err := receiveDigest(ctx, inbox, reply, want); err != nil {
+		return err
+	}
+
+	// Cron accepts explicit runs too. A single delivery cannot rule out
+	// tomorrow's clock or a duplicate waiting for a retry.
+	d, err := db.OpenReader(ctx, database)
+	if err != nil {
+		return errors.New(testdb.Diagnostic("cannot read digest registration", err))
+	}
+	defer d.Close()
+	var ok bool
+	if err := d.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM _tram_schedules WHERE queue = 'smtp' AND name = 'editor_digest'
+		AND expression = 'on_demand' AND next_at = 0
+	) AND NOT EXISTS (SELECT 1 FROM _tram_jobs WHERE queue = 'smtp' AND name = 'editor_digest')
+	  AND NOT EXISTS (SELECT 1 FROM _tram_mail WHERE queue = 'smtp')`).Scan(&ok); err != nil {
+		return errors.New(testdb.Diagnostic("cannot check digest registration and pending work", err))
+	}
+	if !ok {
+		return errors.New("expected on-demand registration, no deadline and no pending digest or mail")
+	}
+	fmt.Println("Verified one activity digest for the reviewed post and no recurring schedule")
 	return nil
 }
 
-func drainedDigest(ctx context.Context, inbox *testsmtp.Recorder, reply string) error {
+func receiveDigest(ctx context.Context, inbox *testsmtp.Recorder, reply, want string) error {
 	gotReply, gotDigest := reply == "", false
 	for !gotReply || !gotDigest {
 		msg, err := inbox.Next(ctx)
@@ -139,7 +195,7 @@ func drainedDigest(ctx context.Context, inbox *testsmtp.Recorder, reply string) 
 		}
 		subject, body, err := readMessage(msg, notifyEditor)
 		if err != nil {
-			return err
+			return errors.New("expected a readable message addressed to the editor")
 		}
 		switch {
 		case subject == notifySubject && !gotReply:
@@ -148,12 +204,12 @@ func drainedDigest(ctx context.Context, inbox *testsmtp.Recorder, reply string) 
 			}
 			gotReply = true
 		case subject == "Tram Journal activity" && !gotDigest:
-			if strings.TrimSpace(body) != "Posts: 1\nReplies: 1\n\nLatest post: "+postTitle {
-				return errors.New("expected digest of the saved post and reply")
+			if strings.TrimSuffix(body, "\n") != want {
+				return errors.New("expected digest of the saved posts and reply")
 			}
 			gotDigest = true
 		default:
-			return errors.New("unexpected or duplicate mail during drain")
+			return errors.New("unexpected or duplicate mail while checking the digest")
 		}
 	}
 	return noMoreMail(ctx, inbox)
@@ -196,7 +252,7 @@ func receiveActivity(ctx context.Context, inbox *testsmtp.Recorder, reply, title
 		}
 		subject, text, err := readMessage(d, notifyEditor)
 		if err != nil {
-			return err
+			return errors.New("expected a readable message addressed to the editor")
 		}
 		switch subject {
 		case notifySubject:
@@ -211,7 +267,7 @@ func receiveActivity(ctx context.Context, inbox *testsmtp.Recorder, reply, title
 			want := "Posts: 2\nReplies: 1\n\nLatest post: " + title
 			text = strings.TrimSuffix(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 			if text != want {
-				return fmt.Errorf("digest body: wanted %q, got %q", want, text)
+				return errors.New("scheduled digest did not match the saved posts and reply")
 			}
 			// A burst on startup alone does not establish recurrence.
 			// Allow delayed deliveries to arrive together and keep waiting.
@@ -222,7 +278,7 @@ func receiveActivity(ctx context.Context, inbox *testsmtp.Recorder, reply, title
 				digests++
 			}
 		default:
-			return fmt.Errorf("unexpected message subject %q", subject)
+			return errors.New("unexpected message subject while waiting for scheduled digests")
 		}
 	}
 	fmt.Println("Verified recurring activity digests without HTTP requests after restart")

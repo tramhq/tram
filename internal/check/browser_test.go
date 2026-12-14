@@ -49,3 +49,9 @@ func TestBrowserStepFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestPublicationDiagnosticPath(t *testing.T) {
+	if !blogPath.MatchString("/publications") || blogPath.MatchString("/publications/private") {
+		t.Fatal("expected only the literal publication path in browser diagnostics")
+	}
+}

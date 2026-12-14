@@ -3,13 +3,23 @@ package apptest
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/jobs"
 )
 
-func (*testQueue) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
+// FailJobEnqueues rejects future jobs for every browser sharing this test app.
+// Previously queued runs remain available to assertions and PerformEnqueued.
+func (s *Session) FailJobEnqueues() {
+	s.queue.failJobs.Store(true)
+}
+
+func (q *testQueue) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
+	if q.failJobs.Load() {
+		return errors.New("apptest: simulated job queue failure")
+	}
 	_, err := tx.ExecContext(ctx, "INSERT INTO _tram_test_jobs (name) VALUES ($1)", name)
 	return err
 }

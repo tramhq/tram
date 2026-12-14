@@ -20,7 +20,7 @@ func TestInvalidSchedulesFailBeforeServing(t *testing.T) {
 	database := open(t, databaseURL(t))
 	work := func(*app.Tx) error { return nil }
 	job := Define("editor_digest", work)
-	for _, expr := range []string{"", "drain", "private-info", "TZ=UTC", "CRON_TZ=UTC 0 8 * * *", "@every -1s", "@every 0s", "@every 1.5s", "0 0 31 2 *",
+	for _, expr := range []string{"", "drain", "on_demand", "publication", "private-info", "TZ=UTC", "CRON_TZ=UTC 0 8 * * *", "@every -1s", "@every 0s", "@every 1.5s", "0 0 31 2 *",
 		"*-10 * * * *", "*-bogus 8 * * *", "5,,30 * * * *", "0 0 , 2 MON", "0 8 *-* * *"} {
 		err := Serve(t.Context(), "invalid", database, http.NotFoundHandler(), Cron(expr, job))
 		if err == nil || !strings.Contains(err.Error(), "cron") || strings.Contains(err.Error(), "private-info") {
@@ -33,6 +33,9 @@ func TestInvalidSchedulesFailBeforeServing(t *testing.T) {
 		{Cron("@every 2s", Define("digest", nil))},
 		{Cron("@every 2s", Define("bad name", work))},
 		{Cron("@every 2s", job), Cron("@daily", job)},
+		{OnDemand(Job{})},
+		{OnDemand(job), Drain(job)},
+		{Cron("@daily", job), OnDemand(job)},
 		{Drain(Job{})},
 		{Drain(job), Drain(job)},
 		{Cron("@daily", job), Drain(job)},
@@ -274,6 +277,7 @@ func TestIdleClockPoll(t *testing.T) {
 	retired := Drain(Define("retired", work))
 	p := start(t, q, retired, Cron("@daily", Define("first", work)), Cron("@weekly", Define("second", work)))
 	draining := start(t, q, retired)
+	manual := start(t, q, OnDemand(Define("manual", work)))
 	exec(t, database, "UPDATE _tram_schedules SET next_at = 4102444800 WHERE expression <> 'drain'")
 	// databaseURL uses a file for SQLite, so closing connections preserves
 	// the database. With no idle connections, each standalone query closes
@@ -289,6 +293,7 @@ func TestIdleClockPoll(t *testing.T) {
 	}
 	check(p, 1)
 	check(draining, 0)
+	check(manual, 0)
 }
 
 func TestRejectedOccurrenceDoesNotBlockOtherSchedules(t *testing.T) {
@@ -387,5 +392,61 @@ func TestTickStopsAtBusySQLiteWriter(t *testing.T) {
 	must(t, p.tick(ctx))
 	if integer(t, database, "SELECT count(*) FROM _tram_jobs") != 2 {
 		t.Fatal("lost work after releasing the writer")
+	}
+}
+
+func TestOnDemandKeepsAcceptedRunsWithoutAClock(t *testing.T) {
+	ctx := t.Context()
+	database := open(t, databaseURL(t))
+	must(t, db.Migrate(ctx, "", Schema))
+	q := queue{database, mailQueue}
+	digest := Define("digest", func(tx *app.Tx) error { return message("digest").DeliverLater(tx) })
+	other := Define("other", func(tx *app.Tx) error { return message("other").DeliverLater(tx) })
+	daily := start(t, q, Cron("@daily", digest))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
+	must(t, daily.tick(ctx))
+	exec(t, database, "UPDATE _tram_jobs SET available_at = 9000000000, attempts = 1")
+	enqueue := func(p *pool) error {
+		tx, err := database.BeginTx(ctx, nil)
+		must(t, err)
+		defer tx.Rollback()
+		if err := digest.PerformLater(app.NewTx(ctx, tx, p)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	must(t, enqueue(daily))
+	current := start(t, q, OnDemand(digest), Cron("@every 24h", other))
+	if err := enqueue(daily); err == nil {
+		t.Fatal("obsolete producer still accepted a digest")
+	}
+	if err := daily.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("obsolete worker claim: %v", err)
+	}
+	must(t, enqueue(current))
+	exec(t, database, "UPDATE _tram_schedules SET next_at = 0")
+	must(t, daily.tick(ctx))
+	must(t, current.tick(ctx))
+	for range 3 {
+		must(t, current.perform(ctx))
+	}
+	if integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject = 'digest'") != 2 ||
+		integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject = 'other'") != 1 ||
+		integer(t, database, "SELECT count(*) FROM _tram_jobs WHERE scheduled AND attempts = 1 AND available_at = 9000000000") != 1 {
+		t.Fatal("lost explicit or scheduled work, or ran retry early")
+	}
+	restarted := start(t, q, OnDemand(digest))
+	exec(t, database, "UPDATE _tram_jobs SET available_at = 0")
+	must(t, restarted.perform(ctx))
+	must(t, restarted.tick(ctx))
+	must(t, daily.tick(ctx))
+	must(t, current.tick(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 ||
+		integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject = 'digest'") != 3 {
+		t.Fatal("lost delayed digest or scheduled an extra one")
+	}
+	start(t, q, Drain(digest))
+	if err := enqueue(restarted); err == nil {
+		t.Fatal("on-demand producer still accepted a digest during drain")
 	}
 }

@@ -59,7 +59,7 @@ func browserStepFailure(tab context.Context, start time.Time, step string, err e
 // These forms navigate the whole page. A visible field can appear before
 // navigation finishes. Keep the final document status for failed checks,
 // but never print a browser error, form values or an untrusted redirect.
-var blogPath = regexp.MustCompile(`^/(sessions|passwords|password_resets|posts(/[1-9][0-9]*(/attachments)?)?)?$`)
+var blogPath = regexp.MustCompile(`^/(sessions|passwords|password_resets|publications|posts(/[1-9][0-9]*(/attachments)?)?)?$`)
 
 func submitForm(tab context.Context, step string, next chromedp.CSS, actions ...chromedp.Action[chromedp.Void]) error {
 	start := time.Now()
