@@ -877,6 +877,36 @@ Tram defaults to one connection on SQLite. In [the blog trial](DECISIONS.md#d166
 
 Use a writable database for `jobs.Serve`. A scheduled worker refuses a connection reporting read-only mode. Passing that check cannot prove future writes will succeed.
 
+### Read a story while replies wait
+
+```sh
+go run ./internal/check queued
+```
+
+Run from the repository root on SQLite and [optionally PostgreSQL](#checks). The [check](blog/testdata/pressure/queued_test.go) holds a title correction open. Four replies need the same story. One occupies the server’s only writable connection and three wait for it. Look for two full story pages and the list within two seconds each, all with the previous title. After commit, look for the new title and exactly four replies, receipts and queued notifications even after four retries. No mail leaves the app.
+
+**Give known reads a connection.** For a blog with a memory cache and an explicit SQLite filename, try this in [main.go](blog/main.go) after opening the database and storage. Import the app’s `routes` package. Replace the router and cache setup. Keep `jobs.Serve` on `database`.
+
+```go
+reader, err := db.OpenReader(ctx, os.Getenv("DATABASE_URL"))
+if err != nil {
+    return err
+}
+defer reader.Close()
+reader.SetMaxOpenConns(1)
+
+pages := cache.WithStore(router.New(reader), cache.Memory())
+mux := http.NewServeMux()
+mux.Handle("GET "+routes.PostPattern, pages)
+mux.Handle("GET "+routes.PostsPattern, pages)
+mux.Handle("/", cache.WithStore(router.New(database), cache.Memory()))
+handler := app.WithStorage(mux, store)
+```
+
+Use the same existing regular file throughout. Skip this for `:memory:` and URI names. The [test server](blog/testdata/pressure/service_test.go) also caps the writable pool at one on PostgreSQL to expose the wait.
+
+**Check both routes as a guest and an author.** A [Go GET pattern](https://pkg.go.dev/net/http#ServeMux) also matches HEAD. Recheck any new matching route or change that could write. Keep the sign-in page on the writer because it can start a session. Keep the live comments connection and submissions on the same router for local updates. Each router has its own cache. A [database cache](DECISIONS.md#d167-keep-two-pages-readable-while-replies-wait) can need a write even on a GET. To revert, go back to one router and remove the reader. No migration.
+
 ### Keep unrelated schedules moving
 
 From the repository root, try the same two databases as above.
@@ -1561,7 +1591,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 
 | Name | What it checks |
 | --- | --- |
-| `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. Rehearses both restores below. |
+| `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. Rehearses both restores and runs `queued` below. |
 | `d3` | Confirms a stale field breaks compilation, then introduces a syntax error. Detects a stale view without touching it. Checks failed migration, deleted outputs, byte-for-byte regeneration, recovery from a broken view, a no-op migration, a working build and a failing app test through the CLI. [Both migration commands](internal/check/refusal.go) must leave an untracked app table, its row and the generated files untouched. |
 | `cgo` | Builds with cgo disabled, checks the executable metadata and exercises migration, forms and both discussion views from the standalone binary. On Linux it [stops the server during a reply](internal/check/shutdown.go) and checks the saved reply after restart. |
 | `devloop` | Times five controller saves through the changed HTTP response. Every Linux sample must be under one second. For a slow controller or view edit, [read the build breakdown](DECISIONS.md#account-for-time-after-linking). |
@@ -1582,6 +1612,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `phase3` | [Check both caches and the generated container](#verify-live-updates-and-container-replacement). Run explicitly or in the reference CI job. |
 | `phase2` | [Check the whole blog](#check-the-whole-blog) with both engines. Run explicitly or in the reference CI job. |
 | `notifications` | [The delivery check](internal/check/notifications.go) saves a reply, stops the binary, starts a local mail receiver and checks delivery from the restarted binary. Tests the development preview on the same database. |
+| `queued` | [Read a story and the list while four replies wait](#read-a-story-while-replies-wait). Check both connection limits and retry every form after commit. |
 | `backfill` | [Serve guests during an interrupted backfill](#keep-serving-guests-during-a-backfill). Compare no work, batches of 50 and a pause after each commit. |
 | `burst` | [Time one reply behind a burst](#time-one-reply-behind-a-burst). Run separately to compare guest requests, delivery and drain times. |
 | `copies` | [Compare one to eight mail senders](#compare-mail-senders-on-postgresql) and the cost to the app and database. Requires a dedicated PostgreSQL test database. |
@@ -1591,7 +1622,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
 | `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome, [holds a confirmation in flight](#wait-for-an-invoice-to-appear) after timing the first save and exercises the live edit loop. |
 
-Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `takeover`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. The `copies` check runs on PostgreSQL alone. Each PostgreSQL session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
+Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `queued`, `pressure`, `takeover`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. The `copies` check runs on PostgreSQL alone. Each PostgreSQL session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
 
 `go run ./internal/check consumer` uses a temporary file proxy and an isolated module cache. Public dependencies may need downloading. Both test versions use this framework revision. Only the second CLI imports an extra package. The test checks the app acquires the new dependency before using that CLI. Before a public release, [section 4](VISION.md#4-the-reference-app-the-golden-path-executable) still requires a separate app to exercise real versions.
 

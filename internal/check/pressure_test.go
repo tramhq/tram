@@ -94,3 +94,23 @@ func TestRestoredAccountNeedsFinishedTrial(t *testing.T) {
 		t.Fatal("rejected completed account trial")
 	}
 }
+
+func TestQueuedRepliesNeedsFinishedTrial(t *testing.T) {
+	const name = "TestQueuedReplies"
+	const pass = "\n--- PASS: TestQueuedReplies (0.20s)\n"
+	const read = "read 2 story pages and the list within 2s each while one reply held the connection and three waited\n"
+	const saved = "verified 4 replies, receipts and pending notifications after 0 retries\n"
+	const retried = "verified 4 replies, receipts and pending notifications after 4 retries\n"
+	for _, log := range []string{
+		pass, read + saved + pass, read + retried + pass, saved + retried + pass,
+		read + saved + retried + "--- SKIP: TestQueuedReplies (0.00s)\n",
+		read + saved + "verified 4 replies, receipts and pending notifications after 3 retries" + pass,
+	} {
+		if pressureFinished(name, log) {
+			t.Fatalf("accepted incomplete trial %q", log)
+		}
+	}
+	if !pressureFinished(name, read+saved+retried+pass) {
+		t.Fatal("rejected completed trial")
+	}
+}
