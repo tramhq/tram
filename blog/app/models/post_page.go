@@ -54,21 +54,34 @@ func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
 		return "$" + strconv.Itoa(len(args))
 	}
 	var filters []string
-	order := "id"
+	position := "id"
+	var owner, account string
 	if list.readerID != "" {
 		query = `SELECT posts.id, posts.title, posts.created_at, bookmarks.id AS bookmark_id
 			FROM bookmarks JOIN posts ON posts.id = bookmarks.post_id`
-		order = "bookmarks.id"
-		filters = append(filters, "bookmarks.reader_id = "+bind(list.readerID))
+		position = "bookmarks.id"
+		owner, account = "bookmarks.reader_id", bind(list.readerID)
 	} else if list.authorID != "" {
-		filters = append(filters, "author_id = "+bind(list.authorID))
+		owner, account = "author_id", bind(list.authorID)
+	}
+	order := position + " DESC"
+	if owner != "" {
+		if filter.Before == 0 {
+			// With equality PostgreSQL can walk everyone's newest IDs first.
+			// A one-account range keeps both index columns in the order.
+			filters = append(filters, owner+" BETWEEN "+account+" AND "+account)
+			order = owner + " DESC, " + order
+		} else {
+			// Equality lets SQLite seek directly to this account's cursor.
+			filters = append(filters, owner+" = "+account)
+		}
 	}
 	if filter.OpenRepliesOnly {
 		filters = append(filters, "posts.replies_closed = FALSE")
 	}
 	if filter.Before != 0 {
 		// Compare positions directly so a removal or re-save cannot move an older link.
-		filters = append(filters, order+" < "+bind(filter.Before))
+		filters = append(filters, position+" < "+bind(filter.Before))
 	}
 	if filter.TitleContains != "" {
 		// Removing a literal substring changes the title only if it occurs.
@@ -78,7 +91,7 @@ func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
 	if len(filters) > 0 {
 		query += " WHERE " + strings.Join(filters, " AND ")
 	}
-	query += " ORDER BY " + order + " DESC LIMIT " + strconv.Itoa(size+1)
+	query += " ORDER BY " + order + " LIMIT " + strconv.Itoa(size+1)
 	rows, err := ctx.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return PostPage{}, err

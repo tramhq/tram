@@ -3,6 +3,7 @@ package testdb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -80,4 +81,28 @@ func (r *Read) Explain(t *testing.T, postgres bool) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// PostgresSharedBlockAccesses replays the last query. The root includes its
+// children. A block accessed more than once counts each time.
+func (r *Read) PostgresSharedBlockAccesses(t *testing.T) int64 {
+	t.Helper()
+	const prefix = "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) "
+	var raw []byte
+	if err := r.Executor.QueryRowContext(r, prefix+r.query, r.args...).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var result []struct {
+		Plan struct {
+			Hits  *int64 `json:"Shared Hit Blocks"`
+			Reads *int64 `json:"Shared Read Blocks"`
+		}
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 1 || result[0].Plan.Hits == nil || result[0].Plan.Reads == nil {
+		t.Fatal("expected one PostgreSQL plan with shared block hit and read counts")
+	}
+	return *result[0].Plan.Hits + *result[0].Plan.Reads
 }
