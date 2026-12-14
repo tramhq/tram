@@ -7,5 +7,5 @@ import (
 )
 
 func discussion(post models.Post, replies models.Discussion) view.HTML {
-	return comments.Discussion(post, replies, "", "")
+	return comments.Discussion(post, replies, comments.ReplyForm{})
 }

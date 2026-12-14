@@ -28,7 +28,9 @@ func TestCloseAndReopenReplies(t *testing.T) {
 	page := routes.PostPath(post.ID)
 	comments := routes.PostCommentsPath(post.ID)
 	settings := routes.PostReplySettingsPath(post.ID)
-	s.Get(page).AssertContains("Add comment")
+	open := s.Get(page)
+	open.AssertContains("Add comment")
+	id := replyID(t, open.Body())
 	s.As(author).Get(page).AssertContains(`href="` + settings + `"`)
 	closePage := s.Get(settings)
 	closePage.AssertHeader("Cache-Control", "no-store")
@@ -53,7 +55,8 @@ func TestCloseAndReopenReplies(t *testing.T) {
 	}
 
 	const draft = "A late </textarea><script>alert(1)</script> & more"
-	rejected := s.Post(comments, apptest.Form{"body": draft, "closed": "false"}).AssertStatus(http.StatusConflict)
+	form := apptest.Form{"body": draft, "closed": "false", "reply_id": id}
+	rejected := s.Post(comments, form).AssertStatus(http.StatusConflict)
 	rejected.AssertHeader("Cache-Control", "no-store")
 	rejected.AssertContains(`<turbo-frame id="comments"`)
 	rejected.AssertContains(original.Body)
@@ -79,7 +82,7 @@ func TestCloseAndReopenReplies(t *testing.T) {
 	s.Post(settings, apptest.Form{"closed": "false", "_csrf": reopen.FormToken()}).AssertRedirect(page)
 	s.Post(routes.SignOutsPath(), nil).AssertRedirect("/")
 	s.Get(page).AssertContains("Add comment")
-	s.Post(comments, apptest.Form{"body": draft}).AssertRedirect(page)
+	s.Post(comments, form).AssertRedirect(page)
 	s.AssertEmailEnqueued(mailers.CommentNotification(post, apptest.Last(s, post.Comments())))
 }
 

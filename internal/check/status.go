@@ -72,6 +72,7 @@ func checkStatus(ctx context.Context, dir, tram, url string, empty bool) error {
 		"2026121301_keep_comment_ids",
 		"2026121302_index_comments_by_post",
 		"2026121303_keep_post_ids",
+		"2026121401_reply_receipts",
 	} {
 		fmt.Fprintf(&want, "%s %q\n", state, version)
 	}

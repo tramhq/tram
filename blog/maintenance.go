@@ -6,13 +6,14 @@ import (
 	"strconv"
 	"strings"
 
+	"example.com/blog/app/models"
 	"example.com/blog/app/views/comments"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/db"
 )
 
 const downtime = "The journal is down for maintenance."
-const unsavedReply = downtime + " Your reply was not saved. Copy it before leaving this page."
+const unsavedReply = downtime + " This attempt did not save your reply. Copy it before leaving this page."
 
 func maintenance(w http.ResponseWriter, r *http.Request) {
 	mediaType, message := "text/plain", downtime+" Please try again later."
@@ -36,7 +37,16 @@ func maintenance(w http.ResponseWriter, r *http.Request) {
 // A native submission leaves the page. Return only the guest reply.
 func replyCopy(w http.ResponseWriter, r *http.Request) string {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	if r.ParseForm() != nil || len(r.PostForm) != 1 || len(r.PostForm["body"]) != 1 {
+	if r.ParseForm() != nil || len(r.PostForm["body"]) != 1 {
+		return ""
+	}
+	if ids, ok := r.PostForm["reply_id"]; ok {
+		if len(ids) != 1 || !models.ValidReplyID(ids[0]) {
+			return ""
+		}
+		r.PostForm.Del("reply_id")
+	}
+	if len(r.PostForm) != 1 {
 		return ""
 	}
 	draft := r.PostForm.Get("body")

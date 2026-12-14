@@ -84,7 +84,7 @@ func liveReplySettings(owner, post, comments *reader) error {
 		if err := c.r.sees(previous, accepted); err != nil {
 			return err
 		}
-		if err := c.r.seesDrafts(c.want); err != nil {
+		if err := c.r.seesClosedDrafts(c.want); err != nil {
 			return err
 		}
 	}
@@ -99,7 +99,7 @@ func liveReplySettings(owner, post, comments *reader) error {
 		if err := c.r.sees(previous, accepted, reply); err != nil {
 			return err
 		}
-		if err := c.r.seesDrafts(c.want); err != nil {
+		if err := c.r.seesClosedDrafts(c.want); err != nil {
 			return err
 		}
 		if err := c.r.checkMessages(); err != nil {
@@ -107,7 +107,7 @@ func liveReplySettings(owner, post, comments *reader) error {
 		}
 	}
 	fmt.Println("Verified closed replies, preserved drafts on both pages and live replies after reopening")
-	return nil
+	return liveRetry(post, comments, previous, accepted, reply)
 }
 
 // Pause the real conflict response while the reader keeps typing.
@@ -130,17 +130,24 @@ func (r *reader) rejectWhileEditing(path, original, latest string) error {
 	return err
 }
 
+func (r *reader) seesClosedDrafts(drafts []string) error {
+	if err := r.eval(`if (!discussion.frame.innerText.includes("Replies are closed."))
+		throw Error("expected a closed discussion")`); err != nil {
+		return err
+	}
+	return r.seesDrafts(drafts)
+}
+
 func (r *reader) seesDrafts(drafts []string) error {
 	want, _ := json.Marshal(drafts)
 	return r.eval(`
 		const frame = discussion.frame;
 		if (document.querySelector('a[href$="/reply_settings"],input[name=_csrf]'))
 			throw Error("guest received private controls");
-		if (frame.querySelector("form") || !frame.innerText.includes("Replies are closed."))
-			throw Error("expected a closed discussion");
+		if (frame.querySelector("form")) throw Error("unexpected reply form");
 		const fields = [...frame.querySelectorAll("textarea")];
 		if (fields.some(field => !field.readOnly || field.form))
-			throw Error("closed discussion offered an editable or submittable draft");
+			throw Error("expected a read-only draft outside a form");
 		const visible = fields.filter(field => field.getClientRects().length);
 		const want = ` + string(want) + `;
 		if (visible.length !== want.length || visible.some((field,i) => field.value !== want[i]))

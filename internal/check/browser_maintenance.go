@@ -148,7 +148,7 @@ func tryPausedReply(guest *reader) error {
 		const d = discussion;
 		const warnings = d.frame.querySelectorAll("[role=alert]");
 		if (warnings.length !== 1 || !warnings[0].getClientRects().length ||
-		    !/not saved/i.test(warnings[0].innerText) || !/copy/i.test(warnings[0].innerText))
+		    !/this attempt did not save your reply/i.test(warnings[0].innerText) || !/copy/i.test(warnings[0].innerText))
 			throw Error("expected one visible warning to copy the unsaved reply");
 		const rect = warnings[0].getBoundingClientRect();
 		if (Math.max(rect.top, 0) >= Math.min(rect.bottom, innerHeight) ||

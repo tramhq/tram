@@ -2498,3 +2498,14 @@ The [saved list](REFERENCE.md#count-sql-calls-on-a-page) made two driver calls w
 | New app | — | — | 450 / 460 | 454 / 459 |
 
 From an empty directory to a saved browser reply took 4.028 seconds with the matching CLI already installed.
+
+## Retrying a guest reply
+
+The [browser check](REFERENCE.md#retry-a-guest-reply) sends one form twice and the same words on a fresh form. The retry adds no comment or notification. The blog stores an extra row per accepted form. New projects keep their original scaffold. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 529 / 539 | 604 / 606 | 559 / 591 | 630 / 636 |
+| New app | — | — | 438 / 452 | 447 / 476 |
+
+From an empty directory to a saved browser reply took 3.752 seconds with the matching CLI already installed.
