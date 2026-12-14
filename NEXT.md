@@ -9,21 +9,21 @@
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a guest reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
-| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep every Rails invoice address on MySQL](#try-next). |
+| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [keep an invoice link](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
+| Next | [Save a second story after a restore](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Follow the [local MySQL setup](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply). Start with an [existing account](internal/check/testdata/mysql/#count-open-invoices).
-
 ```sh
-GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestOpenInvoices$' .
+go run ./internal/check restoreguest
 ```
 
-Expect the same Go count to give different answers for `OPEN` depending on the column comparison. Now hand one invoice history to a Go reader and back to Rails. Compare the usual signed key with a table that explicitly uses `BIGINT UNSIGNED`. On the latter, a trial starting at the largest signed ID silently hid 21 of 62 invoices.
+Expect the [restored blog](REFERENCE.md#retry-an-accepted-reply-after-a-restore) to reject a write without the reply index, accept one after repair and duplicate a reply if the receipt alone is missing.
 
-Try an older link across `9223372036854775808`. Check the exact invoice and account on both sides of the handoff. Try [sqlc and Atlas](DECISIONS.md#d154-choose-what-tram-must-maintain) against the real table. A missing invoice, a rounded link or a changed Rails record rules out switching that read.
+Now resume an author’s draft on a disposable restore. Have a reader save a second story. Adding one extra unique index on `bookmarks(reader_id)` broke that second save in a trial with all migrations and expected indexes present. The reply still worked.
+
+Can we catch this **before** taking traffic? Compare the [app check](blog/testdata/pressure/restore_test.go) with [Atlas](DECISIONS.md#d154-choose-what-tram-must-maintain) against a fresh replay on the same engine. A check that blesses the extra constraint or rejects an equivalent working index needs another look.
 
 ## Which app goes where
 
