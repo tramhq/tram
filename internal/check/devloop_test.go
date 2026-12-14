@@ -156,3 +156,17 @@ func TestSlowBuildInstall(t *testing.T) {
 		})
 	}
 }
+
+func TestReportPreservesEachMiss(t *testing.T) {
+	err := controllerEdit.report([]time.Duration{time.Second + 1, time.Second - 1, time.Second})
+	if runtime.GOOS != "linux" {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), "save 1, 1.000000001s") ||
+		strings.Contains(err.Error(), "save 2") || !strings.Contains(err.Error(), "save 3, 1s") {
+		t.Fatalf("expected both misses in save order with original durations, got %v", err)
+	}
+}

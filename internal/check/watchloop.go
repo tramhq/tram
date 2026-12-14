@@ -81,10 +81,14 @@ func withDev(ctx context.Context, dir, tram string, env []string, check func(con
 	return check(ctx, s, log.Name())
 }
 
-func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log string) error {
+func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log string) (err error) {
 	var timing error
+	var target edit
+	var totals []time.Duration
+	// Preserve completed saves even if a later request or repair fails.
+	defer func() { err = errors.Join(timing, target.report(totals), err) }()
 	var controllerHeading string
-	for _, target := range []edit{controllerEdit, viewEdit} {
+	for _, target = range []edit{controllerEdit, viewEdit} {
 		file := filepath.Join(dir, target.file)
 		original, err := target.read(file)
 		if err != nil {
@@ -94,7 +98,6 @@ func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log st
 			return err
 		}
 		fmt.Println("tram dev save to HTTP:", target.file, "(first save by rename)")
-		var totals []time.Duration
 		var lastHeading string
 		for i := range 5 {
 			changed, want := target.change(original)
@@ -144,6 +147,7 @@ func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log st
 			}
 		}
 		timing = errors.Join(timing, target.report(totals))
+		totals = nil
 		if target == controllerEdit {
 			controllerHeading = lastHeading
 			continue
@@ -152,18 +156,18 @@ func (c liveCheck) checkSaves(ctx context.Context, dir string, s *server, log st
 		// A fresh view can still be running with a stale controller.
 		body, err := s.page(ctx, "/posts")
 		if err != nil {
-			return errors.Join(timing, err)
+			return err
 		}
 		for _, want := range []string{controllerHeading, lastHeading} {
 			if !strings.Contains(body, want) {
-				return errors.Join(timing, fmt.Errorf("GET /posts after view saves: wanted %q", want))
+				return fmt.Errorf("GET /posts after view saves: wanted %q", want)
 			}
 		}
 		if c.checkRename {
-			return errors.Join(timing, s.renameView(ctx, file, original, log))
+			return s.renameView(ctx, file, original, log)
 		}
 	}
-	return timing
+	return nil
 }
 
 // Match the one successful reload inside this save, even after a failed
@@ -206,18 +210,24 @@ func slowLiveSave(log string, save, written, end time.Time) string {
 }
 
 func (s *server) awaitHeading(ctx context.Context, want string, starting bool) error {
+	if !starting {
+		return s.awaitText(ctx, "/posts", want)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	// Opening the announced URL must work on the first request. Only an
 	// edit can legitimately serve the previous heading while it rebuilds.
-	if starting {
-		if err := s.get(ctx, "/posts", want); err != nil {
-			return fmt.Errorf("first request to the announced URL: %w", err)
-		}
-		return nil
+	if err := s.get(ctx, "/posts", want); err != nil {
+		return fmt.Errorf("first request to the announced URL: %w", err)
 	}
+	return nil
+}
+
+func (s *server) awaitText(ctx context.Context, path, want string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	for {
-		body, err := s.page(ctx, "/posts")
+		body, err := s.page(ctx, path)
 		if err != nil {
 			return err
 		}

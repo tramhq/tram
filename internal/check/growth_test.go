@@ -87,3 +87,45 @@ func TestGrowthFiles(t *testing.T) {
 		t.Fatalf("snapshot %v, %v", got, err)
 	}
 }
+
+func TestRelatedFamilies(t *testing.T) {
+	tables := map[string][]schema.Column{"posts": {{Name: "id"}}}
+	for _, child := range []string{"comments", "bookmarks", "reviews"} {
+		tables[child] = []schema.Column{{Name: "post_id", References: "posts"}}
+	}
+	check := func(n int) error {
+		dump, err := schema.Encode(tables)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return checkFamilies(string(dump), n, []string{""})
+	}
+	if err := check(4); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(32); err == nil {
+		t.Fatal("accepted an undersized app")
+	}
+	tables["reviews"][0].References = ""
+	if err := check(4); err == nil || !strings.Contains(err.Error(), "reviews") {
+		t.Fatalf("expected missing review reference, got %v", err)
+	}
+}
+
+func TestRelatedRequiresEachCreateTest(t *testing.T) {
+	const passes = `=== RUN   TestCreatePost31
+--- PASS: TestCreatePost31 (0.01s)
+--- PASS: TestCreateComment31 (0.01s)
+--- PASS: TestCreateReview31 (0.01s)
+--- PASS: TestCreateBookmark31 (0.01s)
+`
+	check := func(out string) error { return checkCreateTests([]byte(out), []string{"31"}) }
+	if err := check(passes); err != nil {
+		t.Fatal(err)
+	}
+	for _, replacement := range []string{"SKIP: TestCreateReview31", "PASS: TestCreateReview", "PASS: TestCreateReview310"} {
+		if err := check(strings.Replace(passes, "PASS: TestCreateReview31", replacement, 1)); err == nil || !strings.Contains(err.Error(), "TestCreateReview31") {
+			t.Errorf("accepted replacement %q or wrong error: %v", replacement, err)
+		}
+	}
+}

@@ -1209,6 +1209,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
 | `watchtrace` | Run separately to [break down a live build](DECISIONS.md#trace-a-running-build) on each save. Recording Go’s action graph adds work. Regular checks and app builds leave it off. |
 | `growth` | [Time a growing app](#time-the-same-edit-as-an-app-grows) with 1 to 128 resources on SQLite. Run separately from other builds. |
+| `related` | [Edit a post with three child collections](#edit-a-post-with-three-child-collections) at 4 to 128 resources on SQLite. Run separately from other builds. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
@@ -1242,6 +1243,18 @@ Each app starts with Post, then adds unrelated scaffolds to reach 1, 8, 32, 64 o
 The second change adds an integer reading time. After adding the migration, only the schema dump and the generated Post model should change. The check compares the complete schema and reads back a value above the 32-bit range. It times a focused controller test after migration and again with unchanged sources. Those times describe a different cost from a warm HTTP edit. See [the measurements](DEV_LOOP.md#growing-one-generated-app) and [the decision](DECISIONS.md#d115-reuse-unchanged-work-on-a-live-save).
 
 The temporary app’s last migration uses `add_reading_minutes`, which sorts after all its numbered scaffolds. For a real app, add a new migration in `db/migrate` with a version that sorts after the table it changes. In a scaffolded app, use a later 14-digit UTC timestamp and match the version to the filename without `.go`. Reuse the [call to AddInteger](blog/db/migrate/2026121105_add_reading_minutes.go) with your own version. Copying that example’s old version worked on an existing database and failed on fresh SQLite and PostgreSQL databases. The posts table did not exist yet. Verify the fresh path with `go test -count=1 -run '^TestCreatePost$' ./app/controllers`.
+
+### Edit a post with three child collections
+
+```sh
+go run ./internal/check related
+```
+
+Run this separately from other builds. The [check](internal/check/related.go) starts with Post, Comment, Review and Bookmark. It repeats that group to reach 4, 32, 64 and 128 resources in fresh SQLite apps. It uses the same controller and index saves as [growth](#time-the-same-edit-as-an-app-grows), including a repair. Each app also takes a comment, a rating with feedback and a bookmark through HTTP.
+
+Change “Add comment” five times. The timer starts before writing the file and ends when the parent page serves the new label. The child page must catch up too. Look for two changed files, the source and its generated view. Compare the time to test a bookmark on another post before and after the edits and again without changes. The four-resource app has only one parent.
+
+Expect a nonzero exit if **any** Linux save takes a second or longer, even when all 228 creation tests pass. The [first run](DEV_LOOP.md#editing-related-resources) missed 20 of 60 saves. Focused test times are separate. This exercise measures development on one machine. It says nothing about how many readers the deployed app can serve.
 
 ### Keep replying while mail is stuck
 

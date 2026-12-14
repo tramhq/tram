@@ -1775,6 +1775,8 @@ After upgrading, run `go tool tram generate`, review the changed `internal/route
 
 All 29 registrations kept their order. A separate probe with a nonempty controller caught a new receiver for Show after Index. A fresh router must get its own instances. The generator test now catches a missing nested action and a missing parent prefix too. The [two live runs](DEV_LOOP.md#live-saves-after-splitting-the-router) passed all 100 saves. The slowest took 912 ms. Follows from sections 2, 4, 6, 10 and 13 and invariants 1, 3, 5, 8 and 9.
 
+**Limit found with related resources.** Each [group of four](internal/check/related.go) has a parent and three child collections. At 128 resources, [all five controller saves missed](DEV_LOOP.md#editing-related-resources). Splitting registration into functions still leaves one package to compile. Editing one comment button also made a bookmark test on a different parent compile 129 view packages. Count dependencies as well as changed files. Keep the unrelated case as a control.
+
 ## D117. Keep replies and ready mail moving
 
 For two workers claiming messages before either commits, see [D132](#d132-keep-a-second-mail-worker-busy).

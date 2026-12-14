@@ -18,7 +18,11 @@ import (
 
 // Compare the same edits in independent SQLite apps built from this checkout.
 // Keep collecting evidence at larger sizes after a missed save budget.
-func growth(ctx context.Context) (err error) {
+func growth(ctx context.Context) error {
+	return growthAtSizes(ctx, "growth", []int{1, 8, 32, 64, 128}, growApp)
+}
+
+func growthAtSizes(ctx context.Context, name string, sizes []int, trial func(context.Context, string, string, int) error) (err error) {
 	root, err := os.MkdirTemp("", "tram-growth-*")
 	if err != nil {
 		return err
@@ -28,14 +32,14 @@ func growth(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	for _, n := range []int{1, 8, 32, 64, 128} {
+	for _, n := range sizes {
 		fmt.Printf("SQLite resources including Post: %d\n", n)
 		parent, setupErr := os.MkdirTemp(root, "app-*")
 		if setupErr != nil {
 			return errors.Join(err, setupErr)
 		}
-		if failure := growApp(ctx, parent, tram, n); failure != nil {
-			fmt.Printf("FAIL growth at size %d: %v\n", n, failure)
+		if failure := trial(ctx, parent, tram, n); failure != nil {
+			fmt.Printf("FAIL %s at size %d: %v\n", name, n, failure)
 			err = errors.Join(err, fmt.Errorf("size %d: %w", n, failure))
 		}
 	}

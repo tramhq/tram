@@ -40,7 +40,7 @@ func run() error {
 		return errors.New("set TRAM_TEST_POSTGRES_URL to run phase3 on both databases")
 	}
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && slices.ContainsFunc(names, func(name string) bool {
-		return name != "container" && name != "growth"
+		return name != "container" && name != "growth" && name != "related"
 	}) {
 		fmt.Println("SQLite only. Set TRAM_TEST_POSTGRES_URL to also check PostgreSQL.")
 	}
@@ -75,6 +75,8 @@ func run() error {
 			err = benchmark(ctx)
 		case "growth":
 			err = growth(ctx)
+		case "related":
+			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, growRelated)
 		case "pressure":
 			err = inBlog(ctx, pressure("TestReplyPressure"))
 		case "burst":
