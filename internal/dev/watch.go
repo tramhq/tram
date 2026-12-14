@@ -310,12 +310,17 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer,
 // The live checks retain this log on failure. These phases exclude polling
 // for the edit and waiting for the new HTTP response.
 func (c *child) logReady(log io.Writer) {
-	if mode := os.Getenv("_TRAM_DEV_TIMINGS"); mode == "1" || mode == "trace" {
+	if cmd := c.goBuild; cmd != nil {
 		ready := time.Now()
 		swap := ready.Sub(c.started) - c.generation - c.buildTime - c.startup
-		fmt.Fprintf(log, "tram dev: app ready (generate %v, build %v, startup %v, swap %v) [start %d ready %d]\n",
+		before := cmd.start.Sub(c.started.Add(c.generation))
+		during := cmd.end.Sub(cmd.start)
+		after := c.buildTime - before - during
+		fmt.Fprintf(log, "tram dev: app ready (generate %v, build %v, startup %v, swap %v) [start %d ready %d] "+
+			"[before go build %v, go build %v, after go build %v]\n",
 			c.generation.Round(time.Millisecond), c.buildTime.Round(time.Millisecond), c.startup.Round(time.Millisecond),
-			swap.Round(time.Millisecond), c.started.UnixNano(), ready.UnixNano())
+			swap.Round(time.Millisecond), c.started.UnixNano(), ready.UnixNano(),
+			before.Round(time.Millisecond), during.Round(time.Millisecond), after.Round(time.Millisecond))
 		return
 	}
 	fmt.Fprintln(log, "tram dev: app ready")

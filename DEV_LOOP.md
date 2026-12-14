@@ -4,7 +4,7 @@
 
 Run `go run ./internal/check devloop viewloop watchloop` from the repository root. The first two checks break down the cost of rebuilding and restarting the blog. The third measures actual saves through a running `tram dev`. Each uses a disposable copy and checks the changed heading over HTTP. On Linux, including WSL2, all five warm edits of each kind must take **less than 1,000 ms each**. A fast median cannot hide a slow save. See the [current Linux checks](DECISIONS.md#verify-four-linux-jobs). Earlier measurements on other platforms are historical.
 
-To investigate a slow live save, run `go run ./internal/check watchtrace` separately. Read [the trace](DECISIONS.md#trace-a-running-build) alongside the saved HTTP timings. The four intervals divide the build. The optional install numbers split the last interval further. The trace adds file operations and keeps the same one-second limit. A failed check still reports the later saves when it can.
+For a slow live save, check the [time inside the Go command](DECISIONS.md#trace-a-running-build) on the matching `tram dev: app ready` line in the failure log. To see more detail on a separate run, use `go run ./internal/check watchtrace`. Read the trace alongside the saved HTTP timings. The four intervals divide the build. The optional install numbers split the last interval further. The trace adds file operations and keeps the same one-second limit. A failed check still reports the later saves when it can.
 
 Append each round's results below. Compare like hosts, Go versions and edits. Keep the measurements from earlier rounds when the app grows. Round 1 is a floor for planning. It has the smallest feature set and pays no generation or watcher cost.
 
@@ -2566,6 +2566,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Compare two installations](REFERENCE.md#compare-two-installations) | 514 / 530 | 598 / 617 | 551 / 554 | 615 / 649 | 424 / 436 | 448 / 468 | 3.711 s |
 | [Change a model](REFERENCE.md#change-a-date-and-a-validation-rule) | 524 / 538 | 617 / 634 | 563 / 576 | 623 / 634 | 430 / 442 | 449 / 459 | 3.883 s |
 | [Find an extra model](REFERENCE.md#recover-a-model-after-a-partial-restore) | 514 / 527 | 605 / 618 | 547 / 559 | 634 / 643 | 436 / 456 | 454 / 474 | 3.860 s |
+| [Time the Go command](DECISIONS.md#trace-a-running-build) | 536 / 548 | 616 / 627 | 566 / 579 | 660 / 674 | 448 / 456 | 447 / 449 | 3.741 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2769,3 +2770,9 @@ On [main after the model exercise](https://github.com/tramhq/tram/commit/edb2dae
 [Repeating the job unchanged](https://github.com/tramhq/tram/actions/runs/49309629417/job/151727722224) took 30.870 s to the saved reply. The second controller save missed again at 1,787 ms. Of the 327 ms before generation, the write alone took 320 ms. Generation took 1 ms, the build 1,452 ms, startup 5 ms and the time from swap to HTTP 2 ms. The other nine passed. This time the log showed only the intended compiler error. The new growth exercise does not run in this job.
 
 [A second unchanged repeat](https://github.com/tramhq/tram/actions/runs/49309629417/job/151730616862) took 4.743 s to the saved reply. All ten edits passed. The slowest controller save took 532 ms and the slowest view save took 512 ms. Even removing the source write from each failure above would leave four misses. The build interval includes preparation and a final check of the source tree. We lack the time spent inside the Go command on these runs.
+
+### Timing the build command
+
+On WSL2 with Go 1.27.5, [run the trace](DECISIONS.md#trace-a-running-build) separately after the [normal checks](#following-a-live-reply). The controller saves took 556, 537, 560, 556 and 552 ms including the last repair. View saves took 628, 640, 656, 641 and 666 ms. All ten graphs were readable. The link action ranged from 306 to 323 ms. These saves cannot explain the [earlier hosted misses](#repeating-the-empty-directory-check).
+
+An independent trial used a wrapper to mark the start and end of the command on both overlay paths. It tried a superseded build, cancellation and a compiler error. The next successful child reported its own times. The parts added up to the build interval before rounding. Only the live checks requested them.

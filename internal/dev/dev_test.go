@@ -57,6 +57,7 @@ func newWatchStarter(t *testing.T, parent string) string {
 func TestWatch(t *testing.T) {
 	t.Setenv("DATABASE_URL", ":memory:")
 	t.Setenv("_TRAM_DEV_LOCAL", "1")
+	t.Setenv("_TRAM_DEV_TIMINGS", "1")
 	parent := t.TempDir()
 	staging := newWatchStarter(t, parent)
 	root := filepath.Join(parent, "moved")
@@ -168,6 +169,9 @@ func init() {
 		}
 	}
 	waitReady(2)
+	if strings.Count(log.String(), "[before go build ") != 2 {
+		t.Fatalf("expected timings for the two successful recoveries: %s", log.String())
+	}
 	if page(200) != before {
 		t.Fatal("unexpected page after recovery")
 	}
@@ -439,25 +443,37 @@ func TestPreviewURL(t *testing.T) {
 }
 
 func TestLogReady(t *testing.T) {
-	c := child{generation: 4 * time.Millisecond, buildTime: 510 * time.Millisecond, startup: 7 * time.Millisecond}
-	var log bytes.Buffer
-	t.Setenv("_TRAM_DEV_TIMINGS", "")
-	c.logReady(&log)
-	if got := log.String(); got != "tram dev: app ready\n" {
-		t.Fatalf("default log: %q", got)
+	for _, mode := range []string{"", "1", "trace"} {
+		t.Setenv("_TRAM_DEV_TIMINGS", mode)
+		synctest.Test(t, func(t *testing.T) {
+			cmd, trace := devTimings()
+			if trace != (mode == "trace") {
+				t.Fatalf("mode %q: trace = %t", mode, trace)
+			}
+			c := child{
+				started:    time.Now(),
+				generation: 4 * time.Millisecond,
+				buildTime:  510 * time.Millisecond,
+				startup:    7 * time.Millisecond,
+				goBuild:    cmd,
+			}
+			if cmd != nil {
+				cmd.start = c.started.Add(7_400 * time.Microsecond)
+				cmd.end = c.started.Add(512 * time.Millisecond)
+			}
+			time.Sleep(523 * time.Millisecond)
+			var log bytes.Buffer
+			c.logReady(&log)
+			want := "tram dev: app ready\n"
+			if mode != "" {
+				want = fmt.Sprintf("tram dev: app ready (generate 4ms, build 510ms, startup 7ms, swap 2ms) [start %d ready %d] "+
+					"[before go build 3ms, go build 505ms, after go build 2ms]\n", c.started.UnixNano(), time.Now().UnixNano())
+			}
+			if got := log.String(); got != want {
+				t.Fatalf("mode %q: got %q, want %q", mode, got, want)
+			}
+		})
 	}
-	log.Reset()
-	t.Setenv("_TRAM_DEV_TIMINGS", "1")
-	synctest.Test(t, func(t *testing.T) {
-		c.started = time.Now()
-		time.Sleep(523 * time.Millisecond)
-		c.logReady(&log)
-		want := fmt.Sprintf("tram dev: app ready (generate 4ms, build 510ms, startup 7ms, swap 2ms) [start %d ready %d]\n",
-			c.started.UnixNano(), time.Now().UnixNano())
-		if got := log.String(); got != want {
-			t.Fatalf("live check log: %q", got)
-		}
-	})
 }
 
 func TestReloadDisconnectsStreamsWhileHTTPDrains(t *testing.T) {

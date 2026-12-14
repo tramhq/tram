@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildOverlay(t *testing.T) {
@@ -40,8 +41,13 @@ func TestBuildOverlay(t *testing.T) {
 		var log bytes.Buffer
 		cmd := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(scratch, "app"))
 		cmd.Dir = dir
-		if err := env.compile(t.Context(), cmd, scratch, sources, &log); err == nil {
+		var timing commandTiming
+		start := time.Now()
+		if err := env.compile(t.Context(), cmd, scratch, sources, &log, &timing); err == nil {
 			t.Fatal("expected compile error")
+		}
+		if timing.start.Before(start) || timing.end.Before(timing.start) || timing.end.After(time.Now()) {
+			t.Fatalf("missing or misplaced go build interval: %+v", timing)
 		}
 		return filepath.ToSlash(log.String())
 	}
