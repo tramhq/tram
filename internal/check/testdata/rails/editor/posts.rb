@@ -1,10 +1,21 @@
+unless ARGV.empty?
+  abort "expected --mysql-socket PATH" unless ARGV.size == 2 && ARGV.first == "--mysql-socket"
+  socket = ARGV.last
+  abort "expected the disposable MySQL socket" unless File.socket?(socket)
+  %w[railties activerecord actionpack].each { |name| gem name, "8.1.4.1" }
+  require "mysql2"
+end
+
 require "rails"
 require "active_record"
 require "action_controller"
 require "json"
 
 ActiveRecord.default_timezone = :utc
-if ENV["PGPASSFILE"]
+if socket
+  ActiveRecord::Base.establish_connection(adapter: "mysql2", host: "localhost", socket: socket,
+                                          database: "tram_test", username: "editor", encoding: "utf8mb4")
+elsif ENV["PGPASSFILE"]
   ActiveRecord::Base.establish_connection(adapter: "postgresql", host: "/sock", database: "library", username: "rails")
 else
   ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: "db/library.sqlite3")

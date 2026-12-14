@@ -20,3 +20,20 @@ Look for both `TestNative/migration` and `TestNative/reply` to pass. [The test](
 Changing the foreign key target from `posts` to `notes` should fail. So should changing the recorded version before `ALTER` without changing the number of versions. Both mistakes passed an earlier check.
 
 This is hand-written SQL for two parts of the blog. A full trial still needs the [generated app](../../../../REFERENCE.md#start-from-an-empty-directory), an interrupted upgrade with existing data and a verified recovery path. The test does not exercise Aurora MySQL.
+
+## Read a Rails post during two corrections
+
+Use the [same prerequisites](#interrupt-a-migration-and-save-a-reply) and a local Ruby environment with `ruby` on PATH, the [editor’s Rails version](../rails/Gemfile) and `mysql2`. The trial used Ruby 3.3.8, Railties, Action Pack and Active Record 8.1.4.1, and mysql2 0.5.3. Only the Rails side needs the native MySQL client library. From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run Rails .
+```
+
+The [test](rails_test.go) starts its own MySQL server. The [Rails editor](../rails/editor/posts.rb) runs its own migrations and keeps writing. The test adds a synthetic post and a view of published posts under the owner’s account. A separate Go reader can select only from that view. It must still see changes at the original address.
+
+1. Read `/posts/9007199254740993` in Rails and Go. Require the same title and a 404 for `/posts/2`. Compare the integer ID and UTC timestamps at microsecond precision.
+2. Pause an edit. Submit `Cafe → Café → CAFÉ` through Rails. Require two changes in the right order, a stale result for the paused editor and no new revision on an unchanged retry. With this column’s collation a SQL lookup finds both spellings. An update requiring the old title to differ in SQL skips the correction.
+3. Try 256 copies of `é`. The strict connection must reject the overlong value. In a separate control, turn strict mode off for the session. The post and history agree, both one character short. Roll back and discard the connection.
+4. Return to Rails. Submit 255 copies of `é` followed by a space. Expect a **known loss** in revision 6. Rails reports success but [MySQL drops the extra space](https://dev.mysql.com/doc/refman/8.4/en/char.html). Check both copies against the submitted value. Inspect every history entry and the untouched records, including the hidden draft.
+
+A pass reproduces these hazards. A future Tram writer must preserve what the app accepted or clearly refuse the edit. An app that intentionally trims input should do so explicitly. The test uses Rails through Rack and a small Go handler through `httptest`. It checks two paths. It does not run a Tram reader, route real traffic or transfer ownership of writes.
