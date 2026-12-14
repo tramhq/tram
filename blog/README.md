@@ -65,6 +65,12 @@ This counts attempts to query or execute SQL through that test app’s database 
 
 Keep `apptest.New(t)` for ordinary tests. After upgrading Tram, run `go tool tram generate` to refresh the app’s test helpers.
 
+## Check a live update
+
+For a public stream use `next := s.OpenPublicStream(path)`. This guest starts without cookies. Check `next()` once for the initial HTML. After saving a change, check `next()` for the new content. The test closes the connection.
+
+With `s := apptest.NewWithSQLCounts(t)`, put the save and the wait for the update inside `s.CountSQLCalls(func() { … })`. This counts all calls on the pool during that function, including any setup or helper requests. Read the form before you start. See `go doc github.com/tramhq/tram/apptest.Session.OpenPublicStream`.
+
 ## Recover from a migration error
 
 Check which version failed. If the command rejected a field before recording its version, correct that migration and rerun `go tool tram db:migrate`. For example, a required title uses `t.String("title").Null(false)`. For deployment, rebuild before retrying `./server migrate`. Earlier successful versions stay applied.

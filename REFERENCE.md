@@ -871,6 +871,29 @@ Use the same database and cache settings when comparing sizes. Keep other work o
 
 Use `apptest.New(t)` unless you need the counter. Only the counted session wraps the driver connection, which changes what `sql.Conn.Raw` receives. After upgrading [regenerate](#upgrade-an-installed-app) to get the new helper. See [D149](DECISIONS.md#d149-count-sql-calls-for-the-whole-request).
 
+### Count SQL through delivery
+
+What if the post redirected before the guests saw the reply? Use your app’s `apptest.NewWithSQLCounts(t)` and [open the public discussion](apptest/stream.go) on its normal path. Once you have the form, check both messages.
+
+```go
+next := s.OpenPublicStream(path)
+if !strings.Contains(next(), "No comments yet.") {
+	t.Fatal("expected an empty discussion")
+}
+calls := s.CountSQLCalls(func() {
+	s.Post(path, form).AssertRedirect(routes.PostPath(post.ID))
+	if !strings.Contains(next(), "Walk &amp; talk") {
+		t.Fatal("missing reply")
+	}
+})
+```
+
+Run `go -C blog test -count=1 -v ./app/controllers -run '^TestGuestReplyDelivery$'`. The [test](blog/app/controllers/live_guest_test.go) measures a save with and without a reader. Expect a new reply. With the test app’s memory cache the refresh adds at most four calls for one waiting guest. An extra post lookup during the refresh should break the test. Remove the [broadcast](blog/app/controllers/comments.go) and the guest should time out waiting for the update.
+
+The guest connects over loopback with no cookies, even when the writer has signed in. Read one message at a time. Allow five seconds and 1 MiB per message. Cleanup closes the stream. This checks the HTML sent to the guest. Use [the browser check](#watch-replies-arrive) for what happens to the form.
+
+[`CountSQLCalls`](apptest/sql.go) counts attempts on the same pool throughout the function. It includes any setup, form helper requests and unrelated work in that interval. An ordinary [request count](#count-sql-calls-on-a-page) can end before the first update query.
+
 ### Test a read from another app
 
 A [test of the archive](blog/app/controllers/archives_test.go) can use the old three-column table even though today's blog stores more fields. Import your app's own `apptest` package. Use the first handle to visit the page and the second to act as the editor.
