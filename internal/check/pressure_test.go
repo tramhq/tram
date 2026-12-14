@@ -119,21 +119,26 @@ func TestOverlapNeedsFinishedTrial(t *testing.T) {
 	const name = "TestReplyOverlap"
 	const pass = "\n--- PASS: TestReplyOverlap (0.20s)\n"
 	const read = "read Quiet, Busy and the index within 2s each on 4 copies with 8 connections while 8 replies waited\n"
-	const saved = "verified 8 replies, receipts and pending notifications after 0 retries\n"
+	const quiet = "verified one Quiet reply, receipt and pending notification before releasing Busy\n"
+	const saved = "verified 9 replies, receipts and pending notifications after 0 retries\n"
 	const stop = "stopped an original copy before retries\n"
 	const stopped = stop + stop + stop
-	const retried = "verified 8 replies, receipts and pending notifications after 8 retries\n"
+	const retried = "verified 9 replies, receipts and pending notifications after 9 retries\n"
 	for _, log := range []string{
-		pass, read + saved + stopped + pass, read + stopped + retried + pass, saved + stopped + retried + pass,
-		read + saved + stop + stop + retried + pass,
-		read + saved + stopped + retried + "--- SKIP: TestReplyOverlap (0.00s)\n",
-		read + saved + stopped + "verified 8 replies, receipts and pending notifications after 7 retries" + pass,
+		pass,
+		read + saved + stopped + retried + pass,
+		read + quiet + saved + stopped + pass,
+		read + quiet + stopped + retried + pass,
+		quiet + saved + stopped + retried + pass,
+		read + quiet + saved + stop + stop + retried + pass,
+		read + quiet + saved + stopped + retried + "--- SKIP: TestReplyOverlap (0.00s)\n",
+		read + quiet + saved + stopped + "verified 9 replies, receipts and pending notifications after 8 retries" + pass,
 	} {
 		if pressureFinished(name, log) {
 			t.Fatalf("accepted incomplete trial %q", log)
 		}
 	}
-	if !pressureFinished(name, read+saved+stopped+retried+pass) {
+	if !pressureFinished(name, read+quiet+saved+stopped+retried+pass) {
 		t.Fatal("rejected completed trial")
 	}
 }

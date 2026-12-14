@@ -82,18 +82,10 @@ func queuedReplies(t *testing.T, old, replies int) {
 		copies[i] = startQueuedCopy(t, dsn, overlap)
 	}
 	forms := make([]url.Values, replies)
-	want := map[string]int{}
-	receipts := map[string]string{}
 	for i := range forms {
 		c := &copies[i%old]
 		c.posts++
 		forms[i] = emptyForm(t, c.base, fmt.Sprintf("Busy\n\nreply %d", i+1))
-		body := forms[i].Get("body")
-		want["Corrected\n\n"+body]++
-		receipts[forms[i].Get("reply_id")] = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
-	}
-	if len(receipts) != len(forms) {
-		t.Fatalf("expected %d distinct reply forms", replies)
 	}
 	ctx := t.Context()
 	d, err := db.Open(ctx, dsn)
@@ -118,7 +110,7 @@ func queuedReplies(t *testing.T, old, replies int) {
 	path := paths["Busy"]
 	client := guest
 	if overlap {
-		// Keep POSTs alive through up to twelve sequential two-second reads.
+		// Keep POSTs alive through up to twelve two-second reads and a two-second POST.
 		client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: guest.CheckRedirect}
 	}
 	var returned atomic.Bool
@@ -142,16 +134,32 @@ func queuedReplies(t *testing.T, old, replies int) {
 		copies = append(copies, startQueuedCopy(t, dsn, true))
 		first = "Quiet"
 	}
+	base := copies[len(copies)-1].base
+	var firstID string
 	reads := map[string]int{}
 	for i, c := range copies {
 		t.Logf("copy %d", i+1)
-		readWhileQueued(t, c.base, first, reads)
+		firstID = readWhileQueued(t, c.base, first, reads)
 	}
-	// First activity snapshot on the editor transaction, after all reads.
-	// This includes any additional pools that /pool doesn't know about.
+	var quiet url.Values
+	var before []queuedRecord
 	total := 0
 	if overlap {
-		writerPool(t, copies[old].base)
+		// Use the Quiet form from the last copy, the replacement.
+		quiet = url.Values{"body": {"replacement reply"}, "reply_id": {firstID}}
+		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: guest.CheckRedirect}
+		start := time.Now()
+		check(t, postReply(client, base, paths["Quiet"], quiet))
+		elapsed := time.Since(start)
+		if elapsed > client.Timeout {
+			t.Fatalf("Quiet redirect took %s, want within 2s", elapsed)
+		}
+		t.Logf("Quiet redirected in %s on copy %d", elapsed, len(copies))
+		before = verifyQueued(t, tx, base, nil, quiet)
+
+		// Take the first activity snapshot after the Quiet save. This
+		// includes any additional pools that /pool doesn't know about.
+		writerPool(t, base)
 		if len(reads) != 3*len(copies) {
 			t.Fatalf("read %d distinct URLs, want three per copy", len(reads))
 		}
@@ -172,9 +180,10 @@ func queuedReplies(t *testing.T, old, replies int) {
 		c.checkQueue(t, time.Time{})
 	}
 	if returned.Load() {
-		t.Fatal("a POST returned before the editor released the title")
+		t.Fatal("a Busy POST returned before the editor released the title")
 	}
 	if overlap {
+		t.Log("verified one Quiet reply, receipt and pending notification before releasing Busy")
 		t.Logf("read Quiet, Busy and the index within 2s each on %d copies with %d connections while %d replies waited", len(copies), total, replies)
 	} else {
 		t.Logf("read %d story pages and the list within 2s each while one reply held the connection and three waited", reads[copies[0].base+paths["Busy"]])
@@ -186,48 +195,13 @@ func queuedReplies(t *testing.T, old, replies int) {
 	}
 
 	// In the overlap trial every retry goes through the new copy.
-	base := copies[len(copies)-1].base
-	type record struct {
-		kind  string
-		id    int64
-		value string
+	original := verifyQueued(t, d, base, forms, quiet)
+	for _, r := range before {
+		if !slices.Contains(original, r) {
+			t.Fatalf("Quiet %s changed when Busy was released", r.kind)
+		}
 	}
-	verify := func(retries int) []record {
-		t.Helper()
-		s := inspect(t, base)
-		if !maps.Equal(s.Replies, want) || !maps.Equal(s.Pending, want) || len(s.OtherClaims) != 0 {
-			t.Fatal("unexpected replies or pending notifications after correction")
-		}
-		checkReplies(t, "after correction", displayed(t, get(t, base+path), "Corrected"), s.Comments["Corrected"])
-		checkList(t, get(t, base+routes.PostsPath()), "Corrected")
-		// Counts alone would allow a retry to replace an earlier row.
-		rows, err := d.QueryContext(ctx, `
-			SELECT 'reply' AS kind, id, body FROM comments
-			UNION ALL SELECT 'mail', id, body FROM _tram_mail
-			UNION ALL SELECT 'receipt', id, request_key FROM reply_receipts
-			ORDER BY kind, id`)
-		checkDB(t, "read saved IDs", err)
-		saved, err := db.Collect(rows, func(row db.Scanner) (record, error) {
-			var r record
-			err := row.Scan(&r.kind, &r.id, &r.value)
-			return r, err
-		})
-		checkDB(t, "collect saved IDs", err)
-		if len(saved) != 3*len(forms) {
-			t.Fatalf("got %d rows, want one reply, receipt and notification per form", len(saved))
-		}
-		for key, digest := range receipts {
-			var count int
-			err := d.QueryRowContext(ctx, "SELECT count(*) FROM reply_receipts WHERE request_key=$1 AND story_number=1 AND body_hash=$2", key, digest).Scan(&count)
-			checkDB(t, "check receipt", err)
-			if count != 1 {
-				t.Fatal("expected one matching receipt per form")
-			}
-		}
-		t.Logf("verified %d replies, receipts and pending notifications after %d retries", len(s.Replies), retries)
-		return saved
-	}
-	original := verify(0)
+	t.Logf("verified %d replies, receipts and pending notifications after 0 retries", len(original)/3)
 	if overlap {
 		for _, c := range copies[:old] {
 			c.crash()
@@ -239,9 +213,78 @@ func queuedReplies(t *testing.T, old, replies int) {
 		submit(t, base, path, form)
 		retries++
 	}
-	if !slices.Equal(verify(retries), original) {
+	if overlap {
+		submit(t, base, paths["Quiet"], quiet)
+		retries++
+	}
+	if !slices.Equal(verifyQueued(t, d, base, forms, quiet), original) {
 		t.Fatal("retry changed a reply, receipt or notification ID")
 	}
+	t.Logf("verified %d replies, receipts and pending notifications after %d retries", len(original)/3, retries)
+}
+
+type queuedRecord struct {
+	kind  string
+	id    int64
+	value string
+}
+
+// Use the editor transaction while Busy is locked, then its pool after commit.
+func verifyQueued(t *testing.T, d db.Executor, base string, busy []url.Values, quiet url.Values) []queuedRecord {
+	t.Helper()
+	ctx := t.Context()
+	want := map[string]int{}
+	seen := map[string]bool{}
+	expect := func(story int, title string, form url.Values) {
+		t.Helper()
+		key, body := form.Get("reply_id"), form.Get("body")
+		if seen[key] {
+			t.Fatal("expected distinct reply forms")
+		}
+		seen[key] = true
+		want[title+"\n\n"+body]++
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+		var count int
+		err := d.QueryRowContext(ctx, "SELECT count(*) FROM reply_receipts WHERE request_key=$1 AND story_number=$2 AND body_hash=$3", key, story, digest).Scan(&count)
+		checkDB(t, "check receipt", err)
+		if count != 1 {
+			t.Fatalf("expected one matching receipt for %s reply %q", title, body)
+		}
+	}
+	for _, form := range busy {
+		expect(1, "Corrected", form)
+	}
+	if quiet != nil {
+		expect(2, "Quiet", quiet)
+	}
+	s := inspect(t, base)
+	if !maps.Equal(s.Replies, want) || !maps.Equal(s.Pending, want) || len(s.OtherClaims) != 0 {
+		t.Fatalf("got replies %v and pending notifications %v, want %v", s.Replies, s.Pending, want)
+	}
+	if quiet != nil {
+		checkReplies(t, "Quiet", displayed(t, get(t, base+paths["Quiet"]), "Quiet"), s.Comments["Quiet"])
+	}
+	if len(busy) > 0 {
+		checkReplies(t, "after correction", displayed(t, get(t, base+paths["Busy"]), "Corrected"), s.Comments["Corrected"])
+		checkList(t, get(t, base+routes.PostsPath()), "Corrected")
+	}
+	// Counts alone would allow a retry to replace an earlier row.
+	rows, err := d.QueryContext(ctx, `
+		SELECT 'reply' AS kind, id, body FROM comments
+		UNION ALL SELECT 'mail', id, body FROM _tram_mail
+		UNION ALL SELECT 'receipt', id, request_key FROM reply_receipts
+		ORDER BY kind, id`)
+	checkDB(t, "read saved IDs", err)
+	saved, err := db.Collect(rows, func(row db.Scanner) (queuedRecord, error) {
+		var r queuedRecord
+		err := row.Scan(&r.kind, &r.id, &r.value)
+		return r, err
+	})
+	checkDB(t, "collect saved IDs", err)
+	if len(saved) != 3*len(seen) {
+		t.Fatalf("got %d rows, want one reply, receipt and notification per form", len(saved))
+	}
+	return saved
 }
 
 func writerPool(t *testing.T, base string) sql.DBStats {
@@ -254,7 +297,7 @@ func writerPool(t *testing.T, base string) sql.DBStats {
 	return s
 }
 
-func readWhileQueued(t *testing.T, base, first string, reads map[string]int) {
+func readWhileQueued(t *testing.T, base, first string, reads map[string]int) string {
 	read := func(path string) string {
 		t.Helper()
 		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: guest.CheckRedirect, Transport: &http.Transport{DisableKeepAlives: true}}
@@ -275,16 +318,20 @@ func readWhileQueued(t *testing.T, base, first string, reads map[string]int) {
 		t.Logf("GET %s during wait took %s", path, elapsed)
 		return string(body)
 	}
-	var previous string
-	for _, title := range []string{first, "Busy"} {
+	var previous, firstID string
+	for i, title := range []string{first, "Busy"} {
 		page := read(paths[title])
 		checkReplies(t, "during correction", displayed(t, page, title), nil)
 		previous = replyID(t, page, title, previous)
+		if i == 0 {
+			firstID = previous
+		}
 		if !strings.Contains(page, "<p>Story "+title+"</p>") {
 			t.Fatalf("missing story body for %s", title)
 		}
 	}
 	checkList(t, read(routes.PostsPath()), "Busy")
+	return firstID
 }
 
 func checkList(t *testing.T, list, title string) {
