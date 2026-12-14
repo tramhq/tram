@@ -2476,6 +2476,8 @@ From an empty directory to a saved browser reply took 3.819 seconds with the mat
 | [Rails handoff](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) | 536 / 540 | 611 / 629 | 566 / 577 | 683 / 823 | 450 / 453 | 455 / 465 | 3.844 s |
 | Rechecked after moving the guides | 535 / 536 | 605 / 619 | 557 / 570 | 617 / 637 | 460 / 478 | 452 / 458 | 3.836 s |
 | [Unsupported URLs](REFERENCE.md#check-a-database-url) | 525 / 538 | 607 / 612 | 563 / 584 | 620 / 637 | 457 / 472 | 452 / 473 | 3.859 s |
+| [Open invoices](internal/check/testdata/mysql/#count-open-invoices) before guest retries | 538 / 552 | 597 / 619 | 553 / 582 | 605 / 608 | 448 / 457 | 452 / 460 | 3.826 s |
+| [Open invoices](internal/check/testdata/mysql/#count-open-invoices) after guest retries | 529 / 536 | 588 / 609 | 545 / 559 | 619 / 635 | 436 / 461 | 441 / 470 | 3.705 s |
 
 ## Queueing a digest on publication
 

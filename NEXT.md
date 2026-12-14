@@ -9,19 +9,19 @@
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Queue a digest on publication](REFERENCE.md#queue-a-digest-when-a-draft-is-published), [pause a backfill between batches](REFERENCE.md#keep-serving-guests-during-a-backfill), [read before a write](REFERENCE.md#read-before-a-write), [reconnect after a broken stream](REFERENCE.md#watch-replies-arrive), [retry a guest reply](REFERENCE.md#retry-a-guest-reply), [keep a draft during maintenance](REFERENCE.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](REFERENCE.md#time-one-reply-behind-a-burst), [isolate a backup](REFERENCE.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](REFERENCE.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
-| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). [Interrupt a sample migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply) and see a table survive without history. [Read a Rails link during two edits](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and see what a SQL title check misses. MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Count open invoices for the right account](#try-next). |
+| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try an [interrupted migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [two Rails corrections](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and [an open invoice count](internal/check/testdata/mysql/#count-open-invoices). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
+| Next | [Publish while two workers hold jobs](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run Native .
+go -C blog test -count=1 ./app/controllers -run 'Publication|PublishSavedDraft'
 ```
 
-Start with the [disposable MySQL server](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply). Both checks should pass. Try the [account and invoice example](blog/README.md#add-a-feature) as a separate SQL exercise there. Two accounts share a name. Give the first two `open` invoices and one `OPEN`, and the second none. Count only `open` with a left join. On the generated SQLite and PostgreSQL apps the counts were two and zero.
+An editor should be able to [publish a reviewed draft](blog/app/controllers/publications.go) and queue a job together. A failed enqueue must leave the draft intact. Try the same transaction on the [disposable MySQL server](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply) while two workers each hold another job. Does a new job’s name change the result?
 
-On a new MySQL table the same query gave three and zero. Can a column definition preserve the original counts, including after adding `open ` with a trailing space? Check the stored values. Keep the query unchanged and leave Rails tables alone.
+In one trial the workers took different rows with `SKIP LOCKED`. A publication still stalled until a lock timeout. A post without its notification or a draft lost on retry would be worse. Inspect the three tables from a separate connection.
 
 ## Which app goes where
 
