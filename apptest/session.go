@@ -87,7 +87,7 @@ func newTestQueue(t *testing.T, database *db.Database) *testQueue {
 		id = "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
 	}
 	for _, statement := range []string{
-		"CREATE TABLE _tram_test_jobs (name TEXT NOT NULL)",
+		"CREATE TABLE _tram_test_jobs (name TEXT NOT NULL, record_id TEXT NOT NULL)",
 		`CREATE TABLE _tram_test_mail (
 			id ` + id + `,
 			sender TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL

@@ -93,7 +93,7 @@ func TestJobAssertionsRejectMissingWrongAndDuplicateJobs(t *testing.T) {
 	other := jobs.Define("other", func(*app.Tx) error { return nil })
 	reject := func(j jobs.Job) {
 		t.Helper()
-		if err := s.checkJobs(j.Name()); err == nil {
+		if err := s.checkJobs(j); err == nil {
 			t.Errorf("unexpected match for %q", j.Name())
 		}
 		if err := s.performEnqueued(j); err == nil {
@@ -104,14 +104,14 @@ func TestJobAssertionsRejectMissingWrongAndDuplicateJobs(t *testing.T) {
 	s.Enqueue(job)
 	reject(other)
 	s.Enqueue(other)
-	if err := s.checkJobs(job.Name()); err == nil {
+	if err := s.checkJobs(job); err == nil {
 		t.Error("assertion ignored another queued job")
 	}
 	s.PerformEnqueued(other)
 	s.AssertJobEnqueued(job)
 	s.Enqueue(job)
 	reject(job)
-	if err := s.checkJobs(""); err == nil {
+	if err := s.checkJobs(jobs.Job{}); err == nil {
 		t.Error("duplicate jobs disappeared")
 	}
 	if calls != 0 {
@@ -122,11 +122,57 @@ func TestJobAssertionsRejectMissingWrongAndDuplicateJobs(t *testing.T) {
 func TestJobFakeRejectsInvalidJob(t *testing.T) {
 	t.Parallel()
 	s := New(t, func(database *db.Database) http.Handler { return app.NewRouter(database) })
+	if err := s.EnqueueJobID(app.JobRun{}); err == nil {
+		t.Fatal("queued a missing invocation")
+	}
 	if err := s.EnqueueJob("invalid name"); err == nil {
 		t.Fatal("queued an invalid name")
 	}
 	if err := jobs.Define("digest", nil).PerformLater(s); err == nil {
 		t.Fatal("queued a job without a handler")
+	}
+	s.AssertNoJobEnqueued()
+}
+
+func TestJobForOneRecord(t *testing.T) {
+	t.Parallel()
+	var got int64
+	refresh := jobs.DefineWithID("refresh", func(tx *app.Tx, id int64) error {
+		got = id
+		return nil
+	})
+	s := New(t, func(database *db.Database) http.Handler {
+		r := app.NewRouter(database)
+		r.Handle("POST /refresh", func(c *app.Context) error {
+			return refresh.PerformLater(c, 1)
+		})
+		return r
+	})
+	// A context that only supports names must never drop a bound ID.
+	legacy := struct{ jobs.Context }{s}
+	if err := refresh.For(1).PerformLater(legacy); err == nil {
+		t.Fatal("queued a record through a name-only context")
+	}
+	s.AssertNoJobEnqueued()
+	s.Post("/refresh", nil).AssertStatus(http.StatusOK)
+	s.AssertJobEnqueued(refresh.For(1))
+	if s.checkJobs(refresh.For(2)) == nil || s.performEnqueued(refresh.For(2)) == nil || got != 0 {
+		t.Fatal("matched a different record")
+	}
+	s.Enqueue(refresh.For(2))
+	s.PerformEnqueued(refresh.For(2))
+	if got != 2 {
+		t.Fatal("second record did not run first")
+	}
+	s.AssertJobEnqueued(refresh.For(1))
+	s.PerformEnqueued(refresh.For(1))
+	if got != 1 {
+		t.Fatal("lost the first record")
+	}
+	s.AssertNoJobEnqueued()
+	s.FailJobEnqueues()
+	if err := refresh.PerformLater(s, 3); err == nil {
+		t.Fatal("ignored a simulated queue failure")
 	}
 	s.AssertNoJobEnqueued()
 }

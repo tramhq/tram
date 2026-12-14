@@ -8,21 +8,30 @@ import (
 
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/jobrun"
 )
 
 // Job identifies a short transaction by a stable name stored in the queue.
 type Job struct {
-	name string
-	work func(*app.Tx) error
+	name, signature, id string
+	work                func(*app.Tx, string) error
 }
 
 // Define gives work a durable name. Use a Go identifier. Keep external
 // effects out of work, which may be retried. Queue mail with DeliverLater(tx).
 func Define(name string, work func(*app.Tx) error) Job {
-	return Job{name, work}
+	j := Job{name: name}
+	if work != nil {
+		j.work = func(tx *app.Tx, _ string) error { return work(tx) }
+	}
+	return j
 }
 
-func (j Job) Name() string { return j.name }
+// Name returns the durable name, including the ID type for a record job.
+func (j Job) Name() string { return j.name + j.signature }
+
+// RecordID returns the decimal ID bound by For, or "" for a job without one.
+func (j Job) RecordID() string { return j.id }
 
 func (j Job) Validate() error {
 	if !token.IsIdentifier(j.name) || j.name == "_" || j.work == nil {
@@ -36,7 +45,10 @@ func (j Job) Perform(tx *app.Tx) error {
 	if err := j.Validate(); err != nil {
 		return err
 	}
-	return j.work(tx)
+	if j.signature == "" && j.id != "" {
+		return errors.New("jobs: unexpected record ID")
+	}
+	return j.work(tx, j.id)
 }
 
 // Context is implemented by *app.Context and *app.Tx.
@@ -50,6 +62,13 @@ func (j Job) PerformLater(ctx Context) error {
 	if err := j.Validate(); err != nil {
 		return err
 	}
+	if j.signature != "" {
+		queue, ok := ctx.(IDContext)
+		if !ok {
+			return errors.New("jobs: queue does not support record IDs")
+		}
+		return queue.EnqueueJobID(jobrun.New(j.Name(), j.id))
+	}
 	return ctx.EnqueueJob(j.name)
 }
 
@@ -61,11 +80,14 @@ func (j Job) Remaining(ctx context.Context, database *db.Database) (int64, error
 	if err := j.Validate(); err != nil {
 		return 0, err
 	}
+	if j.id != "" {
+		return 0, errors.New("jobs: call Remaining on the job without For")
+	}
 	var n int64
 	err := database.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM _tram_jobs WHERE queue = $1 AND name = $2)
 		FROM _tram_schedules WHERE queue = $1 AND name = $2 AND expression = $3`,
-		mailQueue, j.name, drainExpression).Scan(&n)
+		mailQueue, j.Name(), drainExpression).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, errors.New("jobs: deployment must be draining this job before checking remaining runs")
 	}

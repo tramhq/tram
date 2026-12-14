@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/jobrun"
 	"github.com/tramhq/tram/mail"
 )
 
@@ -242,4 +243,28 @@ func (tx *Tx) EnqueueJob(name string) error {
 		return errors.New("app: job queue missing, run the router with jobs.Serve")
 	}
 	return queue.EnqueueJob(tx, tx.tx, name)
+}
+
+// JobRun lets a queue adapter forward a job bound to one record by jobs.DefineWithID.
+type JobRun = jobrun.Run
+
+// EnqueueJobID implements jobs.IDContext. In a request use the job's PerformLater.
+func (c *Context) EnqueueJobID(run JobRun) error {
+	return c.Transaction(func(tx *Tx) error {
+		return tx.EnqueueJobID(run)
+	})
+}
+
+// EnqueueJobID shares the job's transaction with queries and mail delivery.
+func (tx *Tx) EnqueueJobID(run JobRun) error {
+	if run == (JobRun{}) {
+		return errors.New("app: missing job, use the job's PerformLater method")
+	}
+	queue, ok := tx.Value(mailQueueKey{}).(interface {
+		EnqueueJobID(context.Context, *sql.Tx, JobRun) error
+	})
+	if !ok {
+		return errors.New("app: record job queue missing, run the router with jobs.Serve")
+	}
+	return queue.EnqueueJobID(tx, tx.tx, run)
 }

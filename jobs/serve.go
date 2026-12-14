@@ -34,6 +34,11 @@ func Serve(ctx context.Context, addr string, database *db.Database, handler http
 			return err
 		}
 	}
+	if p.hasIDs {
+		if err := checkRecordID(ctx, database, database.IsPostgres()); err != nil {
+			return err
+		}
+	}
 	listener, err := serve.Listen(ctx, addr)
 	if err != nil {
 		return err

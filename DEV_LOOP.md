@@ -2553,6 +2553,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Restore both readers’ stories](DECISIONS.md#d162-save-a-second-story-after-a-restore) | 531 / 543 | 595 / 609 | 553 / 558 | 609 / 639 | 437 / 441 | 448 / 471 | 3.798 s |
 | [Run from the app root](DECISIONS.md#d163-run-app-commands-from-the-module-root) | 510 / 518 | 594 / 601 | 548 / 559 | 635 / 637 | 440 / 450 | 457 / 474 | 3.787 s |
 | [Log a canceled request](DECISIONS.md#d164-distinguish-a-canceled-request-from-a-controller-failure) | 529 / 566 | 598 / 604 | 537 / 560 | 621 / 628 | 429 / 448 | 449 / 468 | 3.746 s |
+| [Queue a job for one record](REFERENCE.md#queue-work-for-one-post) | 519 / 539 | 618 / 621 | 551 / 559 | 619 / 621 | 435 / 443 | 454 / 471 | 3.748 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
@@ -2568,3 +2569,20 @@ On `bcf85a9` the local run from an empty directory reached a saved reply in Chro
 | A | 569 / 586 | 735 / 761 |
 
 All 40 saves passed the first time. The ranges overlap. The static blog grew from 330 to 334 packages and 27,611,046 to 27,723,892 bytes with the same build flags. These runs cover one translated partial. They cannot predict the cost of switching every view.
+
+## Refreshing one discussion in a worker
+
+Two prototypes on `f09ba72` used the same blog action and handler. Accept a reply, queue the story number in that transaction and update its title and reply count when the job runs. A used Tram's existing queue and a table of arguments. B used River v0.51.2. Both kept the original digest and mail workers. The [final change](DECISIONS.md#d165-queue-work-for-one-record) uses a column in the existing queue.
+
+Run `go run ./internal/check watchloop` with each app and its matching CLI warm. Each cell shows median / worst milliseconds for five live edits on WSL2, Go 1.27.5 and SQLite, with idle workers. All 60 passed on the first run.
+
+| Blog in run order | Controller | View |
+| --- | --- | --- |
+| Unchanged | 540 / 559 | 620 / 622 |
+| A | 550 / 556 | 622 / 635 |
+| B | 675 / 690 | 746 / 759 |
+| B | 670 / 712 | 747 / 784 |
+| A | 553 / 554 | 623 / 636 |
+| Unchanged | 555 / 579 | 614 / 616 |
+
+With `CGO_ENABLED=0` and `go -C blog build -trimpath -ldflags='-s -w'`, the static binaries were 18,960,544, 18,972,832 and 24,932,512 bytes respectively for the unchanged blog, A and B. B added 84 packages and 16 contributing modules over A. These figures measure adding a worker. They cannot predict the cost of replacing every worker or handling requests under load.

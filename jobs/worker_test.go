@@ -84,7 +84,7 @@ func TestExplicitEnqueueAndCancellation(t *testing.T) {
 	must(t, err)
 	defer tx.Rollback()
 	c := app.NewTx(ctx, tx, p)
-	if err := Define("unknown", job.work).PerformLater(c); err == nil {
+	if err := Define("unknown", job.Perform).PerformLater(c); err == nil {
 		t.Fatal("accepted an unregistered job")
 	}
 	must(t, job.PerformLater(c))
@@ -104,7 +104,7 @@ func TestExplicitEnqueueAndCancellation(t *testing.T) {
 		t.Fatal("canceled job changed durable state")
 	}
 	// A different set of handlers cannot acknowledge the pending job.
-	other := start(t, p.queue, Cron("@daily", Define("other", job.work)))
+	other := start(t, p.queue, Cron("@daily", Define("other", job.Perform)))
 	if err := other.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("consumed unknown work")
 	}

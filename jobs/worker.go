@@ -62,8 +62,15 @@ func (p *pool) perform(parent context.Context) error {
 	}
 	var name string
 	var attempts int64
-	if err := tx.QueryRowContext(ctx, `UPDATE _tram_jobs SET attempts = attempts + 1
-		WHERE id = $1 AND available_at <= `+p.now()+` RETURNING name, attempts`, id).Scan(&name, &attempts); err != nil {
+	query := `UPDATE _tram_jobs SET attempts = attempts + 1
+		WHERE id = $1 AND available_at <= ` + p.now() + ` RETURNING name, attempts`
+	dest := []any{&name, &attempts}
+	var recordID any
+	if p.hasIDs {
+		query += ", record_id"
+		dest = append(dest, &recordID)
+	}
+	if err := tx.QueryRowContext(ctx, query, id).Scan(dest...); err != nil {
 		return err
 	}
 	// A schedule edit may have committed while the candidate waited for
@@ -78,6 +85,9 @@ func (p *pool) perform(parent context.Context) error {
 	if err := tx.QueryRowContext(ctx, check, p.name, name, e.expression).Scan(&current); err != nil {
 		return err
 	}
+	// Only text carries an ID. In particular a SQLite blob containing
+	// decimal digits must not be converted to a string by Scan.
+	e.job.id, _ = recordID.(string)
 	err = p.commit(ctx, transaction, id, attempts, e.job)
 	if err != nil && parent.Err() == nil {
 		// A timeout or a deferred constraint can roll back even our claim.

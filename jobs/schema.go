@@ -3,6 +3,7 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -13,6 +14,7 @@ const (
 	installed = "tram:jobs:mail:v1"
 	scheduled = "tram:jobs:cron:v1"
 	indexed   = "tram:jobs:cron:v2"
+	recordIDs = "tram:jobs:id:v1"
 )
 
 // Schema installs each queue and its ownership record in one transaction.
@@ -73,10 +75,16 @@ func Schema(ctx context.Context, database *db.Database) ([]string, error) {
 	if err := install(indexed, "CREATE INDEX _tram_jobs_by_name ON _tram_jobs (queue, name, available_at, id)"); err != nil {
 		return nil, err
 	}
+	if err := install(recordIDs, "ALTER TABLE _tram_jobs ADD COLUMN record_id TEXT"); err != nil {
+		return nil, err
+	}
 	if err := checkSchema(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err := checkClaimIndex(ctx, tx, database.IsPostgres()); err != nil {
+		return nil, err
+	}
+	if err := checkRecordID(ctx, tx, database.IsPostgres()); err != nil {
 		return nil, err
 	}
 	return []string{"_tram_mail", "_tram_jobs", "_tram_schedules"}, tx.Commit()
@@ -139,6 +147,34 @@ func checkClaimIndex(ctx context.Context, database db.Executor, postgres bool) e
 	}
 	if !found {
 		return errors.New("jobs: migration recorded but _tram_jobs_by_name is missing or invalid, restore the index before serving")
+	}
+	return nil
+}
+
+// A column without its migration record might belong to the app. A marker
+// without the original nullable TEXT column can lose precision on enqueue.
+func checkRecordID(ctx context.Context, database db.Executor, postgres bool) error {
+	column := `SELECT upper(type) = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL AND hidden = 0
+		FROM pragma_table_xinfo('_tram_jobs') WHERE name = 'record_id'`
+	if postgres {
+		column = `SELECT atttypid = 'text'::regtype AND NOT attnotnull AND NOT atthasdef
+			FROM pg_catalog.pg_attribute
+			WHERE attrelid = '_tram_jobs'::regclass AND attname = 'record_id' AND NOT attisdropped`
+	}
+	var recorded bool
+	var valid sql.NullBool
+	query := "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version = $1), (" + column + ")"
+	if err := database.QueryRowContext(ctx, query, recordIDs).Scan(&recorded, &valid); err != nil {
+		return fmt.Errorf("jobs: check record ID column: %w", err)
+	}
+	if !recorded && !valid.Valid {
+		return errors.New("jobs: run migrations with jobs.Schema before serving jobs with record IDs")
+	}
+	if !recorded {
+		return errors.New("jobs: _tram_jobs.record_id has no migration record, check the column and migration history against a trusted backup")
+	}
+	if !valid.Bool {
+		return errors.New("jobs: migration recorded but _tram_jobs.record_id is missing or invalid, restore the column and its data before serving")
 	}
 	return nil
 }
