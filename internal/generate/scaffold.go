@@ -153,6 +153,9 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 	}
 	// Reject conflicts before executing app initialization. apply checks
 	// the paths again after the inspector exits.
+	if err := plan.checkTarget("config/routes.go"); err != nil {
+		return nil, err
+	}
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		if err := plan.checkTarget(path); err != nil {
 			return nil, err

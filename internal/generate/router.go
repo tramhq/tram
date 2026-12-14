@@ -48,7 +48,22 @@ func endpoints(routes route.Map) []endpoint {
 	return result
 }
 
+const controllerAliases = "internal/router/internal/controllers/aliases_gen.go"
+
 func router(in input, out files) error {
+	// Keep direct Go calls, but let Go reuse the compiled router when
+	// editing a controller leaves the package of aliases unchanged.
+	var aliases strings.Builder
+	fmt.Fprintf(&aliases, "package controllers\n\nimport appcontrollers %q\n\n", in.Module+"/app/controllers")
+	seen := make(map[string]bool)
+	controllerType := func(name string) string {
+		if !seen[name] {
+			fmt.Fprintf(&aliases, "type %s = appcontrollers.%s\n", name, name)
+			seen[name] = true
+		}
+		return "controllers." + name
+	}
+
 	var src strings.Builder
 	fmt.Fprintf(&src, `package router
 
@@ -56,7 +71,7 @@ import (
 	"net/http"
 
 	%q
-`, in.Module+"/app/controllers")
+`, in.Module+"/internal/router/internal/controllers")
 	for _, r := range in.Routes {
 		if !r.Form && r.Only&route.Create != 0 {
 			fmt.Fprintf(&src, "\t%q\n", in.Module+"/app/models")
@@ -96,7 +111,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 			current = r.Name
 			fmt.Fprintf(&src, "draw%s(handle)\n", e.pattern)
 			fmt.Fprintf(&functions, "\nfunc draw%s(handle func(string, func(*app.Context) error)) {\n", e.pattern)
-			fmt.Fprintf(&functions, "%s := new(controllers.%sController)\n", controllerVar(r), exported(r.Name))
+			fmt.Fprintf(&functions, "%s := new(%s)\n", controllerVar(r), controllerType(exported(r.Name)+"Controller"))
 		}
 		switch {
 		case e.action == "Index" && r.Under == "":
@@ -108,13 +123,21 @@ func draw(handle func(string, func(*app.Context) error)) {
 			if err != nil {
 				return err
 			}
-			action(&functions, r, e.method, e.pattern, e.action, fields)
+			var params string
+			name := exported(singular(r.Name)) + "Params"
+			if !r.Form {
+				params = "models." + name
+			} else if len(fields) > 0 {
+				params = controllerType(name)
+			}
+			action(&functions, e, params, fields)
 		default:
-			action(&functions, r, e.method, e.pattern, e.action, nil)
+			action(&functions, e, "", nil)
 		}
 	}
 	src.WriteString("}\n")
 	functions.WriteString("}\n")
+	out[controllerAliases] = aliases.String()
 	out["internal/router/router_gen.go"] = src.String() + functions.String()
 	return nil
 }
@@ -153,8 +176,9 @@ func permittedFields(in input, r route.Resource) ([]schema.Column, error) {
 	return fields, nil
 }
 
-func action(src *strings.Builder, r route.Resource, method, pattern, name string, fields []schema.Column) {
-	fmt.Fprintf(src, "handle(%q+routes.%sPattern, func(ctx *app.Context) error {\n", method+" ", pattern)
+func action(src *strings.Builder, e endpoint, params string, fields []schema.Column) {
+	r := e.resource
+	fmt.Fprintf(src, "handle(%q+routes.%sPattern, func(ctx *app.Context) error {\n", e.method+" ", e.pattern)
 	args := "ctx"
 	id := func(variable, key string) {
 		fmt.Fprintf(src, `%s, err := ctx.ID(%q)
@@ -168,10 +192,10 @@ if err != nil {
 		n := namesFor(r)
 		id(n.parentID, n.parentKey)
 	}
-	if name == "Show" {
+	if e.action == "Show" {
 		id("id", "id")
 	}
-	if name == "Create" {
+	if e.action == "Create" {
 		assignment := "form, err :="
 		if len(r.Permit) == 0 {
 			assignment = "_, err :="
@@ -203,13 +227,9 @@ if err != nil {
 		}
 	}
 
-	fmt.Fprintf(src, "return %s.%s(%s", controllerVar(r), name, args)
-	if name == "Create" && (!r.Form || len(r.Permit) > 0) {
-		pkg := "models"
-		if r.Form {
-			pkg = "controllers"
-		}
-		fmt.Fprintf(src, ", %s.%sParams{\n", pkg, exported(singular(r.Name)))
+	fmt.Fprintf(src, "return %s.%s(%s", controllerVar(r), e.action, args)
+	if params != "" {
+		fmt.Fprintf(src, ", %s{\n", params)
 		for _, field := range fields {
 			name := exported(field.Name)
 			if field.Type != "text" {

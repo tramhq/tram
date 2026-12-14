@@ -107,7 +107,7 @@ func seedSnapshot(t *testing.T, dir string) map[string]string {
 }
 
 func TestScaffoldProtectsEdits(t *testing.T) {
-	for _, target := range []string{"apptest/review_fixtures.go", "app/models/review.go", "app/views/partials/review_input.go", "app/views/blog_posts/show.html", "app/controllers/blog_posts.go", "config/routes.go", "cancel", "duplicate"} {
+	for _, target := range []string{"apptest/review_fixtures.go", "app/models/review.go", "app/views/partials/review_input.go", "app/views/blog_posts/show.html", "app/controllers/blog_posts.go", "config/routes.go", "internal/router/internal/controllers/aliases_gen.go", "cancel", "duplicate"} {
 		t.Run(target, func(t *testing.T) {
 			dir := seedApp(t)
 			ctx := t.Context()
