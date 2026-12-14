@@ -27,7 +27,9 @@ Starting from Rails? [Build a reader without migrating](#start-a-reader), [try a
 
 ## Start from an empty directory
 
-Use a current Go 1.26 or 1.27 patch on Linux, including WSL2. Start in an empty directory outside a Go workspace. Leave `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset to use local SQLite. The first command downloads Tram and creates an app. No checkout or separate CLI installation is needed.
+Use a current Go 1.26 or 1.27 patch on Linux, including WSL2. Start in an empty directory outside a Go workspace. Leave `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset to use local SQLite. The `go run` command creates an app without a checkout or separate CLI installation.
+
+**To keep the CLI**, run `go install github.com/tramhq/tram/cmd/tram@latest` once. With Go’s bin directory on `PATH`, try `tram new --help` to compare starters. Use `tram new blog` in place of the first command below.
 
 ```sh
 go run github.com/tramhq/tram/cmd/tram@latest new blog
@@ -43,13 +45,13 @@ Open [the posts page](http://127.0.0.1:3000/posts) as soon as Tram prints the ad
 
 Add a post, then use the form below **Comments**. The reply appears in place. Refresh to confirm it was saved. Stop the server with Ctrl+C. The generated forms are public. Use sample data. Before changing the database path, [check where the schema dump goes](#choose-a-migration-target).
 
-If Go says `no such tool "tram"` inside the new app, run `go env GOWORK`. If it points to a parent `go.work`, run `export GOWORK=off` for this shell and retry the failed command. You can keep the app you created.
+**Which version runs?** `tram` runs the installed CLI. In a new or inherited app, use `go tool tram` from the folder with the app’s `go.mod`. Run [`go tool tram --help`](#get-help-from-the-apps-version-of-tram) for its commands and `go list -m github.com/tramhq/tram` for the selected version. See [upgrading an installed app](#upgrade-an-installed-app).
 
-**Which version did I get?** Run `go list -m github.com/tramhq/tram` inside the app. The new `go.mod` pins Tram. Use `go tool tram` there, even if another CLI is on your path. See [upgrading an installed app](#upgrade-an-installed-app).
+A parent `go.work` can override the version pinned in `go.mod` or hide the tool. If the version looks wrong or Go says `no such tool "tram"`, check `go env GOWORK`. To use the app’s own module, run `export GOWORK=off` in this shell and retry. You can keep the app you created.
 
-Tram has no release tag yet. [Go selects a pseudo-version](https://go.dev/ref/mod#version-queries) for `@latest`. A module proxy can lag behind GitHub. To reproduce a particular commit, replace `latest` in the first command with its full public commit ID.
+Tram has no release tag yet. [Go selects a pseudo-version](https://go.dev/ref/mod#version-queries) for `@latest`. A module proxy can lag behind GitHub. To reproduce a particular commit, replace `latest` in `go run` or `go install` with its full public commit ID.
 
-**To keep the CLI**, run `go install github.com/tramhq/tram/cmd/tram@latest` with your Go binary directory on `PATH`. Use `tram new blog` in place of the first command. For framework development, install with `go install ./cmd/tram` from the repo root instead. Apps created by that local build use a `replace` in `go.mod` pointing to the checkout. Keep it in place.
+For framework development, run `go install ./cmd/tram` from the repo root. Apps created by that local build use a `replace` in `go.mod` pointing to the checkout. Keep it in place.
 
 New apps include a [short README](blog/README.md) for the next maintainer. It points to the app’s own files, tests and the installed package guides. Regeneration leaves your edits to that README, `.gitignore` and `.gitattributes` alone. If you maintain an older app, add `/var/storage/` to `.gitignore` before saving local uploads there.
 

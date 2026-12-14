@@ -22,7 +22,9 @@
 
 ## Quick Start
 
-Start in an empty directory outside a Go workspace, with `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset for local SQLite.
+Start in an empty directory outside a Go workspace, with `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset for local SQLite. The example works without installing a CLI.
+
+**To install the CLI**, run `go install github.com/tramhq/tram/cmd/tram@latest` once. With Go’s bin directory on `PATH`, use `tram new blog` in place of the first line below.
 
 ```sh
 go run github.com/tramhq/tram/cmd/tram@latest new blog
@@ -34,17 +36,19 @@ go tool tram test
 go tool tram dev
 ```
 
-Open [http://127.0.0.1:3000/posts](http://127.0.0.1:3000/posts) as soon as Tram prints the address. The first visit waits up to 30 seconds for the initial build. Add a sample post and reply inline, then edit a view or controller, save and refresh to try the [sub-second Linux development loop](DEV_LOOP.md).
+Open [http://127.0.0.1:3000/posts](http://127.0.0.1:3000/posts) as soon as Tram prints the address. The first visit waits up to 30 seconds for the initial build. The forms are public. Add a sample post and reply inline, then edit a view or controller, save and refresh to try the [sub-second Linux development loop](DEV_LOOP.md).
+
+In a new or inherited app, use `go tool tram` from the folder with the app’s `go.mod`. Run [`go tool tram --help`](REFERENCE.md#get-help-from-the-apps-version-of-tram) for the commands in that version.
 
 [Start from an empty directory](REFERENCE.md#start-from-an-empty-directory) · [Add sign-in to the public scaffold](REFERENCE.md#add-sign-in-to-your-app)
 
 <details><summary>Installing the CLI, pinned versions, and <code>GOWORK</code></summary>
 
-Inside the app, `go tool tram` uses the version pinned in `go.mod`. Run `go list -m github.com/tramhq/tram` to see it. Until the first release, `@latest` selects a pseudo-version. Replace `latest` with a full public commit SHA to pin a particular revision.
-
-* For a global `tram` command, run `go install github.com/tramhq/tram/cmd/tram@latest` with your Go binary directory on `PATH`. Then use `tram new blog`.
+* If your shell can’t find `tram` after installation, run `go env GOBIN`. If it prints a blank line, look in `bin` under the first directory listed by `go env GOPATH`. To continue without changing `PATH`, use the `go run` line above.
+* `tram --help` describes the installed CLI. Try `tram new --help` to compare starters.
+* In the app, run `go list -m github.com/tramhq/tram` to see which version Go selected. Until the first release, `@latest` selects a pseudo-version. Replace `latest` with a full public commit SHA to pin a particular revision.
+* If the version looks wrong or Go reports `no such tool "tram"`, check `go env GOWORK`. A parent `go.work` can override the version or hide the tool. Run `export GOWORK=off` in this shell to use the app’s `go.mod` and retry.
 * For framework development, run `go install ./cmd/tram` from the checkout root. Apps created with that binary get a local `replace` pointing to the checkout.
-* If Go reports `no such tool "tram"`, check `go env GOWORK`. If it names a parent `go.work`, run `export GOWORK=off` and retry.
 
 </details>
 
