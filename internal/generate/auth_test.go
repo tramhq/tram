@@ -72,6 +72,20 @@ func TestAuthAndScaffold(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := seedSnapshot(t, dir)
+			addedViews := map[string]bool{}
+			for name := range got {
+				if _, existed := before[name]; !existed && strings.HasPrefix(name, "app/views/") {
+					addedViews[name] = true
+				}
+			}
+			wantViews := map[string]bool{
+				"app/views/sessions/index.html":        true,
+				"app/views/passwords/index.html":       true,
+				"app/views/password_resets/index.html": true,
+			}
+			if !maps.Equal(addedViews, wantViews) {
+				t.Errorf("generate auth added views %v, want %v", addedViews, wantViews)
+			}
 			if !strings.HasPrefix(got[file], strings.TrimSuffix(config, "}\r\n")) ||
 				strings.Contains(strings.ReplaceAll(got[file], "\r\n", ""), "\n") {
 				t.Fatalf("changed routes or line endings:\n%s", got[file])

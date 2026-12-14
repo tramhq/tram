@@ -1,6 +1,6 @@
 {{ view Index(token string, messages ...string) }}
 {{ layout layouts.Page("New password") }}
-<form class="account-form" method="post" action="{{ routes.PasswordResetsPath() }}" aria-labelledby="new-password">
+<form class="account-form" method="post" data-saved-change="login" action="{{ routes.PasswordResetsPath() }}" aria-labelledby="new-password">
   <h1 id="new-password">New password</h1>
   <p>If the address matches an account, check your email. Paste the newest code in the browser where you requested it. Codes expire after 10 minutes.</p>
   {{ for _, message := range messages }}
@@ -15,3 +15,4 @@
     <a href="{{ routes.PasswordsPath() }}">Request a new code</a>
   </div>
 </form>
+{{ render partials.SavedUpdates() }}

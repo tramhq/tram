@@ -5,6 +5,7 @@ package saves
 import (
 	"example.com/blog/app/models"
 	"example.com/blog/app/views/layouts"
+	"example.com/blog/app/views/partials"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/view"
 )
@@ -33,6 +34,8 @@ func Index(post models.Post, saved bool, token string) view.HTML {
 		var data1 view.Data
 		add2(data1)
 	}
+//line index.html:20
+	data0.Include(partials.SavedUpdates())
 //line index.html:2
 	return layouts.Page("Reading list", templateIndex.Render(data0))
 }
@@ -42,7 +45,7 @@ var templateIndex = view.MustParse("index.html", `<div class="story">
   <section>
     <h1>{{index . 1}}</h1>
     <p>Only you can see your <a href="{{index . 2}}">saved posts</a>.</p>
-    <form method="post" action="{{index . 3}}" autocomplete="off">
+    <form method="post" data-saved-change="list" action="{{index . 3}}" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{index . 4}}">
       {{range index . 5}}
         <input type="hidden" name="saved" value="false">
@@ -54,4 +57,5 @@ var templateIndex = view.MustParse("index.html", `<div class="story">
     </form>
   </section>
 </div>
+{{index . 7}}
 `)

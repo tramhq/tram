@@ -194,6 +194,11 @@ func consumerApp(ctx context.Context, root, cli, database string, step func(stri
 	if err := step(app, "go", "tool", "tram", "db:migrate"); err != nil {
 		return err
 	}
+	// The blog and journal compile different account views. Check the journal
+	// with its pinned tool before testing or deploying the migrated app.
+	if err := step(app, "go", "tool", "tram", "generate", "--check"); err != nil {
+		return err
+	}
 	if err := compareAuth(app); err != nil {
 		return err
 	}

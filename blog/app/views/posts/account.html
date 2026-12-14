@@ -1,5 +1,5 @@
 {{ view Account(data IndexData) }}
-<form method="post" action="{{ routes.SignOutsPath() }}" class="account">
+<form method="post" data-saved-change="login" action="{{ routes.SignOutsPath() }}" class="account" data-reader="{{ data.Email }}">
   <input type="hidden" name="_csrf" value="{{ data.Token }}">
   <span>Signed in as {{ data.Email }}</span>
   <button>Sign out</button>

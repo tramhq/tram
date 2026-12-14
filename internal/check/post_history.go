@@ -26,15 +26,14 @@ func postHistory(ctx context.Context, s *server, binary, database, password stri
 	if err != nil {
 		return err
 	}
+	var latest string
 	for i := range 21 {
 		form := url.Values{"_csrf": {token}, "title": {fmt.Sprintf("%s part %d", searchTerm, i)}, "body": {"Story"}}
-		if _, err := author.post(ctx, "/posts", form); err != nil {
+		if latest, err = author.post(ctx, "/posts", form); err != nil {
 			return err
 		}
 	}
-	if err := withBrowser(ctx, func(tab context.Context) error {
-		return savedPosts(tab, s, password, email, next)
-	}); err != nil {
+	if err := savedOnTwoCopies(ctx, s, binary, database, password, email, next, latest); err != nil {
 		return err
 	}
 	err = withBrowser(ctx, func(tab context.Context) error {

@@ -1,5 +1,13 @@
 {{ view Index(data IndexData) }}
 {{ layout layouts.Page(data.Title) }}
+{{ if data.SavedOnly }}
+  <p id="saved-retry" role="status" hidden>
+    <span>Saved posts could not be refreshed.</span>
+    <button type="button">Try again</button>
+    <a href="{{ routes.SessionsPath() }}">Sign in</a>
+  </p>
+  <div id="saved-page">
+{{ end }}
 <div class="{{ data.LayoutClass() }}">
   <div>
     <h1>{{ data.Title }}</h1>
@@ -26,6 +34,7 @@
         <a href="{{ data.ClearSearchPath }}">Clear search</a>
       {{ end }}
     </form>
+    {{ if data.SavedOnly }}<div id="saved-results" aria-live="polite">{{ end }}
     {{ if data.LatestPath != "" }}
       <p><a href="{{ data.LatestPath }}">Latest posts</a></p>
     {{ end }}
@@ -57,6 +66,7 @@
     {{ if data.OlderPath != "" }}
       <p><a href="{{ data.OlderPath }}">Older posts</a></p>
     {{ end }}
+    {{ if data.SavedOnly }}</div>{{ end }}
   </div>
   {{ if !data.SavedOnly }}
     <section class="publishing">
@@ -83,3 +93,7 @@
     </section>
   {{ end }}
 </div>
+{{ if data.SavedOnly }}</div>{{ end }}
+{{ if data.Email != "" }}
+  {{ render partials.SavedUpdates() }}
+{{ end }}

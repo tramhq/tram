@@ -12,6 +12,8 @@ func Account(data IndexData) view.HTML {
 	var data0 view.Data
 //line account.html:2
 	data0.Text(view.Text(routes.SignOutsPath()))
+//line account.html:2
+	data0.Text(view.Text(data.Email))
 //line account.html:3
 	data0.Text(view.Text(data.Token))
 //line account.html:4
@@ -19,9 +21,9 @@ func Account(data IndexData) view.HTML {
 	return templateAccount.Render(data0)
 }
 
-var templateAccount = view.MustParse("account.html", `<form method="post" action="{{index . 0}}" class="account">
-  <input type="hidden" name="_csrf" value="{{index . 1}}">
-  <span>Signed in as {{index . 2}}</span>
+var templateAccount = view.MustParse("account.html", `<form method="post" data-saved-change="login" action="{{index . 0}}" class="account" data-reader="{{index . 1}}">
+  <input type="hidden" name="_csrf" value="{{index . 2}}">
+  <span>Signed in as {{index . 3}}</span>
   <button>Sign out</button>
 </form>
 `)

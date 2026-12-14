@@ -5,23 +5,23 @@
 | Where we are | What a developer can show |
 | --- | --- |
 | New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a pinned CLI, [save twice while Go builds](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
-| Inherited app | [Count SQL on a saved list](REFERENCE.md#count-sql-calls-on-a-page), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
+| Inherited app | [Count SQL on a saved list](REFERENCE.md#count-sql-calls-on-a-page), [keep it open across two tabs](REFERENCE.md#keep-a-saved-list-open), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a guest reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep a private list current](#try-next). |
+| Next | [Find one reader’s posts among everyone else’s](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go -C blog test -count=1 ./app/controllers -run '^Test(PrivateSavedPosts|SavedPostsSQLCalls)$'
+go -C blog test -count=1 ./app/controllers -run '^TestSavedPostsSQLCalls$'
 ```
 
-Expect each reader to see [their own saved posts](REFERENCE.md#save-a-post-for-later). Expect two SQL calls for a list of one or 20 posts. Now keep a filtered list open with an unfinished search. Save a post in a second tab, then sign out there. Route each tab to a different copy of the blog. Try a second change while a read is in flight.
+Expect two calls for one or 20 saved posts, with and without the open filter. Now check [the read behind the page](blog/app/models/post_page.go). In a PostgreSQL trial, saving 130,000 newer bookmarks for other readers made a first page skip all 130,000. The call count never changed.
 
-Can the first tab catch up without polling the full list or receiving private HTML over a shared stream? Count quiet reads. Investigate a lost search, a stale list or a page that still shows private data after sign-out. Separate changes in this browser from changes made elsewhere.
+Compare a recent page with an older one after adding other readers’ data. Try both private lists with ordinary statistics on SQLite and PostgreSQL. Keep title and reply filters ahead of the page limit. Investigate scanning unrelated accounts, a missing title or an older link that repeats a save. Compare the real family of queries with [sqlc](DECISIONS.md#d154-choose-what-tram-must-maintain).
 
 ## Which app goes where
 

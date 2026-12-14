@@ -4,6 +4,7 @@ package password_resets
 
 import (
 	"example.com/blog/app/views/layouts"
+	"example.com/blog/app/views/partials"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/view"
 )
@@ -25,11 +26,13 @@ func Index(token string, messages ...string) view.HTML {
 	data0.Text(view.Text(token))
 //line index.html:15
 	data0.Text(view.Text(routes.PasswordsPath()))
+//line index.html:18
+	data0.Include(partials.SavedUpdates())
 //line index.html:2
 	return layouts.Page("New password", templateIndex.Render(data0))
 }
 
-var templateIndex = view.MustParse("index.html", `<form class="account-form" method="post" action="{{index . 0}}" aria-labelledby="new-password">
+var templateIndex = view.MustParse("index.html", `<form class="account-form" method="post" data-saved-change="login" action="{{index . 0}}" aria-labelledby="new-password">
   <h1 id="new-password">New password</h1>
   <p>If the address matches an account, check your email. Paste the newest code in the browser where you requested it. Codes expire after 10 minutes.</p>
   {{range index . 1}}
@@ -44,4 +47,5 @@ var templateIndex = view.MustParse("index.html", `<form class="account-form" met
     <a href="{{index . 3}}">Request a new code</a>
   </div>
 </form>
+{{index . 4}}
 `)

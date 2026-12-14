@@ -2544,6 +2544,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Compare generators](DECISIONS.md#d154-choose-what-tram-must-maintain) | 515 / 546 | 584 / 589 | 556 / 594 | 612 / 634 | 448 / 462 | 448 / 479 | 3.739 s |
 | [Count SQL across reading servers](REFERENCE.md#count-sql-across-reading-servers) | 523 / 531 | 599 / 616 | 561 / 588 | 622 / 636 | 431 / 441 | 447 / 452 | 6.964 s |
 | [Retry an accepted reply](REFERENCE.md#retry-an-accepted-reply-after-a-restore) | 517 / 521 | 594 / 612 | 545 / 570 | 610 / 623 | 442 / 460 | 434 / 461 | 3.767 s |
+| [A saved list in two tabs](REFERENCE.md#keep-a-saved-list-open) | 520 / 525 | 628 / 635 | 547 / 555 | 625 / 631 | 439 / 447 | 447 / 453 | 3.718 s |
 
 ## Trying another generator behind the same HTML
 
