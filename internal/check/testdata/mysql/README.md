@@ -154,3 +154,23 @@ GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -r
 A pass reproduces two cases where reusing the old text would be wrong. This application masks the text when the author is missing. In the second case even the count and latest ID stayed the same. The owner saw the delete rule from `comments` to `users` in all four cases. A reader allowed to see only posts and public replies saw no row for it in the database catalog.
 
 The [handoff decision](../../../../DECISIONS.md#d178-read-replies-after-a-commenter-leaves) applies to fresh reads on the primary, outside an earlier transaction. The test compares results in order on one disposable MySQL server. It uses a small revision column and three triggers for comments that never move. It exercises neither a Tram adapter nor live updates.
+
+## Read a saved title during a Rails correction
+
+Use the [Rails prerequisites](#read-a-rails-post-during-two-corrections) with MySQL 8.4 and its default Performance Schema instrumentation. From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestSavedTitle$' .
+```
+
+Ada saves post 7 while [Rails](saved_title.rb) changes its title. Bea saved it earlier. Cal saved just post 8. The [test](saved_title_test.go) uses a real foreign key and waits until the editor’s `SELECT` for post 7 is blocked by the save. Both transactions use InnoDB repeatable read. Let the save commit. The editor can now update the post and advance each affected reader’s list revision. Read the lists before and after the edit commits.
+
+| Active Record 8.1.4.1 | Ada before | Ada after |
+| --- | --- | --- |
+| Load the post schema during the transaction | Draft at 1 | Revised at 1 |
+| Load the post schema before the transaction | Draft at 1 | Revised at 2 |
+| Load during the transaction and use `FOR SHARE` to find the readers | Draft at 1 | Revised at 2 |
+
+Bea goes from Draft at 1 to Revised at 2 in every case. Cal keeps Other at 1. A pass includes the missed revision in the first row. The trial checks when Rails read the primary key and columns and [which statements waited](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html). If that observation fails, check the Active Record version and MySQL instrumentation before interpreting the result.
+
+During the handoff, [read each list from the primary](../../../../DECISIONS.md#d182-read-a-saved-title-during-a-rails-correction) in a fresh statement. The trial uses synthetic data and one ordering of two writers. It does not validate a Tram adapter or Aurora MySQL.
