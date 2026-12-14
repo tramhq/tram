@@ -34,7 +34,7 @@
       notice.textContent = "Sign in to see your saved posts."
       retry.hidden = false
     }
-    async function refresh(event) {
+    async function refresh() {
       // A new save can supersede this read before the account appears.
       waitingForLogin = false
       const request = ++latest
@@ -56,7 +56,7 @@
         if (current?.dataset.reader === account.dataset.reader) {
           current.replaceWith(account)
           document.getElementById("saved-results").replaceWith(list)
-          if (event && document.activeElement === button) document.getElementById("title-query").focus()
+          if (document.activeElement === button) document.getElementById("title-query").focus()
         } else {
           page.replaceChildren(...fresh.childNodes)
         }
@@ -77,8 +77,17 @@
         if (event.data === "login") refresh()
       }
     }
-    // A restored page must check the current login before showing the old list.
-    addEventListener("pagehide", () => { ++latest; page.hidden = true })
+    // Another device can change the results without sending a browser hint.
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !waitingForLogin) refresh()
+    })
+    // On Back, wait for pageshow to start the login check. A later tab
+    // switch can supersede that read even while the list is still hidden.
+    addEventListener("pagehide", () => {
+      waitingForLogin = true
+      ++latest
+      page.hidden = true
+    })
     addEventListener("pageshow", event => { if (event.persisted) refresh() })
   }
   savedUpdates()

@@ -714,9 +714,11 @@ In one tab [show only posts open for replies](http://127.0.0.1:3000/bookmarks?re
 
 With both tabs already open on the same origin, the [blog](blog/app/views/partials/saved_updates.html) uses the browser’s BroadcastChannel. Only a change notice goes across. Each open list rereads its own URL once per notice. No timer reads the list while you wait. On a temporary error choose **Try again**. An account change starts by clearing the previous list and unsent search, even if the sign-in attempt fails.
 
-**Refresh if in doubt.** A document already on the way can arrive after sign-out and show the previous list. It missed the notice before the tab started listening. Notices can also be lost if a navigation stops or a browser closes. Reload for changes from another device, an older app, or an edit to a title or reply setting. Without JavaScript or the channel, use the same forms and refresh the list yourself.
+**Return after a change elsewhere.** In the second tab, save a story that is open for replies but does not match the search. Return to the search tab, then switch away again. In a separate browser, sign in as the author and [correct a saved title](#correct-a-published-title) so it matches the original search. Switch back. The same search should now include the story. This costs a GET even if nothing changed or another tab already sent a notice. You can see the previous results until the response arrives.
 
-Run `go run ./internal/check authors` from the repository root with [Chrome](#checks) to [delay a response across sign-out](internal/check/saved_tabs.go). Two copies share one database behind one origin. No private result goes over a public stream. See [D157](DECISIONS.md#d157-refresh-a-private-list-in-another-tab).
+**Refresh if in doubt.** A document already on the way can arrive after sign-out and show the previous list. It missed the notice before the tab started listening. Notices can also be lost if a navigation stops or a browser closes. If you keep the list visible, reload for changes from another device or an edit to a title or reply setting. Without JavaScript or the channel, use the same forms and refresh the list yourself.
+
+Run `go run ./internal/check authors` from the repository root with [Chrome](#checks) to [hold a response across sign-out or a return to the list](internal/check/saved_tabs.go). Two copies share one database behind one origin. No private result goes over a public stream. See [D157](DECISIONS.md#d157-refresh-a-private-list-in-another-tab) and [D183](DECISIONS.md#d183-return-to-a-saved-search).
 
 ##### Notice a save from another device
 
