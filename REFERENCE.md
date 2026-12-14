@@ -1368,13 +1368,14 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `notifications` | [The delivery check](internal/check/notifications.go) saves a reply, stops the binary, starts a local mail receiver and checks delivery from the restarted binary. Tests the development preview on the same database. |
 | `backfill` | [Serve guests during an interrupted backfill](#keep-serving-guests-during-a-backfill). Compare no work, batches of 50 and a pause after each commit. |
 | `burst` | [Time one reply behind a burst](#time-one-reply-behind-a-burst). Run separately to compare guest requests, delivery and drain times. |
+| `copies` | [Compare one to eight mail senders](#compare-mail-senders-on-postgresql) and the cost to the app and database. Requires a dedicated PostgreSQL test database. |
 | `takeover` | [Lose a sender after the relay accepts mail](#lose-a-sender-after-the-relay-accepts-mail). Check what the guest saves and how often the relay accepts it. |
 | `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
 | `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. It also drains a retry and restores the daily schedule. |
 | `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
 | `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome and exercises the live edit loop. |
 
-Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner always starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `takeover`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. Each session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
+Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `takeover`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. The `copies` check runs on PostgreSQL alone. Each PostgreSQL session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
 
 `go run ./internal/check consumer` uses a temporary file proxy and an isolated module cache. Public dependencies may need downloading. Both test versions use this framework revision. Only the second CLI imports an extra package. The test checks the app acquires the new dependency before using that CLI. Before a public release, [section 4](VISION.md#4-the-reference-app-the-golden-path-executable) still requires a separate app to exercise real versions.
 
@@ -1448,6 +1449,20 @@ From the repository root, run `go run ./internal/check burst`. It takes about 16
 One guest posts on a quiet story behind 80 notifications from a busy one. Both go to the same editor. The [trial](blog/testdata/pressure/burst_test.go) uses one mail worker and one database connection. A local receiver waits 25 ms before accepting each Busy message once delivery resumes.
 
 Look for `verified 102 messages and 306 guest requests` on each engine. `PASS` checks the replies, guest pages, delivery and empty queue. Read any `MISS` lines separately. The [experimental targets](DECISIONS.md#d139-measure-a-reply-and-its-mail-separately) are 500 ms per guest request, 1.5 seconds until the receiver reads Quiet’s message and six seconds to empty the queue. Both delivery times start at release. Expect Quiet to miss with 80 earlier delays in series. Try [an interrupted delivery](#keep-replying-while-mail-is-stuck) separately.
+
+### Compare mail senders on PostgreSQL
+
+Set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](#checks) with table statistics enabled. From the repository root run
+
+```sh
+go run ./internal/check copies
+```
+
+Allow about a minute and a half. The [five trials](blog/testdata/pressure/copies_test.go) share a single build. Each starts with a fresh schema and a local mail relay. Each copy runs the blog router, one mail sender, one database connection and its own memory cache. With two copies a guest opens the form on A, submits it on B and returns to A. With four or eight the three requests visit three different copies.
+
+Look for `verified 102 messages and 306 guest requests` five times. Compare the [burst targets](#time-one-reply-behind-a-burst) separately from `PASS`. The relay holds one Busy notification per sender before release. All 81 burst notifications still need acceptance. Compare the rate after release with the rate including the time to build up the queue.
+
+With four and eight copies, the relay admits two Busy messages at a time. Each occupies a slot for the 25 ms delay and acknowledgement. The last trial removes that limit. Check [where more copies stopped helping](DECISIONS.md#when-another-sender-helps) and [what happens if a sender stops](#lose-a-sender-after-the-relay-accepts-mail).
 
 ### Check a rollback with a private draft
 

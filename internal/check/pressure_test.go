@@ -6,8 +6,25 @@ import (
 )
 
 func TestPressureTrials(t *testing.T) {
+	if got := pressureTests("copies"); !slices.Equal(got, []string{"TestMailCopies1x1", "TestMailCopies2x2", "TestMailCopies4x2", "TestMailCopies8x2", "TestMailCopies8x8"}) {
+		t.Fatalf("incomplete copies comparison: %v", got)
+	}
 	if got := pressureTests("backfill"); !slices.Equal(got, []string{"TestBackfillBaseline", "TestBackfillUnpaced", "TestBackfillPaced"}) {
 		t.Fatalf("incomplete comparison: %v", got)
+	}
+}
+
+func TestCopiesNeedsFinishedTrial(t *testing.T) {
+	const name = "TestMailCopies8x2"
+	const pass = "\n--- PASS: TestMailCopies8x2 (15.00s)\n"
+	const count = "verified 102 messages and 306 guest requests, copies x relay slots="
+	for _, log := range []string{"", pass, count + "8x2", count + "8x8" + pass, count + "8x2\n--- SKIP: TestMailCopies8x2 (0.00s)\n"} {
+		if pressureFinished(name, log) {
+			t.Fatalf("accepted incomplete trial %q", log)
+		}
+	}
+	if !pressureFinished(name, count+"8x2"+pass) {
+		t.Fatal("rejected completed trial")
 	}
 }
 

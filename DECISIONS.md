@@ -2366,6 +2366,28 @@ One run per engine on a shared host. An independent run on SQLite and PostgreSQL
 
 **Catch a failure that heals on refresh.** Truncate just the first page after the Quiet submission to the new reply. The first trial saw the right body, checked the database and opened the correct final pages. It passed despite 11 missing replies on the page the guest saw. Capture both Quiet reads from that visit and compare them with the rows in order. Follow every earlier link against the committed IDs. During development, attempts to send twice or skip delivery, a wrong heading, reversed history and a skipped group each failed the check. The [driver](internal/check/pressure.go) requires the completion count and a passing top-level test. Follows from sections 1, 4, 5 and 13.
 
+### When another sender helps
+
+[Run the same burst](REFERENCE.md#compare-mail-senders-on-postgresql) on one shared PostgreSQL database. Count acceptance by the local relay. A fast drain can hide time waiting for idle workers to notice the queue.
+
+One WSL2 run on Go 1.27.5 and PostgreSQL 18.7. Start each row with one visit, then 20 spaced half a second apart. Then hold one Busy message per copy while the queue fills. At release the 80 Busy messages and one Quiet message all await acceptance. Both rates end at the observed empty queue. The first starts at release. The second starts at the first Busy visit of the burst.
+
+| Copies × Busy slots | Drain/s | With fill/s | Quiet ms | HTTP p95 ms | CPU ms | Heap KiB | Mail index scans |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 × 1 | 34.27 | 21.41 | 2361 | 12.32 | 570 | 1832 | 422 |
+| 2 × 2 | 68.52 | 25.35 | 1180 | 7.27 | 604 | 3502 | 441 |
+| 4 × 2 | 78.72 | 26.62 | 1003 | 6.54 | 682 | 7578 | 478 |
+| 8 × 2 | 77.88 | 39.24 | 953 | 6.63 | 774 | 18415 | 533 |
+| 8 × 8 | 260.81 | 60.71 | 297 | 6.29 | 771 | 16199 | 530 |
+
+Only Quiet with one sender missed the 1.5 s target. All guest requests finished in under 17 ms. Each schema recorded 102 mail inserts, 102 updates and 102 deletes. With two Busy slots, four and eight copies occupied them for over 98% of the drain. With four copies the first Busy message reached the relay 988 ms after its POST. With eight it took only 8 ms. That accounts for most of the difference in fill times. [Idle workers](jobs/queue.go) can wait a second between checks.
+
+Each of the 102 guest visits used a distinct reply ID. The [check](blog/testdata/pressure/copies_test.go) matches the receipt to the story and body. It compares both pages of each visit with the ordered replies that could have committed at that moment. A refresh after the burst would miss a stale redirect.
+
+**Keep one sender per copy.** Two copies can overlap the wait for the relay. Once both Busy slots were occupied, moving from four to eight copies barely changed the drain rate. Removing that limit increased the rate again with the same eight copies. In a separate experiment two senders shared a single connection in one process. They drained 68.83 messages/s against 69.00 for two ordinary copies. Total time waiting for a database connection was 992 ms in one process and 360 ms across both copies. Guest requests took 12.37 vs 7.62 ms at p95. One run cannot tell us how much of that difference came from the workers’ polling schedule. Keep the [ordinary process](jobs/serve.go) simple.
+
+CPU covers all blog processes from startup through shutdown. Go heap is a sample before release. Per-phase samples use the first copy. Schema counters include setup, polling, guests and verification. They show scans, rows fetched and writes. They cannot establish database CPU or disk traffic. The trial covers one finite burst on one host. Actual mailbox delivery, sustained load and a production copy count remain open. Follows from sections 1, 5 and 13.
+
 ## D140. Keep the revision that supplied the old title
 
 **Extends [D108](#d108-keep-the-title-and-its-history-together).** When moving a write, finish outstanding work before switching. Then check what happens if one edit was still in flight. Keep one owner of the feature.
