@@ -870,6 +870,18 @@ s.PerformEnqueued(jobs.EditorDigest)
 s.AssertNoJobEnqueued()
 ```
 
+### Publish while the editor digest runs
+
+Set `TRAM_TEST_POSTGRES_URL` to a [dedicated PostgreSQL test database](#checks) at its default Read Committed isolation. From the repository root run
+
+```sh
+go -C blog test -count=1 -v ./app/jobs ./app/models -run '^Test(EditorDigest|JournalActivityDuringPublication)$'
+```
+
+The job test checks the queued email. The [model test](blog/app/models/activity_test.go) commits a second post and a reply after the first read starts. Expect one post, no replies and **Yesterday** during publication, then two posts, one reply and **Today**. On SQLite the job test runs and the overlap skips.
+
+In a disposable copy, change [the query](blog/app/models/activity.go) to scan only the two counts. On success with at least one post, get the title with `Posts().Last(ctx)`. Run both tests again. The email test still passes. The model test should catch [one post with the second title](DECISIONS.md#d185-read-one-edition-of-the-journal).
+
 ### Queue a digest when a draft is published
 
 Leave `BLOG_DIGEST_CRON` unset for the daily 08:00 UTC digest. To send one after each [reviewed publication](blog/app/controllers/publications.go) instead, set `BLOG_DIGEST_CRON=publication` when starting the new blog. A direct post, a draft save and a second submission of the same review add no digest. The worker reads activity when it runs. A later post can appear in that digest. Two publications can produce the same summary.
