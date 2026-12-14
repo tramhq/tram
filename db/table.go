@@ -143,7 +143,9 @@ func (m *Migrator) AddString(table, column string) error {
 }
 
 // AddInteger adds a non-null signed 64-bit column. Existing rows and
-// writers that omit the column receive zero.
+// writers that omit the column receive zero. Generated model routes also
+// bind a missing or empty form value to zero. If zero must be explicit,
+// use Context.FormInt64 with zeroDefault set to false in the action.
 func (m *Migrator) AddInteger(table, column string) error {
 	if err := dumpformat.CheckIntegerName(column); err != nil {
 		return err

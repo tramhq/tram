@@ -181,6 +181,8 @@ To check the upgrade, point `DATABASE_URL` at a development copy with existing r
 
 Existing rows and old writers that omit the field get zero for `integer`, false for `boolean` or an empty string for `string` and `text`.
 
+For an integer added this way, a model route binds missing and empty inputs to zero even if the HTML field is required. If choosing zero matters, [require one whole number in the action](#add-a-feature) and test an old form without the field, a blank and an explicit `0`. A separate confirmation flag can distinguish an explicit zero from older records and writes. Before showing the new form, check whether an older server could accept it and silently drop the new field.
+
 ### Let authors enter optional minutes
 
 The migration leaves forms and permissions alone. If visitors may set this field, add `"reading_minutes"` to the posts route’s `Permit` in `config/routes.go`. For a scaffolded Post, add `ReadingMinutes string` to `app/views/posts/input.go` and put this control inside the form in `app/views/posts/index.html`.
