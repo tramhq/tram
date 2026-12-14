@@ -80,6 +80,8 @@ func run() error {
 			err = growth(ctx)
 		case "related":
 			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, growRelated)
+		case "queued":
+			err = inBlog(ctx, pressure("TestQueuedReplies"))
 		case "restoreaccount":
 			err = inBlog(ctx, pressure("TestRestoredAccount"))
 		case "restoreguest":
@@ -182,8 +184,8 @@ func tests(ctx context.Context) error {
 			return err
 		}
 	}
-	// Go skips testdata. Give each recovery check its own disposable blog.
-	for _, test := range []string{"TestRestoredReply", "TestRestoredAccount"} {
+	// Go skips testdata. Give each short pressure check its own disposable blog.
+	for _, test := range []string{"TestRestoredReply", "TestRestoredAccount", "TestQueuedReplies"} {
 		if err := inBlog(ctx, pressure(test)); err != nil {
 			return err
 		}

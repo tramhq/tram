@@ -104,6 +104,11 @@ func pressureFinished(test, log string) bool {
 	if !strings.Contains(log, "\n--- PASS: "+test+" (") {
 		return false
 	}
+	if test == "TestQueuedReplies" {
+		return strings.Contains(log, "read 2 story pages and the list within 2s each while one reply held the connection and three waited\n") &&
+			strings.Contains(log, "verified 4 replies, receipts and pending notifications after 0 retries\n") &&
+			strings.Contains(log, "verified 4 replies, receipts and pending notifications after 4 retries\n")
+	}
 	if test == "TestRestoredAccount" {
 		return strings.Contains(log, "extra index blocked a second story and left both lists and drafts intact\n") &&
 			strings.Contains(log, "after repair saved Busy 2 times, reader sees Busy then Quiet, other reader sees only Busy\n") &&

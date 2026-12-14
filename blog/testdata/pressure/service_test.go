@@ -19,6 +19,7 @@ import (
 	_ "example.com/blog/db/migrate"
 	"example.com/blog/db/setup"
 	"example.com/blog/internal/router"
+	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/apptest"
 	"github.com/tramhq/tram/cache"
@@ -28,6 +29,7 @@ import (
 )
 
 var enabled = flag.Bool("pressure", false, "use the disposable fixture from internal/check on stdin")
+var readPages = flag.Bool("read-pages", false, "reserve one connection for the story and list pages")
 
 func check(t *testing.T, err error) {
 	t.Helper()
@@ -151,7 +153,26 @@ func TestService(t *testing.T) {
 		now = "FLOOR(EXTRACT(EPOCH FROM statement_timestamp()))::bigint"
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/", cache.WithStore(app.WithStorage(router.New(d), storage.Local{Root: "storage"}), cache.Memory()))
+	mux.Handle("/", cache.WithStore(router.New(d), cache.Memory()))
+	if *readPages {
+		reader, err := db.OpenReader(ctx, dsn)
+		checkDB(t, "open page reader", err)
+		defer reader.Close()
+		reader.SetMaxOpenConns(1)
+
+		pages := cache.WithStore(router.New(reader), cache.Memory())
+		mux.Handle("GET "+routes.PostPattern, pages)
+		mux.Handle("GET "+routes.PostsPattern, pages)
+
+		// Observe both pools without joining the queue for a connection.
+		mux.HandleFunc("/pool", func(w http.ResponseWriter, r *http.Request) {
+			if reader.Stats().MaxOpenConnections != 1 {
+				http.Error(w, "expected a one-connection page reader", http.StatusInternalServerError)
+				return
+			}
+			json.NewEncoder(w).Encode(d.Stats())
+		})
+	}
 	mux.HandleFunc("/inspect", func(w http.ResponseWriter, r *http.Request) {
 		s := snapshot{Comments: map[string][]comment{}, Before: d.Stats(), Replies: map[string]int{}, Pending: map[string]int{}}
 		rows, err := d.QueryContext(r.Context(), `
@@ -205,19 +226,21 @@ func TestService(t *testing.T) {
 		s.HeapBytes, s.Goroutines = mem.HeapAlloc, runtime.NumGoroutine()
 		json.NewEncoder(w).Encode(s)
 	})
-	checkDB(t, "serve blog", jobs.Serve(ctx, "127.0.0.1:0", d, mux))
+	handler := app.WithStorage(mux, storage.Local{Root: "storage"})
+	checkDB(t, "serve blog", jobs.Serve(ctx, "127.0.0.1:0", d, handler))
 }
 
 func start(t *testing.T, dsn, receiver string) (string, func()) {
 	return startService(t, dsn, receiver, nil)
 }
 
-func startService(t *testing.T, dsn, receiver string, totalCPU *time.Duration) (string, func()) {
+func startService(t *testing.T, dsn, receiver string, totalCPU *time.Duration, flags ...string) (string, func()) {
 	bin, err := os.Executable()
 	check(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestService$", "-pressure")
+	cmd.Args = append(cmd.Args, flags...)
 	cmd.Env = []string{"TRAM_SMTP_ADDR=" + receiver}
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
