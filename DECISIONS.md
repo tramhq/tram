@@ -3048,3 +3048,27 @@ With 100,000 replies, does the next guest on another story have to wait? Median 
 | Same pgx driver, `QueryExecModeExec` | 26 |
 
 Every answer was right. The two cached statements switched to a generic plan. Starting with a quiet read kept custom plans through seven calls in the blog and eight in the driver trial with one extra busy read. After `VACUUM ANALYZE`, even the generic plan read 26 entries. These results depend on connection history, statistics and page visibility. Keep the current driver. Repeat the workload for a new one. See [D154](#d154-choose-what-tram-must-maintain) and sections 4, 6 and 13.
+
+## D175. Check what a cache group can track
+
+**Confirmed for PostgreSQL.** [GitLab’s Rails guide](https://docs.gitlab.com/development/database/partitioning/) describes splitting large tables into partitions. That can change what a trigger sees. In a trial on PostgreSQL 18.7 both stores kept showing a deleted reply after setup passed twice.
+
+* With `history () INHERITS (comments)`, put the only reply in `history`. Warm the parent page, then `DELETE FROM comments WHERE post_id = 1`. By [default](https://www.postgresql.org/docs/18/ddl-inherit.html) the delete includes the child. The row trigger on the parent missed the change.
+* Make `history` a partition instead. Inserting there directly worked. [PostgreSQL copies row triggers](https://www.postgresql.org/docs/18/sql-createtrigger.html) to partitions. But `TRUNCATE history` skipped the parent’s statement trigger, even at read committed with full visibility. Both stores still returned the only reply with revision zero.
+
+[Check the layout](cache/schema.go) during installation and on every recheck. Reject a partitioned root even before it has partitions. Reject an ordinary table with children, including those in other schemas. [Look for current children](https://www.postgresql.org/docs/18/catalog-pg-inherits.html). [`relhassubclass`](https://www.postgresql.org/docs/18/catalog-pg-class.html) remained true after a child left. An ordinary leaf can still track its own list. The [regression test](cache/schema_test.go) checks the leaf through a parent insert and truncate.
+
+Removing a child with `NO INHERIT` left one parent row and a cached count of two. Rechecking the current layout cannot discover that history. Coordinate layout changes, [recover both stores](REFERENCE.md#check-the-table-before-caching-replies) and reload existing pages. Avoid per-request catalog checks. A previous binary can pass setup on the same unsupported table.
+
+**What survives recovery?** PostgreSQL can [empty an unlogged table](https://www.postgresql.org/docs/18/sql-createtable.html) without firing these triggers. In an isolated cluster we cached a reply at revision zero, changed its text and cached the new reply at one. A clean restart preserved every result. We closed connections, forced [crash recovery](https://www.postgresql.org/docs/18/app-pg-ctl.html) and rechecked the old installer. It accepted every table below. In both stale cases even a new process reading the SQL store gave the same result as the warm memory store.
+
+| Only unlogged table | After recovery | What readers got |
+| --- | --- | --- |
+| None | New text at revision 1 | New text |
+| Comments | No reply, revision 1 | Text of the missing reply |
+| `_tram_cache_revisions` | New text at revision 0 | Old text |
+| `_tram_cache_entries` | New text at revision 1 | New text after a miss |
+
+Require logged storage for tracked tables and revisions. This adds one catalog lookup per PostgreSQL cache setup for the revision table. The group check reuses the schema lookup. Tram still creates a logged entries table. Losing just the entries cost a miss. In the trial we restored the missing source rows from known inputs, used logged tables, discarded all entries and started fresh readers. When the revision was lost the database still reported zero. A browser holding revision one could ignore a repair until a fresh page load.
+
+See [D67](#d67-share-public-replies-across-readers) and sections 5, 6 and 13.

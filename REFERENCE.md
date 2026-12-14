@@ -1546,7 +1546,23 @@ For a live list that can shrink, mark the [target](blog/app/views/comments/discu
 
 Use one memory store per application database. Cache only data that every reader of that key may see and that survives a JSON round trip. Change the version in the key whenever the fields, display format, visibility or freshness requirement changes. The original expiry still applies to older entries. Expiry prevents reuse. It does not erase the text. Keep private data out.
 
-Use ordinary inserts, updates, deletes or `INSERT … ON CONFLICT … DO UPDATE` for maintenance. Avoid [SQLite’s `REPLACE`](https://sqlite.org/lang_conflict.html) on tracked tables. Its implicit deletion can leave stale entries. Leave tracking triggers enabled. On PostgreSQL, run `TRUNCATE` at read committed with full row visibility. See [D67](DECISIONS.md#d67-share-public-replies-across-readers) for tradeoffs and checks.
+Use ordinary inserts, updates, deletes or `INSERT … ON CONFLICT … DO UPDATE` for maintenance. Avoid [SQLite’s `REPLACE`](https://sqlite.org/lang_conflict.html) on tracked tables. Its implicit deletion can leave stale entries. Leave tracking triggers enabled. On PostgreSQL, [check the table](#check-the-table-before-caching-replies) and run `TRUNCATE` at read committed with full row visibility. See [D67](DECISIONS.md#d67-share-public-replies-across-readers) for tradeoffs and checks.
+
+### Check the table before caching replies
+
+[Track changes](blog/db/setup/cache.go) only on tables the app can migrate. In PostgreSQL, use one ordinary logged table without inheritance children. Keep `_tram_cache_revisions` logged too. A group on a leaf can serve a query on that leaf alone. Avoid using that key for queries across partitions.
+
+From the repository root with the [PostgreSQL test URL](#checks), run
+
+```sh
+go test ./cache -count=1 -v -run '^TestGroupPostgres(Parents|Persistence)$'
+```
+
+Expect both tests to pass. They check that setup refuses a partitioned parent, a table with children or unlogged storage for the tracked rows or revisions. Both skip on SQLite. If migration stops, first check which app steps committed. The failed cache installation rolls back its own changes. It leaves previous installations in place.
+
+**Already using an affected table?** Stop readers and writers before changing the layout. Keep a [verified backup](#verify-a-backup). Crash recovery may already have emptied an unlogged table. Verify and restore missing source rows before relying on a cache. A query across a parent and its children should read the source directly until you have a reliable way to track it. Bypass the versioned fetch and any live updates that rely on its revision as well. Omitting a group from setup leaves its earlier marker in place.
+
+Once the layout is supported, rerun migration and check the rows. If a write or layout change could have escaped tracking, clear cached entries in `_tram_cache_entries` with traffic still stopped. Never reset the revisions or migration history to clear entries. Restart all copies with fresh memory stores and reload open pages. Check a known changed discussion on each reader. [Why this matters](DECISIONS.md#d175-check-what-a-cache-group-can-track).
 
 ## Deploy one file
 
