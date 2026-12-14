@@ -138,3 +138,93 @@ func TestMigrationStatusSQLiteLink(t *testing.T) {
 		}
 	}
 }
+
+// A reused version can hide different rules even when the dumps match.
+func TestMigrationStatusReusedVersion(t *testing.T) {
+	original := migrations
+	defer func() { migrations = original }()
+	register := func(columns ...string) {
+		migrations = nil
+		Migration("01_create_posts", func(m *Migrator) error {
+			if err := m.CreateTable("authors", func(t *Table) { t.String("name").Null(false) }); err != nil {
+				return err
+			}
+			if err := m.CreateTable("posts", func(t *Table) {
+				t.References("author").Null(false).ForeignKey(true)
+				t.String("title").Null(false)
+			}); err != nil {
+				return err
+			}
+			return m.AddUniqueIndex("posts", columns...)
+		})
+	}
+
+	var upgradedDump []byte
+	for _, upgrade := range []bool{true, false} {
+		ctx, d := t.Context(), migrationTarget(t)
+		const authors = "INSERT INTO authors (name) VALUES ('Ada'), ('Ben')"
+		const first = "INSERT INTO posts (author_id, title) VALUES (1, 'Morning train')"
+		if upgrade {
+			register("title") // Each title is unique across all authors.
+			if err := Migrate(ctx, ""); err != nil {
+				t.Fatal(err)
+			}
+			runSQL(t, d, authors, first)
+		}
+
+		register("author_id", "title") // Each author can use a title once.
+		path := filepath.Join(t.TempDir(), "schema.json")
+		if err := Migrate(ctx, path); err != nil {
+			t.Fatal(err)
+		}
+		got, err := MigrationStatus(ctx)
+		if err != nil || !slices.Equal(got, []MigrationVersion{{"01_create_posts", true}}) {
+			t.Fatalf("status = %v, %v", got, err)
+		}
+		dump, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if upgrade {
+			upgradedDump = dump
+		} else {
+			if !bytes.Equal(dump, upgradedDump) {
+				t.Fatal("the dump now distinguishes the two indexes")
+			}
+			runSQL(t, d, authors, first)
+		}
+
+		// Only a uniqueness conflict can skip the insert. Other errors fail the test.
+		save := func(author int, title string, want int64) {
+			t.Helper()
+			const insert = "INSERT INTO posts (author_id, title) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+			result, err := d.ExecContext(ctx, insert, author, title)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, err := result.RowsAffected(); err != nil || n != want {
+				t.Fatalf("upgrade=%t author=%d title=%q inserted %d, %v, want %d", upgrade, author, title, n, err, want)
+			}
+		}
+		ben := int64(1)
+		if upgrade {
+			ben = 0
+		}
+		save(2, "Morning train", ben)
+		save(1, "Morning train", 0)
+		save(1, "Evening train", 1)
+
+		const saved = `SELECT count(*),
+			count(*) FILTER (WHERE id = 1 AND author_id = 1 AND title = 'Morning train'),
+			count(*) FILTER (WHERE author_id = 1 AND title = 'Evening train'),
+			count(*) FILTER (WHERE author_id = 2 AND title = 'Morning train')
+			FROM posts`
+		var total, firstPost, secondPost, bensPost int64
+		if err := d.QueryRowContext(ctx, saved).Scan(&total, &firstPost, &secondPost, &bensPost); err != nil {
+			t.Fatal(err)
+		}
+		if total != 2+ben || firstPost != 1 || secondPost != 1 || bensPost != ben {
+			t.Fatalf("upgrade=%t saved %d posts, Ada %d and %d, Ben %d", upgrade, total, firstPost, secondPost, bensPost)
+		}
+	}
+}

@@ -122,6 +122,10 @@ Set DATABASE_URL to a SQLite filename (default tram.sqlite3) or a
 PostgreSQL URL. Pending versions are normal. Unrecognized app history
 fails the command. Readers skip this command.
 
+Applied means the version was recorded. Editing that migration won't
+make it run again. On a disposable upgrade and a fresh install, try
+writes the rule should allow and reject. Read back the saved rows.
+
 Tram builds and initializes db/migrate and its imports. Use trusted
 code that only registers migrations at startup. Tram does not apply
 migrations, refresh the schema dump or regenerate files. SQLite may
