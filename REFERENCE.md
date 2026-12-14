@@ -1234,11 +1234,23 @@ The declaration is a literal map in `config/routes.go`. The generator reads this
 
 `Permit` explicitly selects fields from the form body for Create. A new column alone never expands this list. The URL supplies the parent ID. The database supplies primary keys and timestamps. Tram rejects unsafe cross-origin browser requests by default using [Go's origin checks](https://pkg.go.dev/net/http#CrossOriginProtection). Clients sending neither Origin nor Sec-Fetch-Site are allowed. For actions that use an author's identity, call `auth.Require(ctx)` and submit the session token as in [the blog](#who-can-publish).
 
-A form without a model sets `Form: true` in the route. A nonempty `Permit` list binds a typed parameter struct declared by the controller, such as [SessionParams](blog/app/controllers/sessions.go). An empty list omits the parameter struct. A nested form also passes its parent ID as in [AttachmentsController](blog/app/controllers/attachments.go). Each named parameter is a string. For a required whole number, [the correction action](blog/app/controllers/corrections.go) checks the owner, reuses the parsed body from `ctx.Form()` and calls `ctx.FormInt64(form, "revision", false)`. This rejects duplicates and file parts. The app also rejects a leading sign.
+If the fields on a `Create` belong to the controller, set `Form: true` in the route. A table with the same name can still supply the model. A nonempty `Permit` list binds a typed parameter struct declared by the controller, such as [SessionParams](blog/app/controllers/sessions.go). An empty list omits the parameter struct. A nested form also passes its parent ID as in [AttachmentsController](blog/app/controllers/attachments.go). Each named parameter is a string. For a required whole number, [the correction action](blog/app/controllers/corrections.go) checks the owner, reuses the parsed body from `ctx.Form()` and calls `ctx.FormInt64(form, "revision", false)`. This rejects duplicates and file parts. The app also rejects a leading sign.
 
 The login handler verifies the token from `auth.LoginToken(ctx)` through `auth.SignIn`.
 
 The generator covers the reference app's conventions. Use regular plurals ending in `s`, one level of nesting, integer IDs, non-null text and [integer fields](#store-a-whole-number), optional timestamps and at most one parent reference. Generated queries cover Create, Last, All and top-level Find. Add [custom reads](#find-an-older-post) in ordinary Go beside the generated model.
+
+#### Give a form its own fields
+
+Suppose the [saved list](blog/app/controllers/bookmarks.go) should also take a post link. The existing table holds a reader and a post. The form asks for an address. In `config/routes.go` the same declaration can handle both requests.
+
+```go
+{Name: "bookmarks", Only: route.Index | route.Create, Form: true, Permit: []string{"address"}},
+```
+
+In `app/controllers` declare `type BookmarkParams struct { Address string }`. The new method is `func (c *BookmarksController) Create(ctx *app.Context, p BookmarkParams) error`. The existing `Index` method and `routes.BookmarksPath()` stay the same. Get the reader from the session and look up the post before calling [`post.SetSaved`](blog/app/models/bookmark.go). The blog itself still saves from the post page.
+
+Choose a distinct controller type so Go can catch a call that still passes model parameters. Run `go tool tram generate` after changing the declaration. [Check for drift](#check-a-change-before-testing-it) on a clean copy. The list from `go tool tram routes` comes from the declaration and can differ from what an older router serves. [Check both modes](internal/generate/forms_test.go) with `go test ./internal/generate -run '^TestFormKeepsControllerParamsWhenTableAppears$'` from the repository root.
 
 ### Store a whole number
 

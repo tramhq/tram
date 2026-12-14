@@ -68,9 +68,6 @@ func TestDifferentResources(t *testing.T) {
 			"notes":    {{Name: "id", PrimaryKey: true, Type: "integer"}, {Name: "article_id", References: "articles", Type: "integer"}, {Name: "message", Type: "text"}},
 		},
 	}
-	if _, err := permittedFields(in, route.Resource{Name: "articles", Only: route.Create, Form: true}); err == nil {
-		t.Error("allowed Form to bypass column checks for an existing table")
-	}
 	if _, err := permittedFields(in, route.Resource{Name: "sessions", Only: route.Create}); err == nil {
 		t.Error("allowed model Create without a table")
 	}

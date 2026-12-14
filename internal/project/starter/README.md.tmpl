@@ -134,7 +134,9 @@ For a checkbox, `go tool tram generate migration add invoices recurring:boolean`
 
 For file uploads, see `go doc github.com/tramhq/tram/storage`. Keep local objects in `var/storage/` and back them up together with the database.
 
-When a form has no table, set `Form: true` in the route. List the accepted body fields in `Permit` and use string fields on the controller’s parameter struct. For a resource named `pairs`, put `PairsController` and `PairParams` in the controllers package. A permitted `draft_id` field maps to `DraftID`. If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. For an action that reads a boolean by hand, use `Form: true`, check access and call `ctx.FormBool(form, "saved", false)` on the form. This requires a single `true` or `false`. Leave `Permit` out if the action needs no generated fields. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
+For `Create`, list the accepted body fields in `Permit`. By default they must be writable columns on the model. If the form asks for different inputs, use `Form: true` and give the controller its own parameter type. The form can share a name with a table. For `pairs`, put `PairsController` and `type PairParams struct { DraftID string }` in `app/controllers`. Each permitted field on a controller form is a string. Permit `draft_id` to receive `DraftID`. Adding a column leaves the form alone.
+
+If a field must be a single whole number, call `ctx.Form()` and then `ctx.FormInt64(form, "revision", false)`. Check both errors. Parsing only the first string misses duplicates. For an action that reads a boolean by hand, use `Form: true`, check access and call `ctx.FormBool(form, "saved", false)` on the form. This requires a single `true` or `false`. Leave `Permit` out if the action needs no generated fields. See `go doc github.com/tramhq/tram/app.Context.FormInt64`.
 
 When handing off a change, give the path to try, what a visitor can see or do, the files you edited, the checks you ran and anything still unverified.
 

@@ -2573,6 +2573,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Import replies](REFERENCE.md#import-replies-while-two-readers-are-watching) | 519 / 524 | 602 / 625 | 547 / 554 | 630 / 637 | 443 / 449 | 439 / 445 | 3.732 s |
 | [Alternate discussions](REFERENCE.md#alternate-between-two-discussions) | 524 / 538 | 615 / 623 | 569 / 578 | 628 / 647 | 449 / 459 | 448 / 452 | 3.942 s |
 | [A commenter leaves](internal/check/testdata/mysql/#read-replies-after-a-commenter-leaves) | 520 / 523 | 602 / 619 | 549 / 554 | 612 / 632 | 435 / 442 | 447 / 454 | 3.932 s |
+| [Controller form and table](REFERENCE.md#give-a-form-its-own-fields) | 524 / 535 | 613 / 620 | 550 / 560 | 617 / 637 | 425 / 442 | 436 / 442 | 3.920 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
