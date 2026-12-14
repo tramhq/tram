@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -204,5 +206,240 @@ func TestTransactionOwner(t *testing.T) {
 	}
 	if _, err := adapted.DB().ExecContext(ctx, "SELECT 1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSQLiteRequestWaitsBeforeCallback(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "changes.sqlite3")
+	open := func() *db.Database {
+		t.Helper()
+		d, err := db.Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		return d
+	}
+	web, worker := open(), open()
+	if _, err := web.ExecContext(ctx, "PRAGMA busy_timeout = 1; CREATE TABLE changes (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := worker.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, "INSERT INTO changes VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+
+	r := app.NewRouter(web)
+	calls := 0
+	stop := errors.New("discard this change")
+	var got error
+	r.Handle("POST /", func(c *app.Context) error {
+		got = c.Transaction(func(tx *app.Tx) error {
+			calls++
+			var n int
+			if err := tx.DB().QueryRowContext(tx, "SELECT COUNT(*) FROM changes").Scan(&n); err != nil {
+				return err
+			}
+			if _, err := tx.DB().ExecContext(tx, "INSERT INTO changes VALUES ($1)", n+1); err != nil {
+				return err
+			}
+			if calls == 1 {
+				return stop
+			}
+			return nil
+		})
+		return got
+	})
+	request := func() {
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "POST", "/", nil))
+	}
+	request()
+	var busy interface{ Code() int }
+	if calls != 0 || !errors.As(got, &busy) || busy.Code() != 5 {
+		t.Fatalf("want SQLITE_BUSY before callback, got %d calls, %v", calls, got)
+	}
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	request()
+	if calls != 1 || !errors.Is(got, stop) {
+		t.Fatalf("rollback: %d calls, %v", calls, got)
+	}
+	request()
+	if calls != 2 || got != nil {
+		t.Fatalf("commit: %d calls, %v", calls, got)
+	}
+	var count, last int
+	if err := worker.QueryRowContext(ctx, "SELECT COUNT(*), MAX(n) FROM changes").Scan(&count, &last); err != nil || count != 2 || last != 2 {
+		t.Fatalf("want only changes 1 and 2, got %d rows ending at %d, %v", count, last, err)
+	}
+}
+
+func TestRequestSnapshot(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	var d *db.Database
+	if os.Getenv("TRAM_TEST_POSTGRES_URL") != "" {
+		d = apptest.NewDatabase(t)
+	} else {
+		var err error
+		d, err = db.Open(ctx, filepath.Join(t.TempDir(), "posts.sqlite3"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		// Allow another connection to commit between the two reads.
+		if _, err := d.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
+			t.Fatal(err)
+		}
+		d.SetMaxOpenConns(2)
+	}
+	if _, err := d.ExecContext(ctx, "CREATE TABLE changes (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(q db.Context, want int) {
+		t.Helper()
+		var n int
+		if err := q.DB().QueryRowContext(q, "SELECT COUNT(*) FROM changes").Scan(&n); err != nil || n != want {
+			t.Fatalf("expected %d changes, got %d, %v", want, n, err)
+		}
+	}
+	r := app.NewRouter(d)
+	r.Handle("GET /", func(c *app.Context) error {
+		err := c.Snapshot(func(read *app.Snapshot) error {
+			if pg, err := read.IsPostgres(); err != nil || pg != d.IsPostgres() {
+				t.Fatalf("snapshot database: %v, %v", pg, err)
+			}
+			check(read, 0)
+			if _, err := d.ExecContext(ctx, "INSERT INTO changes VALUES (1)"); err != nil {
+				return err
+			}
+			check(read, 0)
+			check(c, 0)
+			if err := c.Transaction(func(*app.Tx) error {
+				t.Fatal("nested transaction ran")
+				return nil
+			}); err == nil {
+				t.Fatal("nested transaction accepted")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(c, 1)
+		return nil
+	})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("snapshot status %d", w.Code)
+	}
+}
+
+func TestSnapshotRejectsWrites(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDatabase(t)
+	d.SetMaxOpenConns(1)
+	if _, err := d.ExecContext(t.Context(), "CREATE TABLE changes (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"returning", "exec", "request"} {
+		t.Run(path, func(t *testing.T) {
+			r := app.NewRouter(d)
+			r.Handle("GET /", func(c *app.Context) error {
+				var writeErr error
+				err := c.Snapshot(func(read *app.Snapshot) error {
+					const insert = "INSERT INTO changes VALUES (1)"
+					switch path {
+					case "returning":
+						var n int
+						writeErr = read.DB().QueryRowContext(read, insert+" RETURNING n").Scan(&n)
+					case "exec":
+						_, writeErr = read.DB().ExecContext(read, insert)
+					case "request":
+						_, writeErr = c.DB().ExecContext(c, insert)
+					}
+					return writeErr
+				})
+				if writeErr == nil || !errors.Is(err, writeErr) {
+					t.Errorf("expected write failure, got %v and snapshot result %v", writeErr, err)
+				}
+				return nil
+			})
+			r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "GET", "/", nil))
+			var count int
+			if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM changes").Scan(&count); err != nil || count != 0 {
+				t.Fatalf("expected no changes, got %d, %v", count, err)
+			}
+		})
+	}
+}
+
+func TestSQLiteSnapshotRestoresConnection(t *testing.T) {
+	t.Parallel()
+	for _, exit := range []string{"success", "error", "cancel", "panic", "already query-only"} {
+		t.Run(exit, func(t *testing.T) {
+			d, err := db.Open(t.Context(), ":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			if _, err := d.ExecContext(t.Context(), "CREATE TABLE changes (n INTEGER)"); err != nil {
+				t.Fatal(err)
+			}
+			already := exit == "already query-only"
+			if already {
+				if _, err := d.ExecContext(t.Context(), "PRAGMA query_only = ON"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stop := errors.New("stop")
+			r := app.NewRouter(d)
+			r.Handle("GET /", func(c *app.Context) error {
+				var want error
+				if exit == "panic" {
+					defer func() {
+						if recover() != stop {
+							t.Error("snapshot did not propagate panic")
+						}
+					}()
+				}
+				err := c.Snapshot(func(read *app.Snapshot) error {
+					switch exit {
+					case "cancel":
+						cancel()
+						want = context.Canceled
+					case "error":
+						want = stop
+					case "panic":
+						panic(stop)
+					}
+					return want
+				})
+				if !errors.Is(err, want) {
+					t.Fatalf("snapshot returned %v, want %v", err, want)
+				}
+				return nil
+			})
+			r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", "/", nil))
+			var enabled bool
+			if err := d.QueryRowContext(t.Context(), "PRAGMA query_only").Scan(&enabled); err != nil || enabled != already {
+				t.Fatalf("query_only = %v, %v, want %v", enabled, err, already)
+			}
+			if !already {
+				if _, err := d.ExecContext(t.Context(), "INSERT INTO changes VALUES (1)"); err != nil {
+					t.Fatalf("next write: %v", err)
+				}
+			}
+		})
 	}
 }

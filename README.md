@@ -605,6 +605,25 @@ go -C blog test -count=1 ./app/controllers ./app/models \
 
 [The tests](blog/app/controllers/comments_test.go) add triggers in a disposable database. The author and guest use [the same locking read](blog/app/models/reply_settings.go) as the first operation in a transaction. Repeating the same setting leaves the post alone. Changing it requires a successful write. See [why the second guest waits](DECISIONS.md#d133-keep-guest-replies-out-of-the-post-history).
 
+### Read before a write
+
+Keep a decision and the write it controls in [one transaction](blog/app/controllers/comments.go). Pass `tx` to every query and queued action. Keep network calls outside it. On SQLite, [`db.Open`](db/db.go) now reserves the single writer before the callback. A second writer may have to wait. If it cannot start, the callback never runs. Tram does not replay it. On PostgreSQL choose the row lock or conditional write that protects your rule.
+
+For several reads that need to agree, use [a snapshot](app/transaction.go). The [archive](blog/app/controllers/archives.go) needs the titles for just the posts selected by date.
+
+```go
+var page monthly.Page
+err := ctx.Snapshot(func(tx *app.Snapshot) error {
+    var err error
+    page, err = monthly.ReadPage(tx, date, before)
+    return err
+})
+```
+
+Check the error before rendering. The snapshot rejects writes to application tables. It takes a consistent view of them without reserving the SQLite writer. A single query already has a consistent view. Use the request itself for that.
+
+**When upgrading.** A callback that only reads but uses `Transaction` now waits for other writers on SQLite. Change it to `Snapshot` if its queries must agree. Test with another process writing the same file. A waiting writer can still occupy the only connection. [The tests and tradeoffs](DECISIONS.md#d145-start-a-sqlite-write-before-the-first-read) cover cancellation, rollback and switching back.
+
 ### Download the post source
 
 On a post, choose **Download Markdown**. Open the saved `post-<id>.md` in a text editor. It contains the original body, including spaces, line breaks and markup. The page still escapes the text for HTML. The download has no title, replies, account details or attachment. Correcting the title leaves the download’s address and contents unchanged.
@@ -1056,7 +1075,9 @@ The [layout](blog/app/views/layouts/page.html) loads [Turbo](app/assets/README.m
 
 Open a post in one window and its **Comments** link in a second. Start typing in the second window. Submit a reply in the first. The second window shows the reply and keeps the draft, focus and cursor. A different post stays quiet. When the connection drops, the form can still submit through its frame. Each reconnect fetches the latest saved replies. An author can also attach a file in another tab. Open post pages replace the upload area with the public download link. The form and its private token stay out of the stream.
 
-The blog embeds a small [stream source](app/assets/streams.js) alongside Turbo. The [discussion](blog/app/views/comments/discussion.html) names the ordinary comments path. The [GET action](blog/app/controllers/comments.go) checks the post before opening a stream. Each update renders the same [public reply list](blog/app/views/comments/replies.html) as the first page. If a file is present, the update also renders its [public link](blog/app/views/partials/attachment.html). The [reply form](#inline-comments) stays outside that list. After the transaction commits, one line signals subscribers.
+Each open connection gets a fresh list. If it keeps dropping, even right after showing that list, the [stream source](app/assets/streams.js) spaces out the retries. The first wait is about a quarter to half a second. It grows to four to eight seconds. After eight seconds connected, the next wait is short again. [Test the retry sequence](DECISIONS.md#d144-slow-down-after-a-short-lived-connection) with `go run ./internal/check live`. The form still works while updates are paused.
+
+The blog embeds the stream source alongside Turbo. The [discussion](blog/app/views/comments/discussion.html) names the ordinary comments path. The [GET action](blog/app/controllers/comments.go) checks the post before opening a stream. Each update renders the same [public reply list](blog/app/views/comments/replies.html) as the first page. If a file is present, the update also renders its [public link](blog/app/views/partials/attachment.html). The [reply form](#inline-comments) stays outside that list. After the transaction commits, one line signals subscribers.
 
 ```go
 ctx.Broadcast(routes.PostCommentsPath(post.ID))
@@ -1246,13 +1267,14 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `phase3` | [Check both caches and the generated container](#verify-live-updates-and-container-replacement). Run explicitly or in the reference CI job. |
 | `phase2` | [Check the whole blog](#check-the-whole-blog) with both engines. Run explicitly or in the reference CI job. |
 | `notifications` | [The delivery check](internal/check/notifications.go) saves a reply, stops the binary, starts a local mail receiver and checks delivery from the restarted binary. Tests the development preview on the same database. |
+| `backfill` | [Serve guests during an interrupted backfill](#keep-serving-guests-during-a-backfill). Compare no work, batches of 50 and a pause after each commit. |
 | `burst` | [Time one reply behind a burst](#time-one-reply-behind-a-burst). Run separately to compare guest requests, delivery and drain times. |
 | `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
 | `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. |
 | `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
 | `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome and exercises the live edit loop. |
 
-Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner always starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `scheduled` and `consumer` checks on PostgreSQL when configured. Each session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
+Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner always starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. Each session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
 
 `go run ./internal/check consumer` uses a temporary file proxy and an isolated module cache. Public dependencies may need downloading. Both test versions use this framework revision. Only the second CLI imports an extra package. The test checks the app acquires the new dependency before using that CLI. Before a public release, [section 4](VISION.md#4-the-reference-app-the-golden-path-executable) still requires a separate app to exercise real versions.
 
@@ -1281,6 +1303,16 @@ Run this separately from other builds. The [check](internal/check/related.go) st
 Change “Add comment” five times in `app/views/comments/list.html`. The timer starts before writing the file and ends when the parent page serves the new label. The child page must catch up too. Look for two changed files, the source and its generated view. Compare the time to test a bookmark on another post before and after the edits and again without changes. The four-resource app has only one parent.
 
 Expect a nonzero exit if **any** Linux save takes a second or longer, even when all 228 creation tests pass. The [first run](DEV_LOOP.md#editing-related-resources) missed 20 of 60 saves. After [reusing the router](DEV_LOOP.md#saving-with-controller-aliases) and [keeping each form with its page](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 passed. Focused test times are separate. This exercise measures development on one machine. It says nothing about how many readers the deployed app can serve.
+
+### Keep serving guests during a backfill
+
+Run `go run ./internal/check backfill` from the repository root. Allow about two minutes per database after building. [Add a disposable PostgreSQL database](#checks) to compare it with SQLite. The receiver uses loopback. Nothing goes to a real inbox.
+
+Schedule one read every 40 ms across different stories and five replies a second on one story. The [exercise](blog/testdata/pressure/backfill_test.go) repeats 30 seconds of this traffic on three fresh copies of 32,000 posts. Try serving the site alone, then fill missing reading times in [groups of 50](blog/testdata/pressure/estimates_test.go), then wait 20 ms after each commit.
+
+In both maintenance runs the first 100 changes must survive an interrupted batch. A separate edit overrides a late estimate before the work resumes. Look for 28,609 remaining updates, 900 successful requests, 150 saved replies, 150 deliveries and no pending mail. The check rereads every post and repeats the job to find any missed work.
+
+Compare `whole` with `resume overlap` for each kind of request. A fast job can still stall everyone who visits during it. The clock starts at the planned arrival, including any wait for a client slot. `MISS` flags a 95th percentile above 250 ms for reads or 500 ms for replies. These are [trial targets](DECISIONS.md#d146-leave-room-for-readers-between-batches). Missing a reply, losing an editor’s change or seeing no traffic during the resume fails the check.
 
 ### Keep replying while mail is stuck
 

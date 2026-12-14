@@ -363,24 +363,25 @@ func TestTickStopsAtBusySQLiteWriter(t *testing.T) {
 	work := func(*app.Tx) error { return nil }
 	p := start(t, queue{database, mailQueue}, Cron("@daily", Define("first", work)), Cron("@daily", Define("second", work)))
 	exec(t, database, "UPDATE _tram_schedules SET next_at = 1")
-	exec(t, database, "PRAGMA busy_timeout = 1")
 	writer, err := open(t, url).BeginTx(ctx, nil)
 	must(t, err)
 	defer writer.Rollback()
 	_, err = writer.ExecContext(ctx, "UPDATE _tram_schedules SET next_at = 2")
 	must(t, err)
 
-	attempts := 0
-	for name, e := range p.entries {
-		clock := e.clock
-		e.clock = clockFunc(func(now time.Time) time.Time {
-			attempts++
-			return clock.Next(now)
-		})
-		p.entries[name] = e
+	// BEGIN now waits before the schedule clock runs. Count connections
+	// as in TestIdleClockPoll, with a short timeout on every new one.
+	pool, err := sql.Open("sqlite", url+"?_txlock=immediate&_pragma=busy_timeout(1)")
+	must(t, err)
+	defer pool.Close()
+	pool.SetMaxIdleConns(0)
+	p.database = &db.Database{DB: pool}
+	var busy interface{ Code() int }
+	if err := p.tick(ctx); !errors.As(err, &busy) || busy.Code() != 5 {
+		t.Fatalf("want SQLITE_BUSY, got %v", err)
 	}
-	if err := p.tick(ctx); err == nil || attempts != 1 {
-		t.Fatalf("busy writer: %d advances, error %v", attempts, err)
+	if got := pool.Stats().MaxIdleClosed; got != 2 {
+		t.Fatalf("want one deadline query and one attempt to begin, got %d connections", got)
 	}
 	must(t, writer.Rollback())
 	must(t, p.tick(ctx))

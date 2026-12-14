@@ -19,7 +19,19 @@ import (
 func TestReplyHoldsPostUntilCommit(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	database := twoConnectionDatabase(t)
+	path := filepath.Join(t.TempDir(), "posts.sqlite3")
+	database := testPostDatabase(t, path)
+	contender := database
+	if !database.IsPostgres() {
+		// Start the competing transaction in deferred mode, like an older
+		// process, so we test the model operation itself before commit.
+		pool, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pool.Close() })
+		contender = &db.Database{DB: pool}
+	}
 	setup := beginReplyTransaction(t, database)
 	post, err := models.Posts().Create(setup.Tx(), models.PostParams{Title: "Walk", Body: "Park", AuthorID: "owner"})
 	if err != nil {
@@ -39,7 +51,7 @@ func TestReplyHoldsPostUntilCommit(t *testing.T) {
 
 	contend := func(f func(*app.Tx) error, wantBlocked bool) {
 		t.Helper()
-		attempt := beginReplyTransaction(t, database)
+		attempt := beginReplyTransaction(t, contender)
 		timeout := "PRAGMA busy_timeout = 0"
 		if database.IsPostgres() {
 			timeout = "SET LOCAL lock_timeout = '10ms'"
@@ -173,11 +185,16 @@ func TestSetRepliesClosedRechecksPost(t *testing.T) {
 
 func twoConnectionDatabase(t *testing.T) *db.Database {
 	t.Helper()
+	return testPostDatabase(t, filepath.Join(t.TempDir(), "posts.sqlite3"))
+}
+
+func testPostDatabase(t *testing.T, path string) *db.Database {
+	t.Helper()
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") != "" {
 		return apptest.NewDatabase(t)
 	}
 	// The usual in-memory SQLite database has just one connection.
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "posts.sqlite3"))
+	d, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

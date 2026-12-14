@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"go/token"
 	"net/http"
@@ -39,13 +40,46 @@ func (tx *Tx) IsPostgres() (bool, error) {
 	return tx.database.IsPostgres(), nil
 }
 
+// Snapshot provides queries within a Context.Snapshot callback.
+type Snapshot Tx
+
+func (s *Snapshot) DB() db.Executor { return s.tx }
+
+// IsPostgres reports whether this snapshot uses PostgreSQL.
+func (s *Snapshot) IsPostgres() (bool, error) { return (*Tx)(s).IsPostgres() }
+
+// Snapshot reads application tables from one consistent view. SQLite takes
+// that view at the first table read without reserving the writer. PostgreSQL
+// uses a read-only repeatable read transaction.
+//
+// Snapshot rejects ordinary writes to persistent tables. On SQLite this
+// requires query_only in addition to sql.TxOptions.ReadOnly. Leave connection
+// settings unchanged inside work and use Transaction for writes.
+// The same nesting and request lifetime rules apply as for Transaction.
+func (c *Context) Snapshot(work func(*Snapshot) error) error {
+	opts := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	return c.transaction(opts, func(tx *Tx) error { return work((*Snapshot)(tx)) })
+}
+
 // Transaction commits only if work succeeds and the request is still active.
+// With SQLite opened by db.Open, it reserves the writer before calling work.
 // Pass tx to every query and enqueue inside work. Nested transactions and
 // enqueuing through c during work return an error. Queries using c.DB() during
 // work join the same transaction, including concurrent queries on this request.
 // Use the request sequentially and don't reuse a previously captured executor.
 func (c *Context) Transaction(work func(tx *Tx) error) error {
-	tx, err := c.beginTransaction()
+	return c.transaction(nil, work)
+}
+
+func (c *Context) transaction(opts *sql.TxOptions, work func(*Tx) error) (err error) {
+	tx, release, err := c.beginTransaction(opts)
+	if release != nil {
+		defer func() {
+			if cleanup := release(); cleanup != nil {
+				err = errors.Join(err, cleanup)
+			}
+		}()
+	}
 	if err != nil {
 		return err
 	}
@@ -66,18 +100,50 @@ func (c *Context) Transaction(work func(tx *Tx) error) error {
 	return tx.Commit()
 }
 
-func (c *Context) beginTransaction() (*sql.Tx, error) {
+func (c *Context) beginTransaction(opts *sql.TxOptions) (tx *sql.Tx, release func() error, err error) {
 	c.txMu.Lock()
 	defer c.txMu.Unlock()
 	if c.activeTx != nil {
-		return nil, errNestedTx
+		return nil, nil, errNestedTx
 	}
-	tx, err := c.database.BeginTx(c, nil)
+	if opts != nil && opts.ReadOnly && !c.database.IsPostgres() {
+		tx, release, err = c.sqliteSnapshot(opts)
+	} else {
+		tx, err = c.database.BeginTx(c, opts)
+	}
+	if err == nil {
+		c.activeTx = tx
+	}
+	return tx, release, err
+}
+
+// SQLite's ReadOnly option skips the writer reservation but permits writes.
+// Pin the connection until query_only is restored, even if BeginTx fails.
+func (c *Context) sqliteSnapshot(opts *sql.TxOptions) (*sql.Tx, func() error, error) {
+	conn, err := c.database.Conn(c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	c.activeTx = tx
-	return tx, nil
+	var already bool
+	if err := conn.QueryRowContext(c, "PRAGMA query_only").Scan(&already); err != nil {
+		return nil, conn.Close, err
+	}
+	release := conn.Close
+	if !already {
+		release = func() error {
+			if _, err := conn.ExecContext(context.WithoutCancel(c), "PRAGMA query_only = OFF"); err != nil {
+				// Never return a connection with unknown settings to the pool.
+				conn.Raw(func(any) error { return driver.ErrBadConn })
+				return err
+			}
+			return conn.Close()
+		}
+		if _, err := conn.ExecContext(c, "PRAGMA query_only = ON"); err != nil {
+			return nil, release, err
+		}
+	}
+	tx, err := conn.BeginTx(c, opts)
+	return tx, release, err
 }
 
 type mailQueueKey struct{}

@@ -7,20 +7,20 @@
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Find one customer’s orders](README.md#check-an-index-for-one-customer). [Keep a deleted story’s link and form from reaching another story](DECISIONS.md#d135-keep-a-saved-address-with-one-record). [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Submit a blank reply](DEV_LOOP.md#finish-a-validation-response-in-development) and see the error. [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [upgrade a table with replies and files](README.md#keep-older-links-valid-after-deletes), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job](README.md#test-a-job-without-building-the-web-pages) or [export](README.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
-| Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](README.md#time-one-reply-behind-a-burst), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
+| Operations | [Pause a backfill between batches](README.md#keep-serving-guests-during-a-backfill), [read before a write](README.md#read-before-a-write), [reconnect after a broken stream](README.md#watch-replies-arrive), [keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](README.md#time-one-reply-behind-a-burst), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Keep a discussion current on a failing connection](#try-next). |
+| Next | [Queue a digest on publication without a recurring schedule](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go run ./internal/check live
+go -C blog test -count=1 ./app/jobs -run Digest
 ```
 
-[Watch a discussion](README.md#watch-replies-arrive) in Chrome. Reconnecting should bring back the latest replies and keep the draft and cursor. The [current check](internal/check/live.go) exercises a refused connection. [Test Track saw repeated connections](https://github.com/tramhq/test-track/blob/a0b715e08fa8d3b03ceb56ab6cb87beec906dccc52a34d18481cb8aaea5e1414/trials/quiet/observations.md#trams-own-element-reconnects-four-times-a-second) when a working socket closed just after the first update. In a separate Chrome trial at [`2b89044`](https://github.com/tramhq/tram/commit/2b89044483fb223e95750e67ec40c9527d39e906), one tab asked for eight lists in 3.9 seconds when each connection lasted 300 ms.
+[The worker](blog/app/jobs/digest.go) can already send a digest when asked. Today the server needs a repeating schedule to accept the request. Try sending one when a reviewed draft is published, with no recurring delivery. Leave the daily default alone.
 
-[The first list](app/assets/streams.js) resets the retry delay. Slow the retries when the connection keeps failing and resume promptly after a stable connection drops. Reject any change that loses a draft, leaves an older list on screen or keeps retrying after the reader leaves.
+Publish the same review from two tabs. Require one post and one job. Refuse the job and check that the draft survives unchanged. After a restart, recover accepted work and retries from the old schedule. A clock that can still enqueue tomorrow would also fail this test.
 
 ## Which app goes where
 

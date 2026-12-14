@@ -27,7 +27,7 @@ func TestPreviewCancellationBeforeAcknowledgement(t *testing.T) {
 	enqueue(t, q, "handoff")
 	// Let the worker claim the row, then block the DELETE on PostgreSQL
 	// or the final commit on SQLite until we retire the worker.
-	reader, err := open(t, url).BeginTx(ctx, nil)
+	reader, err := open(t, url).BeginTx(ctx, &sql.TxOptions{ReadOnly: !q.database.IsPostgres()})
 	must(t, err)
 	defer reader.Rollback()
 	query := "SELECT id FROM _tram_mail"
