@@ -1365,6 +1365,8 @@ The [SQLite check](jobs/preview_commits_test.go) observes delivery through the i
 
 ## D86. Check the submitted app before repairing it
 
+[Also check for a leftover model after a partial restore](#d173-find-a-model-left-behind-after-a-restore).
+
 A maintainer asks an agent to show writers what will be public. The [view](blog/app/views/posts/index.html) gains a warning just above the sign-in or publish form. Can the next maintainer tell whether the submitted binary will show it?
 
 In a separate app an agent received the commit with just this HTML change. The agent confirmed the revision in a clean build. Both signed-out and signed-in visitors received a 200 at `/posts` without the warning. In a second clean copy, `go tool tram test` passed and changed `app/views/posts/index_gen.go`. The new build showed the warning to both visitors. The first missing instruction was how to check the submitted generated files **before** any regeneration.
@@ -2997,3 +2999,13 @@ On `322d4a4` a private [sqlc v1.31.1](https://github.com/sqlc-dev/sqlc/releases/
 This removed placeholder numbering and delegated scanning. [FindForReply](blog/app/models/reply_settings.go) still needed the projection and scanner. The [generator](internal/generate/models.go) and template grew from 182 lines to 193, plus a 22-line executor adapter and ten lines of configuration, before integrating the CLI. We still owned association rules, SQL, schema conversion, mapping records back and retiring obsolete files. With a SQLite overflow on row two, [Collect](db/db.go) returned a row and an error. The binding returned only the error. Both released the connection.
 
 Keep the current generator. [Try sqlc again](#d154-choose-what-tram-must-maintain) for reports with several distinct result shapes where it could replace entire scanners. See sections 5 and 6.
+
+## D173. Find a model left behind after a restore
+
+**Confirmed.** Extend [the check before regeneration](#d86-check-the-submitted-app-before-repairing-it). In a new Post app we tried the [Citation scaffold](#d172-change-one-model-in-a-large-app) on a separate SQLite copy. We put back the Post files and database, then set aside the new sources printed by the scaffold. Migration had generated more files. The old check listed two obsolete views. After regeneration it passed. The build then stopped inside `citation_gen.go` at `params.Validate`.
+
+Keeping just the editable validation method made generation, tests and build pass. The same applied Post migration appeared in status. An outside caller could now compile `post.Citations().All(ctx)` and hit a missing table. A fully restored app rejected that call at compile time. This was a partial restore. A complete switch between two tracked sets of files needs no special handling.
+
+**Stop before writing.** [Look for the extra model](internal/generate/models.go) in the same preflight for checks, regeneration, tests and development. It takes one directory listing. For an unexpected regular `*_gen.go` file directly under `app/models`, read just enough for the Tram header and `package models`. A first attempt matched the type to the filename. Renaming it to `old_citation_gen.go` or changing line endings restored the false success. [Both now stop generation](internal/generate/stale_test.go). Recognition grants no permission to overwrite. Leave other generators’ files alone. The [standard Go marker](https://pkg.go.dev/go/ast#IsGenerated) by itself does not identify the owner.
+
+**Who removes the file?** [templ](https://github.com/a-h/templ/blob/v0.3.1118/cmd/templ/generatecmd/eventhandler.go) checks for the paired template. [Ent](https://github.com/ent/ent/blob/v0.14.5/entc/gen/graph.go#L1043-L1077) uses its node layout. [sqlc diff](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/internal/cmd/diff.go) compared expected files and passed with an extra one in our [trial](#d154-choose-what-tram-must-maintain). A missing table in the saved dump could mean the wrong revision is open. Let the maintainer [restore the matching set](REFERENCE.md#recover-a-model-after-a-partial-restore) or set the file aside. Rebuild the pinned CLI for the diagnostic. No change to the app files it generates. See sections 2, 5, 6 and 13.

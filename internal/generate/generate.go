@@ -206,6 +206,9 @@ type change struct {
 // Preflight the entire batch before touching any target. Leave unchanged files
 // alone so a save does not invalidate unrelated packages or wake a watcher.
 func (p pass) preflight(ctx context.Context, src fs.FS, out files) ([]change, error) {
+	if err := checkModelOutputs(ctx, src, out); err != nil {
+		return nil, err
+	}
 	var changes []change
 	for _, name := range slices.Sorted(maps.Keys(out)) {
 		if err := ctx.Err(); err != nil {
