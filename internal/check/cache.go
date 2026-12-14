@@ -24,11 +24,19 @@ func checkCache(ctx context.Context, dir string) error {
 			return err
 		}
 		defer d.Close()
-		for _, mode := range []string{"memory", "database"} {
+		modes := []string{"memory", "database"}
+		for _, mode := range modes {
 			if err := cacheJourney(ctx, binary, database, mode, d); err != nil {
 				return fmt.Errorf("%s cache: %w", mode, err)
 			}
 			fmt.Println("Verified", mode, "cache hits, private forms, fresh replies, downloads, restart and earlier pages")
+		}
+		// The checks above inspect every stored cache entry. Only now add
+		// fresh discussions for the two running copies.
+		for _, mode := range modes {
+			if err := discussionAcrossCopies(ctx, binary, database, mode, d); err != nil {
+				return fmt.Errorf("%s cache across copies: %w", mode, err)
+			}
 		}
 		return nil
 	})

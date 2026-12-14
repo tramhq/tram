@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"mime/multipart"
+	"strconv"
 
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/watch"
 )
 
 // Store keeps immutable objects under random 32-digit lowercase hex keys.
@@ -117,6 +119,13 @@ func (a Attachment) lookup(ctx db.Context) (object, error) {
 // Info returns zero metadata for an empty field without accessing the store.
 func (a Attachment) Info(ctx db.Context) (Info, error) {
 	o, err := a.lookup(ctx)
+	if r, ok := ctx.(*watch.Read); ok {
+		marker := strconv.FormatBool(err == nil)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			marker = ""
+		}
+		r.Record(field{a.Record, a.Field}, a.ID, marker)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return Info{}, nil
 	}

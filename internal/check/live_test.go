@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -64,6 +65,17 @@ func TestFetchFailure(t *testing.T) {
 		failure := &network.EventLoadingFailed{ErrorText: tc.reason, Canceled: tc.canceled}
 		if got := fetchFailure(failure, 8*time.Millisecond); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestChecksIgnoreLiveEnvironment(t *testing.T) {
+	t.Setenv("BLOG_LIVE", "database")
+	t.Setenv("blog_live", "")
+	for _, entry := range checkEnv() {
+		key, _, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(key, "BLOG_LIVE") {
+			t.Fatal("ordinary check inherited a live discussion setting")
 		}
 	}
 }

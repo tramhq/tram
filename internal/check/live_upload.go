@@ -44,9 +44,7 @@ func liveAuthor(author *server, token, password string, guest, comments, other *
 		return err
 	}
 	for _, r := range []*reader{owner, guest} {
-		if _, err := chromedp.Run(r.tab, chromedp.Poll[bool](
-			`!!document.querySelector('article a[download][href="' + location.pathname + '/attachments"]')`,
-			chromedp.WithPollingTimeout(5*time.Second))); err != nil {
+		if err := r.waitForDownload(); err != nil {
 			return fmt.Errorf("expected live download in place of upload controls: %w", err)
 		}
 		if err := checkPostDownloads(r.tab, r.path, true); err != nil {
@@ -69,4 +67,11 @@ func liveAuthor(author *server, token, password string, guest, comments, other *
 	}
 	fmt.Println("Verified live public download without private controls")
 	return liveReplySettings(owner, guest, comments)
+}
+
+func (r *reader) waitForDownload() error {
+	_, err := chromedp.Run(r.tab, chromedp.Poll[bool](
+		`!!document.querySelector('article a[download][href="' + location.pathname + '/attachments"]')`,
+		chromedp.WithPollingTimeout(5*time.Second)))
+	return err
 }

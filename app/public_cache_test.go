@@ -29,7 +29,8 @@ func (id cachedDiscussion) PublicUpdates(ctx db.Context) ([]Update, error) {
 	return []Update{{Target: target}}, err
 }
 
-func TestStreamPublicCache(t *testing.T) {
+func discussionDatabase(t *testing.T) *db.Database {
+	t.Helper()
 	d, err := db.Open(t.Context(), testdb.URL(t))
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +49,11 @@ func TestStreamPublicCache(t *testing.T) {
 	if _, err := cache.Schema(streamReplies)(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
+	return d
+}
 
+func TestStreamPublicCache(t *testing.T) {
+	d := discussionDatabase(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	r := NewRouter(d)

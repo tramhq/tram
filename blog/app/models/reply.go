@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"example.com/blog/db/setup"
-	"github.com/tramhq/tram/cache"
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/live"
 )
 
 type Reply struct {
@@ -27,7 +27,11 @@ type Discussion struct {
 }
 
 func (p Post) PublicReplies(ctx db.Context) (Discussion, error) {
-	page, revision, err := cache.FetchVersioned(ctx, setup.Discussion.Key(p.ID, "public-replies-v2"), 10*time.Minute, func(ctx db.Context) (ReplyPage, error) {
+	return p.LiveReplies(live.From(ctx))
+}
+
+func (p Post) LiveReplies(ctx live.Context) (Discussion, error) {
+	page, revision, err := live.FetchVersioned(ctx, setup.Discussion.Key(p.ID, "public-replies-v2"), 10*time.Minute, func(ctx db.Context) (ReplyPage, error) {
 		return p.replyPage(ctx, 0)
 	})
 	return Discussion{ReplyPage: page, Revision: revision}, err

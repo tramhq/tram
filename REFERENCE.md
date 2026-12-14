@@ -1174,7 +1174,7 @@ ctx.Broadcast(routes.PostCommentsPath(post.ID))
 
 Use `data-tram-append-only` only on a list that can grow but never shrink. Mark each entry with `data-tram-item`. A late response with fewer entries cannot replace a longer list. Mark a public textarea with `data-tram-draft` to keep edits made while a submission is in flight. Never put credentials or private controls in a shared stream.
 
-The blog broadcasts within one process. Preserve the browser’s Host, including its port, and support WebSocket upgrades through your reverse proxy. The browser origin must match the host over HTTPS, with HTTP allowed for local loopback. Each new subscriber gets the latest page. A second server sharing the same database will see a committed change on the next read. It does not receive the first server’s broadcast.
+The blog broadcasts within one process. Preserve the browser’s Host, including its port, and support WebSocket upgrades through your reverse proxy. The browser origin must match the host over HTTPS, with HTTP allowed for local loopback. Each new subscriber gets the latest page. A second server sharing the same database will see a committed change on the next read. It does not receive the first server’s broadcast. [Follow changes on each reader](#keep-a-discussion-current-on-two-servers) to bring open pages up to date.
 
 The post and its live **Comments** page show the latest 25 replies, oldest first. With 26 replies, follow **Earlier comments** to read the first in a new tab. Keep a draft in the original tab. Another live reply should move the window forward without moving focus or losing the draft. Further history links stay in the new tab. **Latest comments** opens a live page there. A saved link selects replies by ID, so a new reply doesn’t shift the starting position.
 
@@ -1192,12 +1192,32 @@ done
 In [the comments controller](blog/app/controllers/comments.go), check the request and load the post as usual. For the live request the controller returns
 
 ```go
-return app.StreamPublic(ctx, routes.PostCommentsPath(post.ID), publicDiscussion(post.ID))
+return app.WatchPublic(ctx, routes.PostCommentsPath(post.ID), publicDiscussion(post.ID))
 ```
 
-`publicDiscussion` is an `int64` with a [`PublicUpdates` method](blog/app/controllers/comments.go). It starts with just the ID. Load the fields the view needs using the supplied `db.Context`. Use a distinct type for each public view. Keep the form in the page that opened the stream. The method must honor cancellation and give the same result to anyone reading that public data.
+`publicDiscussion` is an integer with a [method](blog/app/controllers/comments.go) that takes a [`live.Context`](live/live.go). Use a distinct named `int64` type for each public view. Start with just the ID. Read the [latest replies](#reuse-public-replies) with `live.FetchVersioned` and the [first attachment](storage/watch.go) with `ctx.Attachment`. The method must honor cancellation and give the same result to everyone. Keep forms and private data out of it.
 
-A new reader gets a fresh snapshot. After a broadcast, established readers on that router with the same topic, type, ID and built-in cache share a refresh. Install [cache middleware](cache/store.go) once. A wrapped store is left out of the refresh. Each public read gets five seconds. On failure affected streams close and the browser can reconnect. A slow reader may skip intermediate changes. Every connection still needs its own write. See [D152](DECISIONS.md#d152-share-a-public-refresh-on-one-router).
+A new reader gets a fresh snapshot. After a broadcast, established readers on that router with the same topic, type, ID, built-in cache and polling setup share a refresh. Install [cache middleware](cache/store.go) once. A wrapped store is left out of the refresh. Slow readers can skip intermediate changes. Every connection still needs its own write.
+
+For public views with arbitrary database reads, [`app.StreamPublic`](app/public_stream.go) takes a `PublicUpdates(db.Context)` method and shares local refreshes. Keep `ctx.StreamUpdates` for individual readers. Neither follows writes on another server. See [D152](DECISIONS.md#d152-share-a-public-refresh-on-one-router).
+
+### Keep a discussion current on two servers
+
+From the repository root with [Chrome](#checks), run
+
+```sh
+go run ./internal/check cache
+```
+
+The [check](internal/check/live_copies.go) starts two copies of the deployed blog with one database and [shared files](#read-an-upload-through-a-second-copy). A guest opens an existing discussion on one copy and starts typing. Another guest replies through the other copy. The first page must show both replies, stay quiet during a rolled-back save and show the first upload. Check the downloaded bytes. The same connection, draft, focus and selection must survive. Try both cache modes on SQLite and again with the [PostgreSQL test URL](#checks).
+
+Leave `BLOG_LIVE` unset for one server. With several, set `BLOG_LIVE=database` on each copy serving live pages. This enables [`app.PollPublic`](app/watch.go) on that reader. Writers can stay as they are. The blog can still use an in-memory cache on each copy. No new migration is needed. Restart without the setting to return to local broadcasts.
+
+While guests watch, each router checks the active stories once a second. It reads revisions and file presence separately in batches of up to 128 IDs, one batch at a time with a 200 ms deadline each. Allow for time waiting on the database and for a render slot. Four watched renders can run at a time per router. Each has five seconds once admitted. The interval is no guarantee of delivery time.
+
+If a check fails, look for `public stream check or read failed` and then `public stream checks recovered` in the log. An incomplete check leaves the page where it was. The reader retries a failed input or conflicting revisions on the same connection. Repeated render failures on those inputs can space retries up to 32 seconds apart. With polling off, conflicting or unknown revisions close the stream for a fresh connection. An application or template error can also close the stream.
+
+Keep tracking triggers enabled. The repeatable cache loader must read only public data covered by that group and ID. Only the first immutable upload is tracked. A view with several inputs can read them at different times. Expect it to catch up after writes settle. [D153](DECISIONS.md#d153-follow-the-public-reads-on-each-server) explains the limits.
 
 ### Check the work behind 25 replies
 
@@ -1224,13 +1244,17 @@ Do not prebuild the index under the migration’s name. Tram refuses a name coll
 
 ### Reuse public replies
 
-The blog caches the [latest 25 public replies](blog/app/models/reply.go) for up to ten minutes. It stores only their text, display dates and one boundary for the next page. Earlier pages bypass the cache. The owner’s upload form and token, current session and [file details](blog/app/controllers/posts.go) are computed separately on every request. A reply committed by the app updates open discussions. A database write outside the app changes the next read.
+The blog caches the [latest 25 public replies](blog/app/models/reply.go) for up to ten minutes. It stores only their text, display dates and one boundary for the next page. Earlier pages bypass the cache. The owner’s upload form and token, current session and [file details](blog/app/controllers/posts.go) are computed separately on every request. A reply committed by the app updates open discussions. A database write outside the app changes the next read. [Readers checking the database](#keep-a-discussion-current-on-two-servers) can follow it on an open page.
 
 From `blog/`, run `go tool tram db:migrate` to install the [tracking triggers](blog/db/setup/cache.go). Run `go tool tram dev` for the default in-memory store or `BLOG_CACHE=database go tool tram dev` to reuse replies across restarts. Each app test starts with an empty memory store. Run `go run ./internal/check cache` from the repository root to verify both stores. Its temporary database deliberately makes uncached reads fail.
 
 ```go
 func (p Post) PublicReplies(ctx db.Context) (Discussion, error) {
-    page, revision, err := cache.FetchVersioned(ctx, setup.Discussion.Key(p.ID, "public-replies-v2"), 10*time.Minute, func(ctx db.Context) (ReplyPage, error) {
+    return p.LiveReplies(live.From(ctx))
+}
+
+func (p Post) LiveReplies(ctx live.Context) (Discussion, error) {
+    page, revision, err := live.FetchVersioned(ctx, setup.Discussion.Key(p.ID, "public-replies-v2"), 10*time.Minute, func(ctx db.Context) (ReplyPage, error) {
         return p.replyPage(ctx, 0)
     })
     return Discussion{ReplyPage: page, Revision: revision}, err
@@ -1305,7 +1329,7 @@ The object is saved first. A failed database commit or an interrupted request ca
 
 Run `go run ./internal/check attachments` from the repository root with Chrome. To include PostgreSQL, set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](#checks). Two copies of the same executable start in separate working directories on one host. The second opens the post before upload, then checks the link and downloads the original bytes while the uploader is running and again after it stops. Both stop before the restore check. A fresh process serves the file after restart.
 
-Check a deployment the same way. Start a fresh guest visit through the second copy. Follow the link and compare the file with the original. A [live page](#watch-replies-arrive) on another server can still need a refresh.
+Check a deployment the same way. Start a fresh guest visit through the second copy. Follow the link and compare the file with the original. [Check an open page](#keep-a-discussion-current-on-two-servers) as well.
 
 ### Use a private S3 bucket
 
@@ -1371,7 +1395,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Download on a second copy](#read-an-upload-through-a-second-copy) before and after the uploader stops. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
-| `cache` | Compare [memory and SQL](internal/check/cache.go) with warm and cold reads. Verify live snapshots, rollback, privacy, fresh uploads and restart. |
+| `cache` | Compare [memory and SQL](internal/check/cache.go) with warm and cold reads. Verify live snapshots, rollback, privacy, fresh uploads, restart and [delivery across two copies](#keep-a-discussion-current-on-two-servers). |
 | `container` | [Build and replace](internal/check/container.go) the app on `scratch` with both databases. Run explicitly or as part of `phase3`. |
 | `phase3` | [Check both caches and the generated container](#verify-live-updates-and-container-replacement). Run explicitly or in the reference CI job. |
 | `phase2` | [Check the whole blog](#check-the-whole-blog) with both engines. Run explicitly or in the reference CI job. |

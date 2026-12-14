@@ -12,6 +12,7 @@ import (
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/live"
 )
 
 type CommentsController struct{}
@@ -90,7 +91,7 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 		return ctx.HTML(comments.Index(post, replies, comments.ReplyForm{}))
 	}
 	if ctx.StreamRequested() {
-		return app.StreamPublic(ctx, routes.PostCommentsPath(post.ID), publicDiscussion(post.ID))
+		return app.WatchPublic(ctx, routes.PostCommentsPath(post.ID), publicDiscussion(post.ID))
 	}
 	return c.discussion(ctx, post, http.StatusOK, comments.ReplyForm{})
 }
@@ -107,13 +108,13 @@ func (c *CommentsController) discussion(ctx *app.Context, post models.Post, stat
 // publicDiscussion identifies everything a reader of this post may see.
 type publicDiscussion int64
 
-func (id publicDiscussion) PublicUpdates(ctx db.Context) ([]app.Update, error) {
+func (id publicDiscussion) PublicUpdates(ctx live.Context) ([]app.Update, error) {
 	post := models.Post{ID: int64(id)}
-	replies, err := post.PublicReplies(ctx)
+	replies, err := post.LiveReplies(ctx)
 	if err != nil {
 		return nil, err
 	}
-	file, err := post.Attachment().Info(ctx)
+	file, err := ctx.Attachment(post.Attachment())
 	if err != nil {
 		return nil, err
 	}
