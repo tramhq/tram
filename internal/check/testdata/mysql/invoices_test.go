@@ -2,7 +2,10 @@ package mysqltest
 
 import (
 	"database/sql"
+	"errors"
+	"math"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -28,7 +31,7 @@ func TestOpenInvoices(t *testing.T) {
 		t.Run(tc.collation, func(t *testing.T) {
 			execSQL(t, db, `CREATE TABLE invoices (
 				id BIGINT PRIMARY KEY AUTO_INCREMENT, account_id BIGINT NOT NULL,
-				amount_cents INT NOT NULL, status VARCHAR(255)`+tc.clause+` NOT NULL,
+				amount_cents BIGINT NOT NULL, status VARCHAR(255)`+tc.clause+` NOT NULL,
 				FOREIGN KEY (account_id) REFERENCES accounts(id))`)
 			defer execSQL(t, db, "DROP TABLE invoices")
 			var server, column string
@@ -39,31 +42,50 @@ func TestOpenInvoices(t *testing.T) {
 				t.Fatalf("server %s, status %s, want default server and status %s", server, column, tc.collation)
 			}
 
-			add := func(account int, status string) {
+			add := func(account int, status string, cents int64) {
 				t.Helper()
-				execSQL(t, db, "INSERT INTO invoices (account_id, amount_cents, status) VALUES (?, 1250, ?)", account, status)
+				execSQL(t, db, "INSERT INTO invoices (account_id, amount_cents, status) VALUES (?, ?, ?)", account, cents, status)
 			}
-			add(2, "paid")
-			wantOpenInvoices(t, db, [4]int{})
-			add(3, "open")
-			add(1, "open")
-			add(1, "paid")
-			add(1, "open")
-			wantOpenInvoices(t, db, [4]int{2, 0, 1, 0})
+			add(2, "paid", 1250)
+			var want [4]invoiceSummary
+			wantOpenInvoices(t, db, want)
+			const large = 1<<53 + 1
+			add(3, "open", large)
+			add(1, "open", 1250)
+			add(1, "paid", 1250)
+			add(1, "open", 1250)
+			want[0] = invoiceSummary{count: 2, cents: 2500}
+			want[2] = invoiceSummary{count: 1, cents: large}
+			wantOpenInvoices(t, db, want)
 			for i, status := range []string{"OPEN", "open ", "ópen", "o\u0301pen"} {
-				add(1, status)
+				add(1, status, 1250)
 				t.Logf("added %q to account 1, expect %d open", status, tc.counts[i])
-				wantOpenInvoices(t, db, [4]int{tc.counts[i], 0, 1, 0})
+				want[0] = invoiceSummary{count: tc.counts[i], cents: int64(tc.counts[i]) * 1250}
+				wantOpenInvoices(t, db, want)
 			}
 			wantStoredInvoices(t, db)
+
+			add(4, "open", math.MaxInt64)
+			want[3] = invoiceSummary{count: 1, cents: math.MaxInt64}
+			wantOpenInvoices(t, db, want)
+			add(4, "open", 1)
+			want[3] = invoiceSummary{count: 2, overflow: "9223372036854775808"}
+			wantOpenInvoices(t, db, want)
 		})
 	}
 }
 
-func wantOpenInvoices(t *testing.T, db *sql.DB, want [4]int) {
+type invoiceSummary struct {
+	count    int
+	cents    int64
+	overflow string // Exact decimal when the sum exceeds int64.
+}
+
+func wantOpenInvoices(t *testing.T, db *sql.DB, want [4]invoiceSummary) {
 	t.Helper()
 	rows, err := db.Query(`
-  SELECT a.id, a.created_at, a.name, a.updated_at, COUNT(i.id)
+  SELECT a.id, a.created_at, a.name, a.updated_at, COUNT(i.id),
+         COALESCE(SUM(i.amount_cents), 0)
   FROM accounts a
   LEFT JOIN invoices i ON i.account_id = a.id AND i.status = 'open'
   GROUP BY a.id, a.created_at, a.name, a.updated_at
@@ -73,14 +95,23 @@ func wantOpenInvoices(t *testing.T, db *sql.DB, want [4]int) {
 	next := len(want)
 	for rows.Next() {
 		var id, count int
-		var name string
+		var name, total string
 		var created, updated time.Time
-		check(t, rows.Scan(&id, &created, &name, &updated, &count))
+		check(t, rows.Scan(&id, &created, &name, &updated, &count, &total))
 		if next == 0 || id != next || name != "Acme" {
 			t.Fatalf("got account %d %q, expected IDs 4 to 1 named Acme, %d remaining", id, name, next)
 		}
-		if count != want[id-1] {
-			t.Fatalf("account %d has %d open invoices, want %d", id, count, want[id-1])
+		w := want[id-1]
+		if count != w.count {
+			t.Fatalf("account %d has %d open invoices, want %d", id, count, w.count)
+		}
+		cents, err := strconv.ParseInt(total, 10, 64)
+		if w.overflow != "" {
+			if total != w.overflow || !errors.Is(err, strconv.ErrRange) {
+				t.Fatalf("account %d total %q, %v, want %s out of range", id, total, err, w.overflow)
+			}
+		} else if err != nil || cents != w.cents {
+			t.Fatalf("account %d total %q parsed as %d, %v, want %d cents", id, total, cents, err, w.cents)
 		}
 		next--
 	}

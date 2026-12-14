@@ -97,7 +97,9 @@ data2 {{ if data0 := mydata2; data0 != "add1" }}{{ data2β }}{{ end }}`)
 
 func TestViewInteger(t *testing.T) {
 	const src = `{{ view Reading(title string, minutes []int64) }}
-<h1>{{ title }}</h1>{{ for _, n := range minutes }}<span title="{{ title }}">{{ n }}</span>{{ end }}`
+<h1>{{ title }}</h1>
+<p>Use {title} to show "{{ title }}" in the link.</p>
+{{ for _, n := range minutes }}<span title="{{ title }}">{{ n }}</span>{{ end }}`
 	code, err := compileView("example.com/blog", "app/views/posts/reading.html", src)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +109,8 @@ import "testing"
 
 func TestReading(t *testing.T) {
 	got, err := Reading("<&\"", []int64{-1 << 63, 0, 1<<63 - 1}).Content()
-	const want = "<h1>&lt;&amp;&#34;</h1>" +
+	const want = "<h1>&lt;&amp;&#34;</h1>\n" +
+		"<p>Use {title} to show \"&lt;&amp;&#34;\" in the link.</p>\n" +
 		"<span title=\"&lt;&amp;&#34;\">-9223372036854775808</span>" +
 		"<span title=\"&lt;&amp;&#34;\">0</span>" +
 		"<span title=\"&lt;&amp;&#34;\">9223372036854775807</span>"
