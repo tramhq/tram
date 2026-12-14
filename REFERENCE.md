@@ -964,7 +964,7 @@ Run from the repo root once on SQLite and once with [a disposable PostgreSQL dat
 go test -count=1 -v -run '^TestInstall' ./jobs
 ```
 
-[Hold a digest open](jobs/install_test.go) after it changes a story. A second copy can register the same jobs and read the earlier revision while the first finishes. Look for one committed change, no pending digest and the same deadline. Switching to drain, adding a job or changing a schedule can still wait for the first transaction. Keep [changes coordinated](#retire-the-daily-digest).
+[Hold a digest open](jobs/install_test.go) after it changes a story. A second copy can register the same jobs and read the earlier revision while the first finishes. Look for one committed change, no pending digest and the same deadline. On PostgreSQL the second copy also [adds a weekly report](DECISIONS.md#d191-add-a-weekly-report-during-the-digest) without waiting for the running digest. SQLite needs its writer for additions. Changing the active job’s schedule or switching it to drain can still wait for the first transaction. Keep [changes coordinated](#retire-the-daily-digest).
 
 **Check a real page too.** A listening socket can precede registration. After registration a worker and a web request can still need the same database connection. In a test deployment, read a known story twice during the job and again after commit. Check both the response time and the actual text.
 

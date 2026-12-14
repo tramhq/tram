@@ -2587,6 +2587,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Checking the active workspace](REFERENCE.md#check-which-copy-go-selected) | 521 / 526 | 600 / 620 | 546 / 560 | 619 / 639 | 442 / 449 | 448 / 466 | 3.740 s |
 | [Starting a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait) | 514 / 517 | 597 / 606 | 540 / 555 | 622 / 636 | 437 / 454 | 442 / 455 | 3.857 s |
 | [Taking a job past a busy schedule](REFERENCE.md#keep-unrelated-schedules-moving) | 519 / 528 | 604 / 620 | 555 / 561 | 626 / 635 | 432 / 447 | 448 / 457 | 3.756 s |
+| [Adding a report during the digest](REFERENCE.md#start-another-copy-during-a-job) | 533 / 537 | 608 / 647 | 552 / 569 | 630 / 641 | 445 / 455 | 450 / 456 | 3.800 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

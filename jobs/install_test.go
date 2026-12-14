@@ -17,7 +17,7 @@ func TestInstallDuringJob(t *testing.T) {
 	exec(t, primary, "CREATE TABLE stories (revision INTEGER)")
 	exec(t, primary, "INSERT INTO stories VALUES (1)")
 
-	var replacement *pool
+	var replacement, addition *pool
 	digest := Define("digest", func(tx *app.Tx) error {
 		if _, err := tx.DB().ExecContext(tx, "UPDATE stories SET revision = revision + 1"); err != nil {
 			return err
@@ -28,6 +28,13 @@ func TestInstallDuringJob(t *testing.T) {
 		defer cancel()
 		if err := replacement.install(boot); err != nil {
 			t.Fatalf("install unchanged schedules during digest: %v", err)
+		}
+		// On PostgreSQL another copy can add a clock without writing
+		// this digest's registration. SQLite still needs its writer.
+		if addition != nil {
+			if err := addition.install(boot); err != nil {
+				t.Fatalf("add weekly report during digest: %v", err)
+			}
 		}
 		var revision int
 		must(t, second.QueryRowContext(boot, "SELECT revision FROM stories").Scan(&revision))
@@ -48,7 +55,30 @@ func TestInstallDuringJob(t *testing.T) {
 	var err error
 	replacement, err = (queue{second, mailQueue}).register([]Schedule{refresh.OnDemand(), daily})
 	must(t, err)
+	if second.IsPostgres() {
+		weekly := Cron("@weekly", Define("report", func(*app.Tx) error { return nil }))
+		addition, err = (queue{second, mailQueue}).register([]Schedule{daily, refresh.OnDemand(), weekly})
+		must(t, err)
+		// A competing install must not be able to change refresh after
+		// we checked it but before we finish installing the report.
+		report := addition.entries["report"]
+		clock := report.clock
+		report.clock = clockFunc(func(now time.Time) time.Time {
+			if integer(t, primary, `SELECT count(*) FROM (
+				SELECT 1 FROM _tram_schedules WHERE queue = 'smtp' AND name = 'refresh:i64'
+				FOR NO KEY UPDATE SKIP LOCKED
+			) available`) != 0 {
+				t.Fatal("another installer could change refresh mid-install")
+			}
+			return clock.Next(now)
+		})
+		addition.entries["report"] = report
+	}
 	must(t, worker.perform(ctx))
+	if addition != nil && integer(t, second, `SELECT count(*) FROM _tram_schedules
+		WHERE queue = 'smtp' AND name = 'report' AND expression = '@weekly' AND next_at > 0`) != 1 {
+		t.Fatal("weekly report not installed")
+	}
 	if integer(t, second, "SELECT revision FROM stories") != 2 || integer(t, second, "SELECT count(*) FROM _tram_jobs") != 0 ||
 		integer(t, second, "SELECT next_at FROM _tram_schedules WHERE name = 'digest' AND queue = 'smtp'") != 1 {
 		t.Fatal("expected one committed revision, no pending job and the overdue deadline")

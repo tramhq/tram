@@ -6,21 +6,21 @@
 | --- | --- |
 | First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Change a form](REFERENCE.md#give-a-form-its-own-fields), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
-| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [start a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [start a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Start a copy with a new weekly report during the daily digest](#try-next). |
+| Next | [Check the meaning of a job accepted by the previous version](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can a new version take traffic when it adds a weekly report? Export `TRAM_TEST_POSTGRES_URL` for a [dedicated PostgreSQL database](REFERENCE.md#checks) and run
+A print and a folio both have ID 7. Can a new worker tell which one needs a label? From the repository root, run on SQLite and again with a [disposable PostgreSQL database](REFERENCE.md#checks).
 
 ```sh
-go test -count=1 -v ./jobs -run '^TestInstallDuringJob$'
+go test -count=1 -v ./jobs -run '^TestJobID(Upgrade|RetryAndDrain)$'
 ```
 
-Expect [unchanged registrations](REFERENCE.md#start-another-copy-during-a-job) to keep their deadlines while the digest runs. Add a weekly report to the second copy. Require a guest to read a story through it before the digest commits. Try two installations that change different existing schedules at the same time. Reject a fix that silently leaves a combination neither release asked for.
+Expect the [old signatures to stay separate](jobs/id_test.go) and a delayed retry to count during a drain. Now try two different Go types based on `int64` under the same job name. Leave a print pending. Check the label after switching workers and after switching back. A new spelling of the same print ID should still produce the right label. An empty queue alone proves too little.
 
 ## Which app goes where
 
