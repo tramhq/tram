@@ -718,6 +718,21 @@ With both tabs already open on the same origin, the [blog](blog/app/views/partia
 
 Run `go run ./internal/check authors` from the repository root with [Chrome](#checks) to [delay a response across sign-out](internal/check/saved_tabs.go). Two copies share one database behind one origin. No private result goes over a public stream. See [D157](DECISIONS.md#d157-refresh-a-private-list-in-another-tab).
 
+##### Notice a save from another device
+
+Suppose a second device saves a story and the author corrects the title. How can a page left open on the first device know to read again? Try [two possible signals](blog/testdata/pressure/saved_test.go) from the repository root.
+
+```sh
+go -C blog test -count=1 -v ./testdata/pressure -run '^TestSavedNotice$'
+```
+
+With `TRAM_TEST_POSTGRES_URL` unset, SQLite runs the steps in sequence. Expect both saves and a new match for `edition` after the title changes. Repeat with [a dedicated PostgreSQL database](#checks). Here a pass reproduces two misses.
+
+* A process checks for saves above the highest bookmark ID it has seen. It sees bookmark 2 first. After bookmark 1 commits, nothing follows 2, even though the first reader now has a saved story.
+* Each save advances a counter for its reader. The author advances each affected reader’s counter in the transaction that changes the title. A third reader saves the post before that transaction commits. The filtered page goes from zero matches to one at revision 1. The first reader reaches revision 2 and the unrelated list stays at 1.
+
+These are transactions and [fresh page queries](blog/app/models/post_page.go) in one test process. The blog still uses the browser for its [two-tab example](#keep-a-saved-list-open). Neither proposed signal ships. See [D181](DECISIONS.md#d181-notice-a-save-from-another-device).
+
 ### Correct a published title
 
 Sign in as the author. Open the post in two tabs and follow **Correct title** in each one. Save a new title in the first tab. In the second, try to save a different title. The [correction page](blog/app/views/corrections/index.html) shows the published title and keeps your proposal. Compare them before saving again. Both tabs still refer to the same post.
