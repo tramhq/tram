@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/internal/serve"
 	"github.com/tramhq/tram/view"
 )
@@ -314,5 +316,125 @@ func TestStreamRetainedContext(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("disconnect did not cancel snapshot")
+	}
+}
+
+func TestStreamCancellationLogs(t *testing.T) {
+	const (
+		failure  = "controller error on \"GET /discussion\" after response started\n"
+		canceled = "stream canceled on \"GET /discussion\" after response started\n"
+	)
+	send := func(ctx context.Context, conn *websocket.Conn) error {
+		return conn.Write(ctx, websocket.MessageText, []byte("private data"))
+	}
+	leave := func(_ context.Context, conn *websocket.Conn) error {
+		return conn.Close(websocket.StatusGoingAway, "private reason")
+	}
+	drop := func(_ context.Context, conn *websocket.Conn) error { return conn.CloseNow() }
+	broken := errors.New("private failure")
+	for _, test := range []struct {
+		name   string
+		client func(context.Context, *websocket.Conn) error
+		result error
+		line   string
+	}{
+		{"closed during read", drop, nil, canceled},
+		{"going away", leave, nil, canceled},
+		{"closed during failure", drop, broken, failure},
+		{"client sends data", send, nil, failure},
+		{"read canceled independently", nil, context.Canceled, failure},
+		{"read failed", nil, broken, failure},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			output := captureActionLogs(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			r := NewRouter(nil)
+			started, done := make(chan struct{}), make(chan struct{})
+			r.Handle("GET /discussion", func(c *Context) error {
+				return c.StreamUpdates("/discussion", func() ([]Update, error) {
+					close(started)
+					if test.client != nil {
+						select {
+						case <-c.Done():
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}
+					if test.result != nil {
+						return nil, test.result
+					}
+					return nil, c.Err()
+				})
+			})
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				r.ServeHTTP(w, req)
+				close(done)
+			}))
+			defer s.Close()
+			conn := dialStream(t, ctx, s.URL)
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if test.client != nil {
+				if err := test.client(ctx, conn); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case <-done:
+				if got := output.String(); got != test.line {
+					t.Errorf("log = %q, want %q", got, test.line)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		})
+	}
+}
+
+type failedRefresh struct{ opened bool }
+
+func (p *failedRefresh) PublicUpdates(db.Context) ([]Update, error) {
+	if p.opened {
+		return nil, fmt.Errorf("private refresh: %w", context.Canceled)
+	}
+	p.opened = true
+	return []Update{{Target: "post"}}, nil
+}
+
+func TestStreamSharedFailureAfterCancellation(t *testing.T) {
+	output := captureActionLogs(t)
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	request, cancel := context.WithCancel(ctx)
+	defer cancel()
+	r := NewRouter(nil)
+	r.Handle("GET /discussion", func(c *Context) error {
+		err := c.stream("post", &failedRefresh{}, nil)
+		cancel() // The request ends after the shared refresh failed.
+		return err
+	})
+	done := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.ServeHTTP(w, req.WithContext(request))
+		close(done)
+	}))
+	defer s.Close()
+	conn := dialStream(t, ctx, s.URL)
+	if _, _, err := conn.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	(&Context{streams: &r.streams}).Broadcast("post")
+	select {
+	case <-done:
+		const want = "controller error on \"GET /discussion\" after response started (request canceled)\n"
+		if got := output.String(); got != want {
+			t.Errorf("log = %q, want %q", got, want)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }

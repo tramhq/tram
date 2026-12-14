@@ -30,6 +30,7 @@ type Context struct {
 	txMu          sync.Mutex
 	activeTx      *sql.Tx
 	wroteResponse bool
+	failureScope  failureScope
 	streams       *streams
 	cancelStream  context.CancelFunc
 }
@@ -272,8 +273,8 @@ func NewRouter(database *db.Database) *Router {
 }
 
 // Handle logs unexpected action failures and errors after a response starts.
-// Only the registered pattern and failure stage are logged. Request values
-// and error messages can contain private data.
+// Log only the registered pattern, failure stage and observed cancellation.
+// Request values and error messages can contain private data.
 func (r *Router) Handle(pattern string, action func(*Context) error) {
 	r.mux.HandleFunc(pattern, func(w http.ResponseWriter, req *http.Request) {
 		ctx := &Context{Context: req.Context(), request: req, response: w, database: r.database, streams: &r.streams}
@@ -291,7 +292,7 @@ func (r *Router) Handle(pattern string, action func(*Context) error) {
 		}()
 		if err := action(ctx); err != nil {
 			if ctx.wroteResponse {
-				log.Printf("controller error on %q after response started", pattern)
+				ctx.logActionError(pattern, err)
 				return
 			}
 			var invalid Invalid
@@ -313,9 +314,47 @@ func (r *Router) Handle(pattern string, action func(*Context) error) {
 			case errors.As(err, &invalid):
 				http.Error(w, invalid.Error(), http.StatusUnprocessableEntity)
 			default:
-				log.Printf("controller error on %q: HTTP 500", pattern)
+				ctx.logActionError(pattern, err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			}
 		}
 	})
+}
+
+type failureScope uint8
+
+const (
+	requestFailure failureScope = iota
+	closedStream
+	independentRead
+)
+
+func (c *Context) logActionError(pattern string, err error) {
+	stage := ": HTTP 500"
+	if c.wroteResponse {
+		stage = " after response started"
+	}
+	// The action may have replaced c.Context or canceled a child.
+	event, detail := "controller error", ""
+	canceled := c.request.Context().Err() == context.Canceled
+	switch {
+	case c.failureScope == closedStream && cancellationOnly(err):
+		event = "stream canceled"
+	case canceled && c.failureScope == requestFailure && cancellationOnly(err):
+		event = "request canceled"
+	case canceled:
+		detail = " (request canceled)"
+	}
+	log.Printf("%s on %q%s%s", event, pattern, stage, detail)
+}
+
+// errors.Is would also match a cancellation joined with a real failure.
+// Follow only single-error wrappers to the exact sentinel.
+func cancellationOnly(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if err == context.Canceled {
+			return true
+		}
+	}
+	return false
 }
