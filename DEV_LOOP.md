@@ -2547,6 +2547,9 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [A saved list in two tabs](REFERENCE.md#keep-a-saved-list-open) | 520 / 525 | 628 / 635 | 547 / 555 | 625 / 631 | 439 / 447 | 447 / 453 | 3.718 s |
 | [One reader among many](REFERENCE.md#check-a-private-list-as-other-accounts-grow) | 519 / 538 | 601 / 620 | 550 / 588 | 648 / 687 | 450 / 474 | 460 / 471 | 3.862 s |
 | [Waiting for a confirmation](REFERENCE.md#wait-for-an-invoice-to-appear) | 515 / 519 | 608 / 625 | 546 / 561 | 611 / 632 | 436 / 443 | 448 / 466 | 3.825 s |
+| [Correct a reply on the first paint](DECISIONS.md#d159-wait-for-a-saved-order-to-appear) | 514 / 526 | 596 / 603 | 600 / 607 | 676 / 717 | 441 / 456 | 447 / 463 | 3.951 s |
+
+On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
 ## Trying another generator behind the same HTML
 

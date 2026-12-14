@@ -39,9 +39,18 @@
     if (!focused?.matches("[data-tram-submitting]") || focused.closest("turbo-frame") !== frame) return
     const form = detail.newFrame.querySelector("[data-tram-submitting]")?.closest("form")
     const alert = form?.querySelector(":scope > [role=alert]")
-    if (alert) {
-      alert.tabIndex = -1
-      alert.autofocus = true
+    if (!alert) return
+
+    // Turbo applies autofocus a repaint later, when someone may already
+    // be typing a correction. Move focus with the frame replacement.
+    const { render } = detail
+    detail.render = (current, incoming) => {
+      const waiting = document.activeElement === focused
+      render(current, incoming)
+      if (waiting) {
+        alert.tabIndex = -1
+        alert.focus()
+      }
     }
   })
 }
