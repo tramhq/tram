@@ -231,10 +231,11 @@ func (p *pool) install(ctx context.Context) error {
 	if len(p.entries) == 0 {
 		return nil
 	}
-	const upsert = `INSERT INTO _tram_schedules (queue, name, expression, next_at)
-		VALUES ($1, $2, $3, $4) ON CONFLICT (queue, name)
+	const insert = `INSERT INTO _tram_schedules (queue, name, expression, next_at) `
+	const onConflict = ` ON CONFLICT (queue, name)
 		DO UPDATE SET expression = excluded.expression, next_at = excluded.next_at
 		WHERE _tram_schedules.expression <> excluded.expression`
+	upsert := insert + `VALUES ($1, $2, $3, $4)` + onConflict
 	readOnlySQL := "(SELECT query_only FROM pragma_query_only)"
 	var guard string
 	if p.database.IsPostgres() {
@@ -264,6 +265,14 @@ func (p *pool) install(ctx context.Context) error {
 	if matches == len(p.entries) {
 		_, err := p.database.ExecContext(ctx, "EXPLAIN "+upsert, nil, nil, nil, nil)
 		return err
+	}
+	// Share matching rows with running handlers. Skipping them without
+	// a lock could let two installs commit a mix neither requested.
+	if p.database.IsPostgres() && matches > 0 {
+		upsert = insert + `SELECT $1, $2, $3, $4 WHERE NOT EXISTS (
+			SELECT 1 FROM _tram_schedules
+			WHERE queue = $1 AND name = $2 AND expression = $3` + guard + ` FOR SHARE
+		)` + onConflict
 	}
 	tx, err := p.database.BeginTx(ctx, nil)
 	if err != nil {
