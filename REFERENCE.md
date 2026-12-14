@@ -741,6 +741,18 @@ Sign in as the author. Open the post in two tabs and follow **Correct title** in
 
 The [controller](blog/app/controllers/corrections.go) checks the account on both the read and the write. [The update](blog/app/models/post.go) matches the post ID, author ID and submitted revision in one statement. Another save advances the revision even if the title later returns to its previous text. A stale save gets HTTP 409. An invalid title gets 422 and keeps the submitted revision. [D81](DECISIONS.md#d81-correct-a-published-title-without-losing-a-newer-edit) covers rollback and the browser check.
 
+#### Check a title at the moment of the write
+
+Someone can save a correction after the controller reads the post. Run both checks from the repository root.
+
+```sh
+go -C blog test -count=1 -v ./app/controllers ./app/models -run '^TestCorrectTitle(DuringAnotherSave)?$'
+```
+
+The [controller test](blog/app/controllers/corrections_test.go) checks that the losing form keeps the proposal and shows the winner. In the [model test](blog/app/models/correction_test.go), both edits start with revision 0. Just before the second edit reaches the database, the test saves **Trail**. The second edit must fail without replacing **Trail** or advancing revision 1.
+
+In a disposable copy, try moving the revision check in [`CorrectTitle`](blog/app/models/post.go) to just before the update. Return `false, nil` if `revision != p.TitleRevision`. Remove `AND title_revision = $4` and the final `revision` argument from the update. Run both tests again. Only the model test should fail. It [chooses the order](DECISIONS.md#d184-check-the-revision-when-the-title-changes) in one session without sleeps or a race between goroutines.
+
 ### Close replies on an older post
 
 1. As the author, open a post. In a second browser, type a reply without submitting it.
