@@ -133,3 +133,24 @@ A writer saves a comment and a pending notification. A second writer gets the sa
 A passing test reproduces both cases of duplication. Then try inserting a unique receipt and checking the original submission on reuse. Require one comment with its original ID and one notification in **both** directions. Changing just the post or just the spelling must conflict. Another form can deliberately say the same thing.
 
 The test uses synthetic form numbers, plain text in the receipts and two small writers. The [blog](../../../../REFERENCE.md#retry-a-guest-reply) uses random IDs and hashes. These attempts run in order. The test does not use a Tram adapter, switch live HTTP traffic, send email or interrupt a commit.
+
+## Read replies after a commenter leaves
+
+Use the [MySQL and Ruby setup](#read-a-rails-post-during-two-corrections). Run from the repository root
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestPublicReplies$' .
+```
+
+[Active Record](public_replies.rb) owns two stories. One starts at revision 2 with replies `Tea` and `Cake`. The author of `Tea` leaves. The story stays. [Compare an earlier read with the current public view](public_replies_test.go). First roll the deletion back. Both stories, their replies and revisions should stay unchanged. Commit the deletion and check all four cases.
+
+| What happens to the first reply | Revision | Fresh read on the primary |
+| --- | ---: | --- |
+| Foreign key deletes it | 2 | `Cake` |
+| Foreign key clears its author | 2 | `[removed],Cake` |
+| Rails deletes it first | 3 | `Cake` |
+| Rails clears its author first | 3 | `[removed],Cake` |
+
+A pass reproduces two cases where reusing the old text would be wrong. This application masks the text when the author is missing. In the second case even the count and latest ID stayed the same. The owner saw the delete rule from `comments` to `users` in all four cases. A reader allowed to see only posts and public replies saw no row for it in the database catalog.
+
+The [handoff decision](../../../../DECISIONS.md#d178-read-replies-after-a-commenter-leaves) applies to fresh reads on the primary, outside an earlier transaction. The test compares results in order on one disposable MySQL server. It uses a small revision column and three triggers for comments that never move. It exercises neither a Tram adapter nor live updates.
