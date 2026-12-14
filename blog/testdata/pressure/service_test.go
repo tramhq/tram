@@ -76,7 +76,10 @@ type comment struct {
 	Body string
 }
 
-type claim struct{ ID, Attempt, Due int64 }
+type claim struct {
+	ID, Attempt, Due int64
+	Body             string
+}
 
 type snapshot struct {
 	claim            // the interrupted Busy message
@@ -142,10 +145,10 @@ func TestService(t *testing.T) {
 			}
 			s.Pending[body]++
 			if body != held && (attempts != 0 || due > s.Now) {
-				s.OtherClaims = append(s.OtherClaims, claim{id, attempts, due})
+				s.OtherClaims = append(s.OtherClaims, claim{id, attempts, due, body})
 			}
 			if body == held {
-				s.claim = claim{id, attempts, due}
+				s.claim = claim{id, attempts, due, body}
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -169,6 +172,10 @@ func TestService(t *testing.T) {
 }
 
 func start(t *testing.T, dsn, receiver string) (string, func()) {
+	return startService(t, dsn, receiver, nil)
+}
+
+func startService(t *testing.T, dsn, receiver string, totalCPU *time.Duration) (string, func()) {
 	bin, err := os.Executable()
 	check(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -185,7 +192,12 @@ func start(t *testing.T, dsn, receiver string) (string, func()) {
 		if cmd.ProcessState == nil {
 			in.Close()
 			check(t, cmd.Wait())
-			t.Logf("service CPU including startup and shutdown=%s", cmd.ProcessState.UserTime()+cmd.ProcessState.SystemTime())
+			cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+			if totalCPU != nil {
+				*totalCPU += cpu
+			} else {
+				t.Logf("service CPU including startup and shutdown=%s", cpu)
+			}
 		}
 	})
 	check(t, json.NewEncoder(in).Encode(dsn))

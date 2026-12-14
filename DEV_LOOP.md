@@ -2536,3 +2536,4 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Share a public refresh](REFERENCE.md#share-a-public-refresh) | 543 / 546 | 612 / 636 | 567 / 603 | 648 / 709 | 441 / 468 | 453 / 481 | 3.821 s |
 | [Lose a mail sender](REFERENCE.md#lose-a-sender-after-the-relay-accepts-mail) | 525 / 527 | 577 / 592 | 553 / 560 | 597 / 614 | 444 / 463 | 441 / 465 | 3.808 s |
 | [Check the guest form](blog/testdata/pressure/takeover_test.go) | 512 / 529 | 585 / 607 | 557 / 579 | 601 / 629 | 436 / 470 | 430 / 446 | 3.663 s |
+| [Compare mail senders](REFERENCE.md#compare-mail-senders-on-postgresql) | 515 / 520 | 580 / 588 | 548 / 550 | 599 / 616 | 423 / 448 | 438 / 459 | 3.679 s |

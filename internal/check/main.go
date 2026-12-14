@@ -39,6 +39,9 @@ func run() error {
 	if slices.Contains(names, "phase3") && strings.TrimSpace(os.Getenv("TRAM_TEST_POSTGRES_URL")) == "" {
 		return errors.New("set TRAM_TEST_POSTGRES_URL to run phase3 on both databases")
 	}
+	if slices.Contains(names, "copies") && strings.TrimSpace(os.Getenv("TRAM_TEST_POSTGRES_URL")) == "" {
+		return errors.New("set TRAM_TEST_POSTGRES_URL to a dedicated PostgreSQL test database to run copies")
+	}
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && slices.ContainsFunc(names, func(name string) bool {
 		return name != "container" && name != "growth" && name != "related"
 	}) {
@@ -85,6 +88,8 @@ func run() error {
 			err = inBlog(ctx, pressure("TestMailTakeover"))
 		case "burst":
 			err = inBlog(ctx, pressure("TestMailBurst"))
+		case "copies":
+			err = inBlog(ctx, pressure("copies"))
 		case "notifications":
 			err = inBlog(ctx, notifications)
 		case "authors":
@@ -174,21 +179,25 @@ func tests(ctx context.Context) error {
 	return nil
 }
 
-func databases(ctx context.Context, dir string, run func(string) error) (err error) {
+func databases(ctx context.Context, dir string, run func(string) error) error {
 	fmt.Println("SQLite")
 	if err := run(filepath.Join(dir, "test.sqlite3")); err != nil {
 		return err
 	}
-	if dsn := os.Getenv("TRAM_TEST_POSTGRES_URL"); dsn != "" {
-		fmt.Println("PostgreSQL")
-		url, cleanup, setupErr := testdb.Isolate(ctx, dsn)
-		if setupErr != nil {
-			return setupErr
-		}
-		defer func() { err = errors.Join(err, cleanup()) }()
-		return run(url)
+	if os.Getenv("TRAM_TEST_POSTGRES_URL") != "" {
+		return postgresTrial(ctx, run)
 	}
 	return nil
+}
+
+func postgresTrial(ctx context.Context, run func(string) error) (err error) {
+	fmt.Println("PostgreSQL")
+	url, cleanup, err := testdb.Isolate(ctx, os.Getenv("TRAM_TEST_POSTGRES_URL"))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, cleanup()) }()
+	return run(url)
 }
 
 // Windows can hold a just-exited executable open briefly after Wait.

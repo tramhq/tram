@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tramhq/tram/internal/testdb"
 )
@@ -15,6 +17,9 @@ import (
 // The interrupted SMTP lease takes a minute to expire on each database.
 // Keep this out of the default checks and ordinary blog test discovery.
 func pressureTests(name string) []string {
+	if name == "copies" {
+		return []string{"TestMailCopies1x1", "TestMailCopies2x2", "TestMailCopies4x2", "TestMailCopies8x2", "TestMailCopies8x8"}
+	}
 	if name == "backfill" {
 		return []string{"TestBackfillBaseline", "TestBackfillUnpaced", "TestBackfillPaced"}
 	}
@@ -40,11 +45,11 @@ func pressure(name string) func(context.Context, string) error {
 					return err
 				}
 			}
-			err := databases(ctx, fixture, func(database string) error {
-				cmd := command(ctx, dir, binary, "-test.run=^"+test+"$", "-test.v", "-test.parallel=5", "-test.timeout=2m", "-pressure")
+			run := func(database string) error {
+				cmd := command(ctx, dir, binary, "-test.run=^"+test+"$", "-test.v", "-test.parallel=8", "-test.timeout=2m", "-pressure")
 				cmd.Stdin = strings.NewReader(database)
 				var log strings.Builder
-				burst := test == "TestMailBurst"
+				burst := test == "TestMailBurst" || name == "copies"
 				if burst {
 					cmd.Stdout = &log
 				} else {
@@ -71,13 +76,21 @@ func pressure(name string) func(context.Context, string) error {
 					return nil
 				}
 				for line := range strings.Lines(log.String()) {
-					if strings.HasPrefix(line, "===") || strings.HasPrefix(strings.TrimSpace(line), "--- PASS: TestMailBurst/") || strings.Contains(line, " 3 requests max=") {
+					if strings.HasPrefix(line, "===") || strings.HasPrefix(strings.TrimSpace(line), "--- PASS: "+test+"/") || strings.Contains(line, " 3 requests max=") {
 						continue
 					}
 					fmt.Print(line)
 				}
+				if name == "copies" {
+					return schemaWork(ctx, database)
+				}
 				return nil
-			})
+			}
+			if name == "copies" {
+				err = postgresTrial(ctx, run)
+			} else {
+				err = databases(ctx, fixture, run)
+			}
 			if err != nil {
 				// Schema setup and cleanup errors can contain connection details.
 				return errors.New(testdb.Diagnostic(test+" failed. Check test output and disposable database permissions", err))
@@ -94,6 +107,9 @@ func pressureFinished(test, log string) bool {
 	if test == "TestMailTakeover" {
 		return strings.Contains(log, "verified Busy/Quiet replies=1/1 DATA=2/1 accepted=2/1 pending=0\n")
 	}
+	if size, ok := strings.CutPrefix(test, "TestMailCopies"); ok {
+		return strings.Contains(log, "verified 102 messages and 306 guest requests, copies x relay slots="+size+"\n")
+	}
 	if strings.HasPrefix(test, "TestBackfill") {
 		mode := map[string]string{
 			"TestBackfillBaseline": "maintenance=false pause=0s",
@@ -103,4 +119,39 @@ func pressureFinished(test, log string) bool {
 		return mode != "" && strings.Contains(log, "verified 900 guest requests and 150 deliveries, "+mode+"\n")
 	}
 	return test != "TestMailBurst" || strings.Contains(log, "verified 102 messages and 306 guest requests")
+}
+
+// The services have exited. Allow their PostgreSQL table counters to catch up
+// before reporting the entire trial, including setup, polling and verification.
+func schemaWork(ctx context.Context, url string) error {
+	d, err := sql.Open("postgres", url)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for _, table := range []string{"_tram_mail", "all"} {
+		for {
+			var scans, rows, indexes, fetched, inserted, updated, deleted int64
+			err := d.QueryRowContext(ctx, `SELECT sum(seq_scan), sum(seq_tup_read),
+				sum(idx_scan), sum(idx_tup_fetch), sum(n_tup_ins), sum(n_tup_upd), sum(n_tup_del)
+				FROM pg_stat_user_tables WHERE schemaname=current_schema() AND ($1='all' OR relname=$1)`, table).
+				Scan(&scans, &rows, &indexes, &fetched, &inserted, &updated, &deleted)
+			if err != nil {
+				return err
+			}
+			if table == "_tram_mail" && (inserted != 102 || updated != 102 || deleted != 102) {
+				if time.Now().Before(deadline) {
+					time.Sleep(100 * time.Millisecond)
+					continue
+				}
+				fmt.Printf("incomplete mail statistics, want 102 inserts/updates/deletes, got %d/%d/%d\n", inserted, updated, deleted)
+				return errors.New("incomplete mail statistics")
+			}
+			fmt.Printf("trial schema %s sequential scans/rows=%d/%d index scans/fetches=%d/%d inserts/updates/deletes=%d/%d/%d\n",
+				table, scans, rows, indexes, fetched, inserted, updated, deleted)
+			break
+		}
+	}
+	return nil
 }

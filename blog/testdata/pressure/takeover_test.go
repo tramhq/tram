@@ -21,7 +21,7 @@ type delivery struct {
 	err    error
 }
 
-func startCopy(t *testing.T, dsn string, source int, incoming chan<- delivery) (string, func()) {
+func startCopy(t *testing.T, dsn string, source int, incoming chan<- delivery, totalCPU *time.Duration) (string, func()) {
 	l, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	check(t, err)
 	done := make(chan struct{})
@@ -43,7 +43,31 @@ func startCopy(t *testing.T, dsn string, source int, incoming chan<- delivery) (
 		}
 	}()
 	t.Cleanup(func() { l.Close(); <-done })
-	return start(t, dsn, l.Addr().String())
+	return startService(t, dsn, l.Addr().String(), totalCPU)
+}
+
+func nextTransfer(t *testing.T, incoming <-chan delivery, deadline time.Time) (transfer, int) {
+	t.Helper()
+	select {
+	case d := <-incoming:
+		check(t, d.err)
+		return readTransfer(t, d.socket, deadline), d.source
+	case <-time.After(time.Until(deadline)):
+		t.Fatal("missing SMTP delivery")
+		return transfer{}, -1
+	}
+}
+
+func noFurtherMail(t *testing.T, incoming <-chan delivery, wait time.Duration) {
+	t.Helper()
+	select {
+	case d := <-incoming:
+		if d.socket != nil {
+			d.socket.Close()
+		}
+		t.Fatalf("unexpected SMTP after drain on copy %d: %v", d.source, d.err)
+	case <-time.After(wait):
+	}
 }
 
 func emptyForm(t *testing.T, base, msg string) url.Values {
@@ -136,25 +160,18 @@ func TestMailTakeover(t *testing.T) {
 	var kill [2]func()
 	var before [2]snapshot
 	for i := range base {
-		base[i], kill[i] = startCopy(t, dsn, i, incoming)
+		base[i], kill[i] = startCopy(t, dsn, i, incoming, nil)
 		before[i] = inspect(t, base[i])
 	}
 	data, accepted := map[string]int{}, map[string]int{}
 	next := func(want string, deadline time.Time) (transfer, int) {
 		t.Helper()
-		select {
-		case d := <-incoming:
-			check(t, d.err)
-			x := readTransfer(t, d.socket, deadline)
-			data[x.body]++
-			if x.body != want {
-				t.Fatalf("copy %d sent %q, want %q", d.source, x.body, want)
-			}
-			return x, d.source
-		case <-time.After(time.Until(deadline)):
-			t.Fatalf("missing DATA for %q", want)
-			return transfer{}, -1
+		x, source := nextTransfer(t, incoming, deadline)
+		data[x.body]++
+		if x.body != want {
+			t.Fatalf("copy %d sent %q, want %q", source, x.body, want)
 		}
+		return x, source
 	}
 
 	// Warm A's page, submit its actual form to B and follow the redirect
@@ -199,7 +216,7 @@ func TestMailTakeover(t *testing.T) {
 	accepted[first.body]++
 	unchanged(report("accepted before 221", pending))
 	first.interrupt(t, kill[owner])
-	t.Logf("stopped copy %d after 250 and QUIT, before 221. Copy %d inherits pending mail %+v", owner, live, lease)
+	t.Logf("stopped copy %d after 250 and QUIT, before 221. Copy %d inherits Busy ID=%d attempt=%d due=%d", owner, live, lease.ID, lease.Attempt, lease.Due)
 	unchanged(report("after loss", pending))
 	pages(t, peer, all)
 	replay(peer, "replayed on survivor")
@@ -237,14 +254,7 @@ func TestMailTakeover(t *testing.T) {
 	accepted[retry.body]++
 	t.Logf("Busy claim after expiry=%ds. D56 permits duplicate acceptance after loss before completion", lag)
 	report("drained", nil)
-	select {
-	case d := <-incoming:
-		if d.socket != nil {
-			d.socket.Close()
-		}
-		t.Fatalf("unexpected SMTP after drain on copy %d: %v", d.source, d.err)
-	case <-time.After(2 * time.Second):
-	}
+	noFurtherMail(t, incoming, 2*time.Second)
 	final := report("after observation", nil)
 	pages(t, peer, all)
 	want := map[string]int{held: 2, fresh: 1}

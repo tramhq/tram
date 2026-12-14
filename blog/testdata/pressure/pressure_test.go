@@ -53,6 +53,7 @@ type trip struct {
 	beforeClaim                int64
 	initialGET                 time.Duration
 	before, after              []string
+	replyID                    string
 }
 
 var paths = map[string]string{"Busy": "/posts/1", "Quiet": "/posts/2"}
@@ -84,6 +85,10 @@ func submit(t *testing.T, base, path string, form url.Values) {
 }
 
 func reply(t *testing.T, base, msg string, all map[string]int) trip {
+	return routedReply(t, base, base, base, false, msg, all)
+}
+
+func routedReply(t *testing.T, base, writer, follow string, keyed bool, msg string, all map[string]int) trip {
 	title, body, _ := strings.Cut(msg, "\n\n")
 	path := paths[title]
 	x := trip{start: time.Now()}
@@ -98,11 +103,19 @@ func reply(t *testing.T, base, msg string, all map[string]int) trip {
 		// original lease length from the duration of the retry lease.
 		x.beforeClaim = inspect(t, base).Now
 	}
+	form := url.Values{"body": {body}}
+	if keyed {
+		x.replyID = replyID(t, page, title, "")
+		form.Set("reply_id", x.replyID)
+	}
 	x.post = time.Now()
-	submit(t, base, path, url.Values{"body": {body}})
+	submit(t, writer, path, form)
 	x.redirect = time.Now()
-	page = get(t, base+path)
+	page = get(t, follow+path)
 	x.end = time.Now()
+	if keyed {
+		replyID(t, page, title, x.replyID)
+	}
 	x.after = displayed(t, page, title)
 	if !slices.Contains(x.after, body) {
 		t.Fatalf("missing reply %q after redirect", body)
@@ -259,7 +272,7 @@ func TestReplyPressure(t *testing.T) {
 	t.Logf("accepted=%d interrupted=1 guest HTTP requests=%d plus 4 page checks", len(all), 3*len(all))
 }
 
-func (before *snapshot) report(t *testing.T, base, phase string, all, pending map[string]int) snapshot {
+func (before *snapshot) report(t *testing.T, base, phase string, all, pending map[string]int, otherClaims ...string) snapshot {
 	t.Helper()
 	s := inspect(t, base)
 	load := s.Before
@@ -269,8 +282,13 @@ func (before *snapshot) report(t *testing.T, base, phase string, all, pending ma
 		time.Sleep(10 * time.Millisecond)
 		s = inspect(t, base)
 	}
-	if len(s.OtherClaims) != 0 || !maps.Equal(s.Replies, all) || !maps.Equal(s.Pending, pending) {
+	if len(s.OtherClaims) != len(otherClaims) || !maps.Equal(s.Replies, all) || !maps.Equal(s.Pending, pending) {
 		t.Fatalf("%s got replies %v pending %v other claims %v, want %v and %v", phase, s.Replies, s.Pending, s.OtherClaims, all, pending)
+	}
+	for _, c := range s.OtherClaims {
+		if !slices.Contains(otherClaims, c.Body) {
+			t.Fatalf("%s unexpected claim %+v", phase, c)
+		}
 	}
 	t.Logf("%s replies=%d pending=%d pool waits=%d duration=%s cap=%d heap=%d KiB goroutines=%d", phase, len(s.Replies), len(s.Pending), load.WaitCount-before.After.WaitCount, load.WaitDuration-before.After.WaitDuration, load.MaxOpenConnections, s.HeapBytes/1024, s.Goroutines)
 	*before = s
