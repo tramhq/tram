@@ -53,8 +53,8 @@ func TestDrainCommittedJobs(t *testing.T) {
 	defer tx.Rollback()
 	must(t, job.PerformLater(app.NewTx(ctx, tx, old)))
 	if database.IsPostgres() {
-		// Even an unchanged restart locks schedules in name order. Waiting
-		// for an enqueue here could deadlock a request queueing in reverse.
+		// An unchanged restart must not wait for an open enqueue. Locking
+		// schedules in opposite orders can deadlock a request and a restart.
 		restart, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		must(t, old.install(restart))

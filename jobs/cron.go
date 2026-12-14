@@ -90,6 +90,7 @@ type pool struct {
 	hasIDs    bool
 	candidate string
 	dueSQL    string
+	pairs     string
 	args      []any
 }
 
@@ -126,12 +127,12 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 		p.args = append(p.args, name, s.expression)
 		params = append(params, fmt.Sprintf("($%d,$%d)", len(p.args)-1, len(p.args)))
 	}
-	pairs := strings.Join(params, ",")
-	p.candidate = q.candidateSQL(pairs, len(p.args))
+	p.pairs = strings.Join(params, ",")
+	p.candidate = q.candidateSQL(p.pairs, len(p.args))
 	if hasClock {
 		// All registrations can claim work. Only Cron advances a clock.
 		p.dueSQL = `SELECT name, next_at FROM _tram_schedules
-			WHERE queue = $1 AND (name, expression) IN (VALUES ` + pairs + `)
+			WHERE queue = $1 AND (name, expression) IN (VALUES ` + p.pairs + `)
 			AND expression NOT IN ('` + drainExpression + `', '` + onDemandExpression + `')
 			AND next_at <= ` + q.now() + `
 			ORDER BY next_at, name`
@@ -227,8 +228,41 @@ func (p *pool) enqueueJob(ctx context.Context, tx *sql.Tx, name, id string) erro
 // An unchanged schedule keeps its deadline across restarts. An edit resets
 // the deadline and fences processes still running the old expression.
 func (p *pool) install(ctx context.Context) error {
+	if len(p.entries) == 0 {
+		return nil
+	}
+	const upsert = `INSERT INTO _tram_schedules (queue, name, expression, next_at)
+		VALUES ($1, $2, $3, $4) ON CONFLICT (queue, name)
+		DO UPDATE SET expression = excluded.expression, next_at = excluded.next_at
+		WHERE _tram_schedules.expression <> excluded.expression`
+	readOnlySQL := "(SELECT query_only FROM pragma_query_only)"
+	var guard string
+	if p.database.IsPostgres() {
+		readOnlySQL = "current_setting('transaction_read_only')::boolean"
+		// PostgreSQL can plan ON CONFLICT with a deferrable key but
+		// rejects it at execution. Leave that check to the real upsert.
+		guard = ` AND NOT EXISTS (
+			SELECT 1 FROM pg_catalog.pg_index
+			WHERE indrelid = '_tram_schedules'::regclass AND indisunique AND NOT indimmediate
+		)`
+	}
+	query := `SELECT ` + p.now() + `, count(DISTINCT name), ` + readOnlySQL + `
+		FROM _tram_schedules WHERE queue = $1 AND (name, expression) IN (VALUES ` + p.pairs + `)` + guard
 	var now int64
-	if err := p.database.QueryRowContext(ctx, "SELECT "+p.now()).Scan(&now); err != nil {
+	var matches int
+	var readOnly bool
+	if err := p.database.QueryRowContext(ctx, query, p.args...).Scan(&now, &matches, &readOnly); err != nil {
+		return err
+	}
+	if readOnly {
+		return errors.New("jobs: scheduled workers need a writable database")
+	}
+	// One snapshot must match every durable name and expression in this
+	// queue. Enqueue, tick and claim still guard against later changes.
+	// Even an unchanged upsert waits for a running handler. Plan it to
+	// catch a lost conflict key after a restore without taking that lock.
+	if matches == len(p.entries) {
+		_, err := p.database.ExecContext(ctx, "EXPLAIN "+upsert, nil, nil, nil, nil)
 		return err
 	}
 	tx, err := p.database.BeginTx(ctx, nil)
@@ -243,10 +277,7 @@ func (p *pool) install(ctx context.Context) error {
 		if e.clock != nil {
 			next = e.clock.Next(time.Unix(now, 0).UTC()).Unix()
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO _tram_schedules (queue, name, expression, next_at)
-			VALUES ($1, $2, $3, $4) ON CONFLICT (queue, name)
-			DO UPDATE SET expression = excluded.expression, next_at = excluded.next_at
-			WHERE _tram_schedules.expression <> excluded.expression`, p.name, name, e.expression, next); err != nil {
+		if _, err := tx.ExecContext(ctx, upsert, p.name, name, e.expression, next); err != nil {
 			return err
 		}
 	}

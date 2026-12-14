@@ -855,6 +855,28 @@ go test -count=1 -v ./jobs -run '^TestJobsAcrossVersions$' -job-backlog
 
 The [exercise](jobs/backlog_test.go) leaves 25,000 runs for a removed job and 25,000 for a changed schedule. Look for a lookup by job name on both the first claim and the idle poll. The current worker must finish four eligible runs and leave the older work untouched. The previous worker must resume with IDs 1 and 2. [D125](DECISIONS.md#d125-leave-another-versions-jobs-in-place) compares the plans and the cost on a small queue.
 
+### Start another copy during a job
+
+Run from the repo root once on SQLite and once with [a disposable PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v -run '^TestInstall' ./jobs
+```
+
+[Hold a digest open](jobs/install_test.go) after it changes a story. A second copy can register the same jobs and read the earlier revision while the first finishes. Look for one committed change, no pending digest and the same deadline. Switching to drain, adding a job or changing a schedule can still wait for the first transaction. Keep [changes coordinated](#retire-the-daily-digest).
+
+**Check a real page too.** A listening socket can precede registration. After registration a worker and a web request can still need the same database connection. In a test deployment, read a known story twice during the job and again after commit. Check both the response time and the actual text.
+
+For an app using an ordinary SQLite file, try this after [opening the database](blog/main.go) and before starting the router and workers.
+
+```go
+database.SetMaxOpenConns(5)
+```
+
+Tram defaults to one connection on SQLite. In [the blog trial](DECISIONS.md#d166-start-another-copy-during-a-job), five left room to read with one reply waiting to save. Four waiting replies blocked both reads. Each extra connection costs resources and SQLite still allows only one writer. Test the actual workload before choosing a limit. Keep one connection for `:memory:` because each connection would get a separate database.
+
+Use a writable database for `jobs.Serve`. A scheduled worker refuses a connection reporting read-only mode. Passing that check cannot prove future writes will succeed.
+
 ### Keep unrelated schedules moving
 
 From the repository root, try the same two databases as above.
