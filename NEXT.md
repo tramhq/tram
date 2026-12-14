@@ -5,23 +5,21 @@
 | Where we are | What a developer can show |
 | --- | --- |
 | New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a pinned CLI. [Find one customer’s orders](REFERENCE.md#check-an-index-for-one-customer). [Keep a deleted story’s link and form from reaching another story](DECISIONS.md#d135-keep-a-saved-address-with-one-record). [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](REFERENCE.md#save-and-refresh). [Submit a blank reply](DEV_LOOP.md#finish-a-validation-response-in-development) and see the error. [Follow a request](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
-| Inherited app | [Merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models), [upgrade a table with replies and files](REFERENCE.md#keep-older-links-valid-after-deletes), [keep replies out of post history](REFERENCE.md#keep-the-post-history-accurate) and [test a job](REFERENCE.md#test-a-job-without-building-the-web-pages) or [export](REFERENCE.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
+| Inherited app | [Count SQL calls on a saved list](REFERENCE.md#count-sql-calls-on-a-page), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models), [upgrade a table with replies and files](REFERENCE.md#keep-older-links-valid-after-deletes), [keep replies out of post history](REFERENCE.md#keep-the-post-history-accurate) and [test a job](REFERENCE.md#test-a-job-without-building-the-web-pages) or [export](REFERENCE.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Queue a digest on publication](REFERENCE.md#queue-a-digest-when-a-draft-is-published), [pause a backfill between batches](REFERENCE.md#keep-serving-guests-during-a-backfill), [read before a write](REFERENCE.md#read-before-a-write), [reconnect after a broken stream](REFERENCE.md#watch-replies-arrive), [keep a guest reply during maintenance](REFERENCE.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](REFERENCE.md#time-one-reply-behind-a-burst), [isolate a backup](REFERENCE.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](REFERENCE.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). [Interrupt a sample migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply) and see a table survive without history. [Read a Rails link during two edits](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and see what a SQL title check misses. MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Bound the database calls behind a saved list](#try-next). |
+| Next | [Recognize a MySQL URL](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go -C blog test -count=1 ./app/controllers ./app/models -run 'SavedPosts|SavedPage'
+DATABASE_URL=mysql2://localhost/tram_demo go -C blog tool tram db:status
 ```
 
-A reader saves one story, then 20. Check that the [whole page](blog/app/controllers/bookmarks.go) still makes the same number of database calls. Keep the visible titles and links under test.
-
-Add a redundant lookup for each title after `SavedPage`. In a trial both pages looked correct and the model test still passed. Two calls became three for one story and 22 for a full page on both databases. Make the regression fail without a second app setup, a database-specific copy of the test or changes to ordinary requests. A counter that reports zero on both pages would hide the problem.
+A team trying a MySQL URL from Rails should learn immediately that Tram cannot open it yet. Try the same URL with [a reader](db/reader.go). A missing SQLite file, a request to create a directory or a diagnostic that repeats the URL would send the team in the wrong direction. A real SQLite file named `mysql:archive.sqlite3` should still work on Linux.
 
 ## Which app goes where
 

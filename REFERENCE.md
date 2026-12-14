@@ -135,6 +135,8 @@ Choose the regeneration step by who owns the schema.
 
 If your app already defines `NewBrowser` on its test session, rename that helper and its callers. The [generated method](#keep-two-people-signed-in) now has that name. Regeneration leaves both declarations intact. The compiler points to both files. See [the upgrade example](DECISIONS.md#d114-keep-two-people-signed-in-to-one-test-app).
 
+In the app’s `apptest` package, also check for functions named `NewWithSQLCounts` or `withFixtures`. Rename your own if necessary. The [SQL count helper](#count-sql-calls-on-a-page) shares fixture setup with `New`.
+
 Finish the upgrade and run the app tests.
 
 ```sh
@@ -829,6 +831,33 @@ reader.As(reader.LoginAccount("other"))
 ```
 
 `NewBrowser()` starts signed out. It shares the data, named fixtures, cache and test fakes. Make requests in turn. Each browser keeps its own cookies and form tokens. Calling `As` twice on one browser switches that browser’s account. Calling `apptest.New(t)` twice gives you two separate apps.
+
+### Count SQL calls on a page
+
+Does a page with 20 saved posts cost 19 more queries than a page with one? The [controller test](blog/app/controllers/saves_test.go) checks both sizes and repeats with closed discussions filtered out. It creates data and signs in using the same helpers as any other controller test.
+
+```go
+s := apptest.NewWithSQLCounts(t)
+reader := s.LoginAccount("first")
+browser := s.NewBrowser().As(reader)
+post := s.Fixtures().Post("first")
+if err := post.SetSaved(s, reader.ID, true); err != nil {
+	t.Fatal(err)
+}
+page := browser.Get(routes.BookmarksPath())
+page.AssertContains(post.Title)
+if calls := page.SQLCalls(); calls != 2 {
+	t.Fatalf("got %d SQL calls, want 2", calls)
+}
+```
+
+From the repository root run `go -C blog test -count=1 ./app/controllers -run '^TestSavedPostsSQLCalls$'`. Expect one session lookup and one list query. Add a `models.Posts().Find(ctx, post.ID)` for each result after [the page query](blog/app/controllers/bookmarks.go) and the full-page count should rise to 22. Check the actual titles and links too. An empty page could be cheap for the wrong reason.
+
+**What counts?** [`SQLCalls`](apptest/sql.go) counts attempts to query or execute SQL through this test app’s pool while the handler runs. That includes failed calls, transaction work, prepared statement executions and cache lookups. The form helper’s separate token request, setup and work on other pools are outside the count. For a redirect or error, call `AssertStatus` first.
+
+Use the same database and cache settings when comparing sizes. Keep other work off the test pool and make requests in turn. A driver can try an operation twice. Several statements can also run in one call. A constant count says nothing about the rows read. [Check the query plan](#check-the-work-behind-25-replies) separately.
+
+Use `apptest.New(t)` unless you need the counter. Only the counted session wraps the driver connection, which changes what `sql.Conn.Raw` receives. After upgrading [regenerate](#upgrade-an-installed-app) to get the new helper. See [D149](DECISIONS.md#d149-count-sql-calls-for-the-whole-request).
 
 ### Test a read from another app
 

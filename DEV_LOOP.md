@@ -2485,3 +2485,14 @@ All 60 edits passed the first time. Median / worst milliseconds over five edits 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Before the MySQL exercises | 532 / 535 | 630 / 636 | 571 / 582 | 622 / 644 | 454 / 471 | 465 / 483 | 3.823 s |
 | With both exercises | 529 / 547 | 601 / 612 | 568 / 582 | 647 / 661 | 453 / 465 | 456 / 458 | 3.976 s |
+
+## Counting SQL during a page request
+
+The [saved list](REFERENCE.md#count-sql-calls-on-a-page) made two driver calls with one or 20 items on each database. Adding a lookup for each title raised that to three or 22. The counter runs in tests that request it. These edit timings include the change to the generated test helpers. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 540 / 553 | 604 / 612 | 556 / 578 | 623 / 630 |
+| New app | — | — | 450 / 460 | 454 / 459 |
+
+From an empty directory to a saved browser reply took 4.028 seconds with the matching CLI already installed.

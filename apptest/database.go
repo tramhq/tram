@@ -1,6 +1,7 @@
 package apptest
 
 import (
+	"context"
 	"testing"
 
 	"github.com/tramhq/tram/db"
@@ -12,7 +13,12 @@ import (
 // As in db.Migrate, explicit system schemas run after the app migrations.
 func NewDatabase(t *testing.T, systems ...db.SystemSchema) *db.Database {
 	t.Helper()
-	database, err := db.Open(t.Context(), testdb.URL(t))
+	return newDatabase(t, t.Context(), systems...)
+}
+
+func newDatabase(t *testing.T, ctx context.Context, systems ...db.SystemSchema) *db.Database {
+	t.Helper()
+	database, err := db.Open(ctx, testdb.URL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
