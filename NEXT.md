@@ -6,21 +6,21 @@
 | --- | --- |
 | First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
-| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [reply on a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [reply on a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Find out why a reply is waiting](#try-next). |
+| Next | [Retry before the original submission finishes](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can the person on call tell whether a job is delaying a reply while the reader is still waiting? Start at the repository root.
+What if the reader retries while the old copy still has the original submission? Start with the [four-copy check](REFERENCE.md#start-a-fourth-copy-while-replies-wait). From the repository root, set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](REFERENCE.md#checks) and run
 
 ```sh
-go run ./internal/check queued
+go run ./internal/check overlap
 ```
 
-Expect [one reply to hold the connection and three to wait](REFERENCE.md#read-a-story-while-replies-wait). Replace the editor with a real job that pauses between fast queries. Distinguish a pool wait from an open transaction. Check the final outcome and try an unrelated job as a control. A handwritten query missing from observation, a leaked value or a change in cache behavior would rule out the approach. Start with the [public tools and a library](DECISIONS.md#d149-count-sql-calls-for-the-whole-request).
+Expect the fourth copy to save a reply on Quiet while eight replies to Busy wait. Now send Quiet’s form to an original copy first. Confirm it is waiting for a connection. Retry the same form on the fourth copy **before** releasing the editor. Look for one reply, one matching receipt and one pending notification both before and after the first request finishes. An extra row, a changed ID or a second notification would change the retry advice.
 
 ## Which app goes where
 

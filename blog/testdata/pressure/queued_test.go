@@ -248,7 +248,7 @@ func verifyQueued(t *testing.T, d db.Executor, base string, busy []url.Values, q
 		err := d.QueryRowContext(ctx, "SELECT count(*) FROM reply_receipts WHERE request_key=$1 AND story_number=$2 AND body_hash=$3", key, story, digest).Scan(&count)
 		checkDB(t, "check receipt", err)
 		if count != 1 {
-			t.Fatalf("expected one matching receipt for %s reply %q", title, body)
+			t.Fatalf("found %d matching receipts, want one", count)
 		}
 	}
 	for _, form := range busy {
@@ -259,7 +259,7 @@ func verifyQueued(t *testing.T, d db.Executor, base string, busy []url.Values, q
 	}
 	s := inspect(t, base)
 	if !maps.Equal(s.Replies, want) || !maps.Equal(s.Pending, want) || len(s.OtherClaims) != 0 {
-		t.Fatalf("got replies %v and pending notifications %v, want %v", s.Replies, s.Pending, want)
+		t.Fatalf("reply or notification mismatch across %d submitted forms", len(seen))
 	}
 	if quiet != nil {
 		checkReplies(t, "Quiet", displayed(t, get(t, base+paths["Quiet"]), "Quiet"), s.Comments["Quiet"])

@@ -111,6 +111,11 @@ func pressureFinished(test, log string) bool {
 			strings.Count(log, "stopped an original copy before retries\n") == 3 &&
 			strings.Contains(log, "verified 9 replies, receipts and pending notifications after 9 retries\n")
 	}
+	if test == "TestJobWait" {
+		return strings.Contains(log, "observed reply and paused handler before release\n") &&
+			strings.Contains(log, "verified both changes, completed job, reply, receipt and pending notification\n") &&
+			strings.Contains(log, "observed both handwritten updates\n")
+	}
 	if test == "TestQueuedReplies" {
 		return strings.Contains(log, "read 2 story pages and the list within 2s each while one reply held the connection and three waited\n") &&
 			strings.Contains(log, "verified 4 replies, receipts and pending notifications after 0 retries\n") &&
