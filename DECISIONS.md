@@ -3255,6 +3255,8 @@ Use [`./blog migrate --check`](REFERENCE.md#check-the-deployed-blogs-migration-r
 
 **Separate the reads.** On three old copies with [two shared connections](https://go.dev/doc/database/manage-connections) each, requests on all three missed two seconds. The fourth started and served its pages. Reserving one of the two for story and list pages let all four serve them. An unrelated write still timed out. Limiting each copy to one waiting writer per discussion in Go let that write through until a second story was locked. Using `NOWAIT` rejected seven of eight replies in a burst **without** an editor.
 
+**Where the write lands matters.** With one reader and one writer per process, each original writer waits on Busy. The fourth writer is free. [Submit to Quiet on that copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait) and check its reply, receipt and queued mail before the editor commits. Reading a page proves less, and checking only after the edit would hide the wait. This says nothing about a request sent to a random copy.
+
 Keep this an [app exercise](REFERENCE.md#start-a-fourth-copy-while-replies-wait). A pool limit applies separately in every process. Neither the number of requests nor a sample of idle connections tells you the maximum demand. No new server setting. See sections 4, 5 and 13.
 
 ## D190. Take a ready job past a busy schedule

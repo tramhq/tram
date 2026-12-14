@@ -1040,7 +1040,9 @@ From the repository root with `TRAM_TEST_POSTGRES_URL` set to a [dedicated Postg
 go run ./internal/check overlap
 ```
 
-A title correction holds up eight replies across three copies of the blog. Only then does a fourth copy join. Expect each copy to serve Quiet, Busy and the list in under two seconds per page, with the previous title still visible. After the correction and the first eight saves, the check stops the three old copies. The new copy accepts all eight retries. The same eight replies, receipts and pending notifications should remain.
+A title correction holds up eight replies to Busy across three copies of the blog. Only then does a fourth copy join. Expect each copy to serve Quiet, Busy and the list within two seconds per page. Busy still shows the old title.
+
+On the fourth copy, a reader submits the form from Quiet. Expect a redirect within two seconds. Before the editor commits, the check looks for the new reply on the page, a matching receipt and one pending notification. All eight Busy replies must still be waiting. After they finish, the check stops the three original copies and retries all nine submissions on the fourth. The same nine replies, receipts and pending notifications must remain, with their original IDs.
 
 The [check](blog/testdata/pressure/queued_test.go) uses the separate page reader above. Each process has one writer and one reader connection. Before releasing the edit it counts eight live app connections by name in [`pg_stat_activity`](https://www.postgresql.org/docs/18/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW). This needs direct connections. The sample excludes the editor and test harness and misses connections already closed. The test runs without schedules or SMTP. [Count the replacement too](DECISIONS.md#d189-leave-room-for-the-replacement) before choosing pool sizes.
 
