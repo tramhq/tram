@@ -2583,6 +2583,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Reading the editor’s digest](REFERENCE.md#publish-while-the-editor-digest-runs) | 514 / 519 | 600 / 607 | 546 / 558 | 624 / 629 | 429 / 448 | 448 / 455 | 3.834 s |
 | [Replying during an import](REFERENCE.md#reply-during-a-rails-import) | 519 / 520 | 616 / 943 | 551 / 565 | 622 / 661 | 443 / 480 | 441 / 466 | 3.872 s |
 | [Checking deployed migrations](REFERENCE.md#check-the-deployed-blogs-migration-records) | 528 / 540 | 605 / 622 | 560 / 565 | 625 / 645 | 448 / 455 | 457 / 472 | 3.739 s |
+| [Recovering a checkout](AGENTS.md#how-i-run-tram) | 518 / 529 | 597 / 603 | 551 / 570 | 628 / 633 | 429 / 434 | 442 / 451 | 3.833 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

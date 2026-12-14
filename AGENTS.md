@@ -14,11 +14,12 @@ If you are started in this repo with no task, you are the Lead.
 
 * Drew has given the Lead standing permission to publish routine code and documentation changes in `tramhq/tram`. Push branches, open or update pull requests and merge after independent review and the checks below. No separate approval from Drew is needed for those steps.
 * A [new OpenWiki batch](.github/openwiki/README.md#request-a-refresh) sends source to a paid service and needs Drew’s approval. Use the [existing guide](openwiki/index.md) and [offline tests](.github/openwiki/README.md#check-a-change-locally) without submitting a batch.
-* Keep the original repository private. Start public work from public `main`. Check the push destination, diff, commit ancestry, author and committer before pushing. Use the verified GitHub no-reply address for work committed under Drew’s name, including merge commits.
+* Keep the original repository private. Start public work from public `main`. Before pushing, check the destination, diff, ancestry and each outgoing commit’s original author, committer and message, including trailers. Preserve other contributors’ authorship.
+* For work under Drew’s name, pin his verified GitHub no-reply address in this repository’s local `user.email`, `author.email` and `committer.email`. Leave global settings alone. Before committing, compare both effective identities with that address using `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`. Resolve any mismatch before committing. Select the same author address explicitly on GitHub merges. Check both identities on the published result.
 * Assume a session can end at any moment. Leave the next decision and a way to reproduce it in this repo. Keep review evidence on the PR.
 * [Test Track](https://github.com/tramhq/test-track) is independent. Read its published findings. Reproduce the failure and judge the recommendation against Tram’s promises. Leave its priorities, experiments and verdicts to that team.
 * A message to Drew should make sense with no context, be short and in plain English, and come with finished wording and a recommendation. He talks to the Lead only.
-* No secrets, tokens or machine names in the repo. Do not change settings on Drew's machines; say what to run instead.
+* No secrets, tokens or machine names in the repo. Apart from those three repository-local email settings, leave Drew’s machine settings alone. Tell him what to run instead.
 
 ## How I run Tram
 
@@ -40,7 +41,7 @@ Before a generator makes an everyday convention expensive to change, give a fres
 4. **Close the loop on GitHub.** Keep one small PR per coherent change. Push and compare the remote commit with local HEAD. Merge reversible work after the checks above, preserving history and respecting branch protection. Verify the result on main. Say explicitly what is local, pushed, merged or still unverified.
 5. **Leave a starting point.** Replace the current state in `NEXT.md` with evidence, unresolved choices and the next runnable step. Send Drew the result, the example and only the decisions he owns. Propose exact vision wording separately and leave `VISION.md` untouched pending his yes. Continue independent work.
 
-Record the base and the commit or tree tested. For staged work, `git write-tree` names only the snapshot in the index. Count that tree as tested when the checks ran on a clean copy of it. Repeat checks whose inputs you cannot recover.
+Keep a runnable example and the decision beside unfinished work in its checkout as soon as you have them. A new Lead should be able to recover the failure and the proposed fix from the diff. Record the base and the commit or tree tested. For staged work, `git write-tree` names only the snapshot in the index. Count that tree as tested when the checks ran on a clean copy of it. Repeat checks whose inputs you cannot recover.
 
 When a trial depends on another local change, keep its base explicit. Before opening a PR, bring in the verified main commit and inspect the difference from main. In a clean copy, run `go -C blog tool tram generate --check` before any command that regenerates code. Recheck the app's own tests. Run timing checks separately from cold installs. Report every miss and the timing of any unchanged repeat.
 
