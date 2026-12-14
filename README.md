@@ -150,6 +150,20 @@ go tool tram test
 
 The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
 
+### Upgrade the generated router
+
+The [router](blog/internal/router/router_gen.go) now names controller types through [one more generated file](blog/internal/router/internal/controllers/aliases_gen.go). Keep editing actions in `app/controllers`. The directory `internal/router/internal/controllers` belongs to the router.
+
+For an existing app, review this [starter attribute](internal/project/starter/.gitattributes) before checking out the new file on a system that converts line endings.
+
+```gitattributes
+internal/router/internal/controllers/aliases_gen.go text eol=lf
+```
+
+Stop old watchers. Follow the [upgrade steps](#upgrade-an-installed-app), then run `go tool tram generate --check`. For this change alone, expect one new file and one changed import in `internal/router/router_gen.go`. Check both in. If a handwritten file occupies the path, preserve it and move the helper and its callers before regenerating.
+
+To roll back, restore the previous app and pinned tool together, including the absence of the new generated file. Changing only the tool can leave aliases behind. An older `generate --check` can then pass while `go tool tram test` fails after you retire a controller. See [the upgrade trial](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes).
+
 ### Upgrade generated models
 
 A guest should see the title they submitted whichever branch added a column first. After [regeneration](#upgrade-an-installed-app), a model lists `id` first, then columns by name. A database’s physical column order can differ. Review compiler errors in your own code.
@@ -799,12 +813,15 @@ A [test of the archive](blog/app/controllers/archives_test.go) can use the old t
 reader, source := apptest.NewReader(t)
 source.Exec("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, created_at TIMESTAMP)")
 source.Exec("INSERT INTO posts VALUES (83, $1, '2024-02-29 12:00:00')", "Leap day")
-reader.Get("/archive/2024/02").AssertContains("Leap day")
+page := reader.Get("/archive/2024/02")
+page.AssertContains("Leap day")
 source.Exec("DELETE FROM posts WHERE id = 83")
 reader.Get("/archive/2024/02").AssertStatus(404).AssertNotContains("Leap day")
 ```
 
 Each test gets an empty temporary SQLite file or an isolated schema on the [dedicated PostgreSQL test database](#checks). `source.Exec` writes there. The app's generated router reads through [`db.OpenReader`](#read-an-existing-database). The test ignores `DATABASE_URL` and runs no migrations, queue or storage setup. Use `apptest.New(t)` when the test needs your app’s tables, accounts and fixtures.
+
+Use `page.Body()` to read the whole response from before the deletion. The [blog test](blog/app/controllers/archives_test.go) checks each title and its address in order. A content check expects HTTP 200. For other statuses use the response returned by `AssertStatus`. Avoid printing private pages on failure.
 
 The [chapter tests](internal/check/testdata/rails/reader/main_test.go) use `reader.Request("POST", path).AssertStatus(405)` to check the method and `AssertBody("Not found")` to compare a whole response. No TCP listener is involved. Test the deployed command separately for startup, permissions and links through the original site.
 
@@ -941,7 +958,7 @@ go tool tram generate
 go tool tram generate --check
 ```
 
-The [discussion form](blog/app/views/partials/discussion.html) keeps calling `routes.PostCommentsPath(post.ID)`. For post 7 it submits to `/stories/7/replies`. The post page is `/stories/7`. No table, field or helper needs renaming. No migration is needed.
+The [discussion form](blog/app/views/comments/discussion.html) keeps calling `routes.PostCommentsPath(post.ID)`. For post 7 it submits to `/stories/7/replies`. The post page is `/stories/7`. No table, field or helper needs renaming. No migration is needed.
 
 This moves the collection, its member pages and its nested paths. It leaves custom `Path` declarations alone. Previously shared addresses get no automatic redirect. Check incoming links, forms, redirects and tests that name a path before you switch traffic. The reference blog’s tests deliberately pin its original public addresses.
 
@@ -993,15 +1010,25 @@ Generated `Create` methods call `Validate` before writing, including `post.Comme
 
 ### Write views as HTML
 
-The [post view](blog/app/views/posts/show.html) and [comments page](blog/app/views/comments/index.html) share a [layout](blog/app/views/layouts/page.html) and a [discussion partial](blog/app/views/partials/discussion.html).
+The [post view](blog/app/views/posts/show.html) and [comments page](blog/app/views/comments/index.html) share a [layout](blog/app/views/layouts/page.html). Edit the [discussion form](blog/app/views/comments/discussion.html) once to change both pages. Here’s a shorter post view with the same arguments.
 
 ```html
-{{ view Show(post models.Post, replies models.Discussion, filename string, owner bool, uploadToken string) }}
+{{ view Show(post models.Post, replies models.Discussion, filename string, signedIn bool, owner bool, uploadToken string) }}
 {{ layout layouts.Page(post.Title) }}
 <h1>{{ post.Title }}</h1>
 <a href="{{ routes.PostCommentsPath(post.ID) }}">Comments</a>
-{{ render partials.Discussion(post, replies) }}
+{{ render discussion(post, replies) }}
 ```
+
+[The helper next to the post view](blog/app/views/posts/discussion.go) is ordinary Go. It supplies an empty message and draft. The comments page calls the same form with its own arguments.
+
+```go
+func discussion(post models.Post, replies models.Discussion) view.HTML {
+    return comments.Discussion(post, replies, "", "")
+}
+```
+
+With a new Comment scaffold, edit `app/views/comments/list.html` and look in `app/views/posts/comment_list.go` for the values the post supplies. The input lives in `app/views/comments/input.go`. Existing apps can keep their files in `app/views/partials`. [Add another collection](DECISIONS.md#d143-keep-a-child-form-with-its-own-page) without moving the earlier ones. Regeneration leaves your sources alone.
 
 Place each file in `app/views/<package>/<name>.html`. The first line declares the typed function. An optional second line selects the layout, which receives the rendered body as its last argument. Use one-line Go expressions returning a `string` or `int64`, `{{ if condition }}` or `{{ for _, item := range items }}` blocks closed with `{{ end }}`. The compiler resolves the conventional names `models`, `routes`, `layouts`, `partials` and `view`. Pass the result to `ctx.HTML`.
 
@@ -1023,13 +1050,13 @@ To rename a view, move its lowercase `.html` source and leave the generated sibl
 
 ### Inline comments
 
-The [layout](blog/app/views/layouts/page.html) loads [Turbo](app/assets/README.md) from `/_tram/turbo.js` on the same server. The standalone binary includes that module. The [discussion](blog/app/views/partials/discussion.html) opts into a named Turbo Frame. On success the normal redirect returns a page containing the updated frame. For invalid input the [controller](blog/app/controllers/comments.go) renders the form and message with HTTP 422. With JavaScript off the same form loads a full page.
+The [layout](blog/app/views/layouts/page.html) loads [Turbo](app/assets/README.md) from `/_tram/turbo.js` on the same server. The standalone binary includes that module. The [discussion](blog/app/views/comments/discussion.html) opts into a named Turbo Frame. On success the normal redirect returns a page containing the updated frame. For invalid input the [controller](blog/app/controllers/comments.go) renders the form and message with HTTP 422. With JavaScript off the same form loads a full page.
 
 ### Watch replies arrive
 
 Open a post in one window and its **Comments** link in a second. Start typing in the second window. Submit a reply in the first. The second window shows the reply and keeps the draft, focus and cursor. A different post stays quiet. When the connection drops, the form can still submit through its frame. Each reconnect fetches the latest saved replies. An author can also attach a file in another tab. Open post pages replace the upload area with the public download link. The form and its private token stay out of the stream.
 
-The blog embeds a small [stream source](app/assets/streams.js) alongside Turbo. The [discussion](blog/app/views/partials/discussion.html) names the ordinary comments path. The [GET action](blog/app/controllers/comments.go) checks the post before opening a stream. Each update renders the same [public reply list](blog/app/views/partials/replies.html) as the first page. If a file is present, the update also renders its [public link](blog/app/views/partials/attachment.html). The [reply form](#inline-comments) stays outside that list. After the transaction commits, one line signals subscribers.
+The blog embeds a small [stream source](app/assets/streams.js) alongside Turbo. The [discussion](blog/app/views/comments/discussion.html) names the ordinary comments path. The [GET action](blog/app/controllers/comments.go) checks the post before opening a stream. Each update renders the same [public reply list](blog/app/views/comments/replies.html) as the first page. If a file is present, the update also renders its [public link](blog/app/views/partials/attachment.html). The [reply form](#inline-comments) stays outside that list. After the transaction commits, one line signals subscribers.
 
 ```go
 ctx.Broadcast(routes.PostCommentsPath(post.ID))
@@ -1088,7 +1115,7 @@ func (p Post) PublicReplies(ctx db.Context) (Discussion, error) {
 }
 ```
 
-For a live list that can shrink, mark the [target](blog/app/views/partials/discussion.html) with `data-tram-versioned` and put its decimal `data-tram-revision` on the first child in the [rendered list](blog/app/views/partials/replies.html). A newer revision wins even if it has fewer replies. A response without a verified revision leaves an already verified list in place until the next update. A miss may call the loader twice if a writer changed the data. Concurrent readers may each run the loader. The database store [keeps the first expiry](DECISIONS.md#avoid-rewriting-a-live-cache-entry) when they supply the same key and bytes while that entry is live. For reads that need no ordering, `cache.Fetch` returns just the value and error.
+For a live list that can shrink, mark the [target](blog/app/views/comments/discussion.html) with `data-tram-versioned` and put its decimal `data-tram-revision` on the first child in the [rendered list](blog/app/views/comments/replies.html). A newer revision wins even if it has fewer replies. A response without a verified revision leaves an already verified list in place until the next update. A miss may call the loader twice if a writer changed the data. Concurrent readers may each run the loader. The database store [keeps the first expiry](DECISIONS.md#avoid-rewriting-a-live-cache-entry) when they supply the same key and bytes while that entry is live. For reads that need no ordering, `cache.Fetch` returns just the value and error.
 
 Use one memory store per application database. Cache only data that every reader of that key may see and that survives a JSON round trip. Change the version in the key whenever the fields, display format, visibility or freshness requirement changes. The original expiry still applies to older entries. Expiry prevents reuse. It does not erase the text. Keep private data out.
 
@@ -1208,6 +1235,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
 | `watchtrace` | Run separately to [break down a live build](DECISIONS.md#trace-a-running-build) on each save. Recording Go’s action graph adds work. Regular checks and app builds leave it off. |
 | `growth` | [Time a growing app](#time-the-same-edit-as-an-app-grows) with 1 to 128 resources on SQLite. Run separately from other builds. |
+| `related` | [Edit a post with three child collections](#edit-a-post-with-three-child-collections) at 4 to 128 resources on SQLite. Run separately from other builds. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
@@ -1241,6 +1269,18 @@ Each app starts with Post, then adds unrelated scaffolds to reach 1, 8, 32, 64 o
 The second change adds an integer reading time. After adding the migration, only the schema dump and the generated Post model should change. The check compares the complete schema and reads back a value above the 32-bit range. It times a focused controller test after migration and again with unchanged sources. Those times describe a different cost from a warm HTTP edit. See [the measurements](DEV_LOOP.md#growing-one-generated-app) and [the decision](DECISIONS.md#d115-reuse-unchanged-work-on-a-live-save).
 
 The temporary app’s last migration uses `add_reading_minutes`, which sorts after all its numbered scaffolds. For a real app, add a new migration in `db/migrate` with a version that sorts after the table it changes. In a scaffolded app, use a later 14-digit UTC timestamp and match the version to the filename without `.go`. Reuse the [call to AddInteger](blog/db/migrate/2026121105_add_reading_minutes.go) with your own version. Copying that example’s old version worked on an existing database and failed on fresh SQLite and PostgreSQL databases. The posts table did not exist yet. Verify the fresh path with `go test -count=1 -run '^TestCreatePost$' ./app/controllers`.
+
+### Edit a post with three child collections
+
+```sh
+go run ./internal/check related
+```
+
+Run this separately from other builds. The [check](internal/check/related.go) starts with Post, Comment, Review and Bookmark. It repeats that group to reach 4, 32, 64 and 128 resources in fresh SQLite apps. It uses the same controller and index saves as [growth](#time-the-same-edit-as-an-app-grows), including a repair. Each app also takes a comment, a rating with feedback and a bookmark through HTTP.
+
+Change “Add comment” five times in `app/views/comments/list.html`. The timer starts before writing the file and ends when the parent page serves the new label. The child page must catch up too. Look for two changed files, the source and its generated view. Compare the time to test a bookmark on another post before and after the edits and again without changes. The four-resource app has only one parent.
+
+Expect a nonzero exit if **any** Linux save takes a second or longer, even when all 228 creation tests pass. The [first run](DEV_LOOP.md#editing-related-resources) missed 20 of 60 saves. After [reusing the router](DEV_LOOP.md#saving-with-controller-aliases) and [keeping each form with its page](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 passed. Focused test times are separate. This exercise measures development on one machine. It says nothing about how many readers the deployed app can serve.
 
 ### Keep replying while mail is stuck
 

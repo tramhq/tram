@@ -30,6 +30,13 @@ func TestDrawResourceFunctions(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := out["internal/router/router_gen.go"]
+	if !strings.Contains(src, `"example.org/site/internal/router/internal/controllers"`) || strings.Contains(src, `"example.org/site/app/controllers"`) {
+		t.Fatalf("router must use the generated aliases: %s", src)
+	}
+	aliases := out["internal/router/internal/controllers/aliases_gen.go"]
+	if strings.Count(aliases, "type IDCardsController = appcontrollers.IDCardsController") != 1 || strings.Contains(aliases, "Params") {
+		t.Fatalf("expected one shared controller and no form parameters: %s", aliases)
+	}
 	rest := src
 	for _, want := range []string{
 		"func draw(", `handle("GET /{$}"`, "routes.PostsPath()",

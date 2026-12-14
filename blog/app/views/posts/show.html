@@ -39,5 +39,5 @@
     </div>
   </article>
   <h2><a href="{{ routes.PostCommentsPath(post.ID) }}">Comments</a></h2>
-  {{ render partials.Discussion(post, replies, "", "") }}
+  {{ render discussion(post, replies) }}
 </div>

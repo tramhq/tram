@@ -5,8 +5,8 @@ package router
 import (
 	"net/http"
 
-	"example.com/blog/app/controllers"
 	"example.com/blog/app/models"
+	"example.com/blog/internal/router/internal/controllers"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/db"

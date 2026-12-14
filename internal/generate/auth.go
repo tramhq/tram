@@ -69,11 +69,6 @@ func Auth(ctx context.Context, dir string, keepCustomStartup bool) (*AuthResult,
 			}
 		}
 	}
-	for _, name := range []string{"routes/paths_gen.go", "internal/router/router_gen.go", "apptest/app_gen.go"} {
-		if _, err := readGenerated(root.FS(), name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-	}
 	examples, err := authBoot(plan, module, keepCustomStartup)
 	if err != nil {
 		return nil, err

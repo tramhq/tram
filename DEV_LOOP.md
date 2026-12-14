@@ -2283,3 +2283,132 @@ From an empty directory to a saved browser reply took 3.747 seconds with the mat
 | New app | — | — | 442 / 453 | 446 / 451 |
 
 From an empty directory to a saved browser reply took 3.682 seconds with the matching CLI already installed.
+
+## Reading a complete response in a test
+
+The [archive test](DECISIONS.md#d141-read-a-whole-page-in-a-controller-test) checks the whole page with the existing status requirement. The cache was rotated after the browser and installation checks. The blog and CLI were warmed before measuring. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 694 / 744 | 628 / 637 | 716 / 905 | 683 / 854 |
+| New app | — | — | 450 / 455 | 447 / 463 |
+
+From an empty directory to a saved browser reply took 7.316 seconds with the matching CLI already installed.
+
+## Editing related resources
+
+Run [`go run ./internal/check related`](README.md#edit-a-post-with-three-child-collections) alone. On WSL2, Go 1.27.5, SQLite, the first run failed in 3 minutes 30 seconds with **20 of 60 saves** at or above one second. All four broken builds recovered. Both checks of changed files per app, all HTTP checks and 228 scaffold creation tests passed. The first two edits change headings on the posts index. The third changes the comment form on a post with a review and a bookmark.
+
+| Resources | Controller | Index | Comment button | Focused bookmark test before / after / unchanged |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 451 / 486 | 459 / 508 | 491 / 532 | 772 / 602 / 521 |
+| 32 | 601 / 607 | 571 / 586 | 1,208 / 1,702 | 1,344 / 1,078 / 684 |
+| 64 | 744 / 768 | 628 / 646 | 1,054 / 1,074 | 1,578 / 1,136 / 634 |
+| 128 | 1,142 / 1,313 | 823 / 861 | 1,717 / 1,938 | 2,741 / 1,976 / 845 |
+
+Times in milliseconds. Each save column shows median / worst of five. The focused test column shows individual `go test -count=1` commands with the same sources for the last two. It switches from the same parent to another at 32 resources. These times include compiling and linking a test binary. They have no save threshold.
+
+All five button edits missed at 32 (1,208, 1,702, 1,383, 1,107, 1,043), 64 (1,074, 1,054, 1,053, 1,054, 1,051) and 128 (1,760, 1,701, 1,657, 1,717, 1,938). All five controller saves missed at 128 (1,167, 1,313, 1,142, 1,098, 1,078). At 32 the builds alone took 988–1,663 ms and generation took 6–9 ms for those button edits. An earlier single 32-resource button edit took 763 ms. A single run cannot establish a cutoff for the number of resources.
+
+**How we found it.** On [the earlier generator](https://github.com/tramhq/tram/commit/083a0e19392c7eada5fb5ff91a92237178c2d0ac), 128 unrelated resources passed ten heading saves, worst 906 ms. With three children per parent, the 128-resource controller took 1,100, 1,105, 1,084, 1,151 and 1,149 ms. The index passed. Tracing the same edits separately gave 1,127, 1,127, 1,104, 1,123 and 1,135 ms. Go spent 283–300 ms compiling controllers, 321–331 ms compiling the router and 294–308 ms linking. The unrelated router took 154–159 ms.
+
+One comment button edit at 64 took 1,040 ms and at 128 took 1,671 ms. On each app, warm the test for the second group with `go test -x -count=1 -run '^TestCreateBookmark01$' ./app/controllers`. Edit the button, regenerate and run the same command twice. Look for compiler invocations under `app/views`. The first command after the edit compiled 65 and 129 view packages respectively. The unchanged repeat compiled none. At 128 the two test commands took 1,890 and 838 ms.
+
+## Keeping the reference saves visible
+
+The [related resources exercise](#editing-related-resources) and the blog share the save timer. It now reports every late save, even if a later request fails. The standard checks below are separate from the 20 misses above. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 566 / 588 | 613 / 623 | 558 / 614 | 603 / 650 |
+| New app | — | — | 457 / 466 | 448 / 482 |
+
+From an empty directory to a saved browser reply took 3.799 seconds with the matching CLI already installed.
+
+## Saving with controller aliases
+
+Repeat [`go run ./internal/check related`](README.md#edit-a-post-with-three-child-collections) alone on WSL2 with Go 1.27.5 and SQLite. [Keep the actions where they were](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes). The controller saves at 128 resources took 881, 900, 865, 846 and 845 ms, down from [1,078–1,313 ms](#editing-related-resources). All controller and index saves passed at every size, including repairs. The check still exited 1 for **10 of 60 saves**. All 228 creation tests passed.
+
+| Resources | Controller | Index | Comment button | Focused bookmark test before / after / unchanged |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 460 / 470 | 472 / 479 | 516 / 524 | 788 / 567 / 486 |
+| 32 | 544 / 554 | 576 / 591 | 776 / 779 | 1,079 / 839 / 548 |
+| 64 | 665 / 675 | 652 / 664 | 1,109 / 1,154 | 1,641 / 1,175 / 642 |
+| 128 | 865 / 900 | 829 / 844 | 1,936 / 1,961 | 2,840 / 2,140 / 906 |
+
+Median / worst save times in milliseconds. The last column shows individual test commands. All five comment edits missed at 64 (1,124, 1,154, 1,109, 1,078, 1,097) and at 128 (1,762, 1,961, 1,944, 1,936, 1,802). The 32-resource run passed this time. The dependency of every group on the same partials package remained.
+
+### Which part of a controller edit costs a second?
+
+Start with the [128 related resources](#editing-related-resources) and Go 1.27.5 on WSL2. These comparisons used [the earlier generator](https://github.com/tramhq/tram/commit/083a0e19392c7eada5fb5ff91a92237178c2d0ac) and disposable layouts. Keep the same requests and change the heading on each save. The fifth repairs a broken controller.
+
+| Where the editable controllers lived | Five live edits in milliseconds | Separate traced run |
+| --- | --- | --- |
+| Original, before moving files | 1096, 1079, 1142, 1087, 1110 | 1105, 1105, 1081, 1107, 1084 |
+| One group of four moved, router calls it directly | 820–843 | 831–856 |
+| Four packages of 32, direct calls | 890–923 | 894–910 |
+| Original, before trying Go aliases | 1103, 1133, 1111, 1177, 1157 | 1122, 1106, 1110, 1104, 1121 |
+| One group moved, aliases in the original package | 797–826 | 825–864 |
+| Same layout, edit outside the moved group | 1106, 1086, 1096, 1140, 1074 | 1114, 1109, 1118, 1134, 1082 |
+| Four packages of 32, aliases, two different groups | 641–706 and 637–660 | 636–670 and 633–652 |
+
+The last layout was fast, but adding another child to a moved parent failed. A test aimed at just `./app/controllers` can miss tests that moved. See [the choice](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes).
+
+**Leave all editable files in place.** Build with `go build -ldflags='-s -w' -o "$out" .`, choosing a fresh output path and changing the heading each time. A separate package with exact method signatures could cut a median build from 1,094 to 827 ms but rejected a valid variadic action. Repeat with type aliases for the router’s inputs, alternating the order of both versions. At 128 related resources, six stripped builds fell from a median of 1,074 ms (1,047–1,120) to 828 ms (794–855). At 128 unrelated resources, the median fell from 889 to 763 ms. These figures exclude generation, restart and HTTP.
+
+Three additional traces with `-debug-actiongraph` per layout showed the related router compiling for 307–320 ms before the change. With aliases, Go spent 41–43 ms compiling the aliases and reused the router. The alias content ID stayed the same across those edits. Two traced builds of the unrelated app exceeded a second, one before (1,251 ms, controllers 434 ms) and one after (1,016 ms, linker 441 ms). The prototype added 4,096 bytes to the related binary and 16,384 bytes to the unrelated one. Go can make different decisions for other changes and versions.
+
+## Checking the generated controller types
+
+The reference blog gained 21 generated aliases. The installed journal built with three, then four after another scaffold, then eleven after adding accounts on both databases. Both local versions used the same generator. The [rollback trial](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes) used two distinct tools. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 540 / 574 | 603 / 620 | 564 / 583 | 624 / 627 |
+| New app | — | — | 449 / 488 | 450 / 462 |
+
+From an empty directory to a saved browser reply took 3.812 seconds with the matching CLI already installed.
+
+## Growing with controller aliases
+
+Run `go run ./internal/check growth` separately on the same WSL2 setup with SQLite and Go 1.27.5. All 50 saves passed on the first run. At each size the last good page stayed up after a broken controller edit, then the repair reached the browser. Adding the reading column changed two generated files and the test read back 4,294,967,303. Generating again changed none.
+
+| Unrelated resources | Controller | Index | Migration and generation | First post test / unchanged repeat |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 453 / 459 | 453 / 457 | 437 | 707 / 500 |
+| 8 | 473 / 479 | 467 / 484 | 451 | 813 / 501 |
+| 32 | 527 / 540 | 557 / 645 | 516 | 1,225 / 537 |
+| 64 | 624 / 637 | 618 / 636 | 555 | 1,784 / 602 |
+| 128 | 799 / 831 | 782 / 802 | 690 | 3,041 / 804 |
+
+All times are milliseconds. Saves show the median and worst of five. The last two columns time individual commands. The first `TestCreatePost` after a schema change still takes over three seconds at 128 resources.
+
+## Editing the form in its own package
+
+Repeat [`go run ./internal/check related`](README.md#edit-a-post-with-three-child-collections) alone with Go 1.27.5 and SQLite on WSL2. [Move the form next to its page](DECISIONS.md#d143-keep-a-child-form-with-its-own-page). At 128 resources the five comment edits took 861, 854, 884, 878 and 859 ms, down from [1,762–1,961 ms](#saving-with-controller-aliases). Both pages showed the new label and kept the reply. Each series of button edits changed only `app/views/comments/list.html` and `list_gen.go` in that directory.
+
+| Resources | Controller | Index | Comment button | Focused bookmark test before / after / unchanged |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 452 / 469 | 452 / 469 | 486 / 494 | 781 / 550 / 490 |
+| 32 | 554 / 572 | 547 / 561 | 581 / 640 | 1,049 / 607 / 540 |
+| 64 | 641 / 647 | 637 / 654 | 673 / 682 | 1,522 / 686 / 632 |
+| 128 | 851 / 863 | 824 / 873 | 861 / 884 | 2,568 / 910 / 853 |
+
+All 60 edits, four controller repairs and 228 creation tests passed on the first run. Save times show median / worst milliseconds over five saves. The last column times individual test commands. At four resources the bookmark shares the post. At the larger sizes it belongs to another parent. Running that test for the first time at 128 resources still took over two seconds.
+
+### What stopped compiling
+
+Start with the same 128-resource layout as [the first related trial](#editing-related-resources). In a separate comparison before [the router change](#saving-with-controller-aliases), change the button and inspect a warm build with `go build -ldflags='-s -w' -debug-actiongraph="$graph" -o "$out" .`. Set `graph` and `out` to fresh temporary paths for each edit. Count the compiler invocations with commands in the graph. The shared form compiled 129 view packages plus the controllers. Moving the form to the child compiled the child, its parent and the controllers. An unrelated page no longer needed the changed package.
+
+Across four builds of each prototype, median elapsed time fell from 1,583 ms (1,560–1,613) to 844 ms (807–885). These builds exclude code generation, restart and HTTP. A change to a shared layout can still reach every group.
+
+## Changing a comment in the blog and a new app
+
+Moving [the discussion](README.md#write-views-as-html) kept both public pages working through a rejected submission. The separately installed journal picked up its own list, input and parent helper on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 528 / 533 | 606 / 616 | 553 / 558 | 626 / 634 |
+| New app | — | — | 446 / 464 | 456 / 466 |
+
+From an empty directory to a saved browser reply took 3.999 seconds with the matching CLI already installed.

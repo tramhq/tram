@@ -56,8 +56,16 @@ func (p *seedPlan) checkTarget(name string) error {
 			return err
 		}
 	}
-	if strings.HasSuffix(name, ".html") {
-		target := strings.TrimSuffix(name, ".html") + "_gen.go"
+	// Leave room for generation after migration, even when the schema
+	// and controllers are still incomplete.
+	var targets []string
+	switch {
+	case name == "config/routes.go":
+		targets = []string{"routes/paths_gen.go", "internal/router/router_gen.go", controllerAliases, "apptest/app_gen.go"}
+	case strings.HasSuffix(name, ".html"):
+		targets = []string{strings.TrimSuffix(name, ".html") + "_gen.go"}
+	}
+	for _, target := range targets {
 		if _, err := readGenerated(p.root.FS(), target); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

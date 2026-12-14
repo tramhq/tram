@@ -98,6 +98,7 @@ func measure(ctx context.Context, dir string, target edit) (err error) {
 		return err
 	}
 	var totals []time.Duration
+	defer func() { err = errors.Join(target.report(totals), err) }()
 	fmt.Println("Editing", target.file)
 	fmt.Println("Save measures the source write. Build excludes link. Restart includes HTTP.")
 	fmt.Println("      save    codegen      build       link    restart      total")
@@ -144,7 +145,7 @@ func measure(ctx context.Context, dir string, target edit) (err error) {
 			fmt.Println(detail)
 		}
 	}
-	return target.report(totals)
+	return nil
 }
 
 type editTimes struct {
@@ -181,17 +182,24 @@ func (e editTimes) String() string {
 }
 
 func (target edit) report(totals []time.Duration) error {
-	slices.Sort(totals)
-	fmt.Printf("median %v, worst %v\n", totals[len(totals)/2].Round(time.Millisecond), totals[len(totals)-1].Round(time.Millisecond))
+	if len(totals) == 0 {
+		return nil
+	}
+	ordered := slices.Clone(totals)
+	slices.Sort(ordered)
+	fmt.Printf("median %v, worst %v\n", ordered[len(ordered)/2].Round(time.Millisecond), ordered[len(ordered)-1].Round(time.Millisecond))
 	// D29 keeps every measurement and HTTP assertion mandatory on every OS.
 	if runtime.GOOS != "linux" {
 		fmt.Printf("%s timings are informational. The one-second budget applies on Linux.\n", runtime.GOOS)
 		return nil
 	}
-	if totals[len(totals)-1] >= time.Second {
-		return fmt.Errorf("%s edit took at least one second", target.file)
+	var missed error
+	for i, elapsed := range totals {
+		if elapsed >= time.Second {
+			missed = errors.Join(missed, fmt.Errorf("%s edit took at least one second (save %d, %v)", target.file, i+1, elapsed))
+		}
 	}
-	return nil
+	return missed
 }
 
 // Go's action graph separates the linker from loading, checking the cache,

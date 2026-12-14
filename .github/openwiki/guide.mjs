@@ -16,7 +16,7 @@ export const plan = [
   ['jobs', 'Deliver mail and scheduled jobs', 'Explain what is persisted, when a job can run, what retries and how the blog sends digests.',
     'jobs/queue.go jobs/worker.go jobs/cron.go jobs/serve.go mail/message.go mail/preview.go blog/app/jobs/digest.go blog/app/mailers/digest.go blog/main.go'],
   ['live', 'Live discussions and caching', 'Trace a reply from submission to a browser update. Identify cache and privacy boundaries.',
-    'blog/app/controllers/comments.go blog/app/views/partials/discussion.html blog/app/views/partials/replies.html blog/app/models/reply.go app/stream.go app/stream_test.go app/assets/streams.js cache/fetch.go'],
+    'blog/app/controllers/comments.go blog/app/views/comments/discussion.html blog/app/views/comments/replies.html blog/app/models/reply.go app/stream.go app/stream_test.go app/assets/streams.js cache/fetch.go'],
   ['files', 'Store and serve attachments', 'Trace upload and retrieval through the blog and compare local and S3 storage. Include validation and recovery.',
     'blog/storage.go blog/app/controllers/attachments.go blog/attachments_check.go storage/doc.go storage/upload.go storage/attachment.go storage/check.go storage/local.go storage/s3/s3.go'],
 ].map(([slug, title, purpose, paths]) => ({path: slug + '.md', title, purpose, sources: paths.split(' ')}))

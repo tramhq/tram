@@ -94,25 +94,37 @@ func TestMonthlyArchivePages(t *testing.T) {
 		publish(id)
 	}
 
+	checkEntries := func(body string, newest, oldest int64) {
+		t.Helper()
+		articles := strings.Split(body, "<article")[1:]
+		if got, want := len(articles), int(newest-oldest+1); got != want {
+			t.Fatalf("got %d articles, want %d", got, want)
+		}
+		if got := strings.Count(body, "Entry "); got != len(articles) {
+			t.Fatalf("got %d entry titles for %d articles", got, len(articles))
+		}
+		for i, section := range articles {
+			id := newest - int64(i)
+			article, _, closed := strings.Cut(section, "</article>")
+			link := fmt.Sprintf(`<a href="%s">Entry %d</a>`, routes.PostPath(id), id)
+			if !closed || strings.Count(article, "</a>") != 1 || !strings.Contains(article, link) {
+				t.Fatalf("article %d should link only to entry %d", i+1, id)
+			}
+		}
+	}
+
 	const path = "/archive/2024/02"
-	first := reader.Get(path).AssertStatus(http.StatusOK)
-	first.AssertContains("Entry 19</a>")
-	first.AssertContains("Entry 0</a>")
-	first.AssertNotContains("Entry -1</a>")
-	first.AssertContains(`href="/archive/2024/02?before=0">Older posts</a>`)
+	first := reader.Get(path)
+	checkEntries(first.Body(), 19, 0)
+	first.AssertContains(`<a href="/archive/2024/02?before=0">Older posts</a>`)
 
 	publish(20)
-	second := reader.Get(path + "?before=0").AssertStatus(http.StatusOK)
-	second.AssertNotContains("Entry 20</a>")
-	second.AssertNotContains("Entry 0</a>")
-	second.AssertContains("Entry -1</a>")
-	second.AssertContains("Entry -20</a>")
-	second.AssertNotContains("Entry -21</a>")
-	second.AssertContains(`href="/archive/2024/02?before=-20">Older posts</a>`)
+	second := reader.Get(path + "?before=0")
+	checkEntries(second.Body(), -1, -20)
+	second.AssertContains(`<a href="/archive/2024/02?before=-20">Older posts</a>`)
 
-	last := reader.Get(path + "?before=-20").AssertStatus(http.StatusOK)
-	last.AssertContains("Entry -21</a>")
-	last.AssertNotContains("Entry -20</a>")
+	last := reader.Get(path + "?before=-20")
+	checkEntries(last.Body(), -21, -21)
 	last.AssertNotContains("Older posts")
 	reader.Get(path + "?before=-21").AssertStatus(http.StatusNotFound)
 	for _, query := range []string{"before", "before=", "before=%2B1", "before=x", "before=9223372036854775808",

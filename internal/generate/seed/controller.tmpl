@@ -6,8 +6,7 @@ import (
 
 	"[[.Module]]/app/models"
 	[[if ne .Pages .Table]][[.Pages]] [[end]]"[[.Module]]/app/views/[[.Table]]"
-	[[if .Parent]]"[[.Module]]/app/views/partials"
-	[[end]]"[[.Module]]/routes"
+	"[[.Module]]/routes"
 	"github.com/tramhq/tram/app"
 	[[if .StringFields]]"github.com/tramhq/tram/db"[[end]]
 )
@@ -19,10 +18,10 @@ type [[.Collection]]Controller struct{}
 	if err != nil {
 		return err
 	}
-	return c.discussion(ctx, parent, http.StatusOK, partials.[[.Name]]Input{}, "")
+	return c.discussion(ctx, parent, http.StatusOK, [[.Pages]].Input{}, "")
 }
 
-func (c *[[.Collection]]Controller) discussion(ctx *app.Context, parent models.[[.Parent]], statusCode int, input partials.[[.Name]]Input, message string) error {
+func (c *[[.Collection]]Controller) discussion(ctx *app.Context, parent models.[[.Parent]], statusCode int, input [[.Pages]].Input, message string) error {
 	items, err := parent.[[.Collection]]().All(ctx)
 	if err != nil {
 		return err
@@ -75,14 +74,14 @@ func (c *[[.Collection]]Controller) Create(ctx *app.Context, submitted models.[[
 			return err
 		}
 		[[if .StringFields]]if db.ValidateText([[range $i, $f := .StringFields]][[if $i]], [[end]]submitted.[[.Name]][[end]]) != nil {
-			[[if .Parent]]return c.discussion(ctx, parent, http.StatusUnprocessableEntity, partials.[[.Name]]Input{}, invalid.Error())[[else]]return err[[end]]
+			[[if .Parent]]return c.discussion(ctx, parent, http.StatusUnprocessableEntity, [[.Pages]].Input{}, invalid.Error())[[else]]return err[[end]]
 		}
 		[[end]][[if .RefillInteger]]// Keep the original spelling of valid integers, including leading zeros.
 		form, err := ctx.Form()
 		if err != nil {
 			return err
 		}
-		[[end]]input := [[if .Parent]]partials.[[.Name]][[else]][[.Pages]].[[end]]Input{
+		[[end]]input := [[.Pages]].Input{
 			[[range .Fields]][[if .Refill]][[.Name]]: [[if .Integer]]form.Get("[[.Key]]")[[else]]submitted.[[.Name]][[end]],
 			[[end]][[end]]
 		}

@@ -6,19 +6,21 @@
 | --- | --- |
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Find one customer’s orders](README.md#check-an-index-for-one-customer). [Keep a deleted story’s link and form from reaching another story](DECISIONS.md#d135-keep-a-saved-address-with-one-record). [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Submit a blank reply](DEV_LOOP.md#finish-a-validation-response-in-development) and see the error. [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [upgrade a table with replies and files](README.md#keep-older-links-valid-after-deletes), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job](README.md#test-a-job-without-building-the-web-pages) or [export](README.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
-| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-a-versioned-dump). All 50 saves passed. With 32 parent tables and three child collections each, all five controller saves took 1,084–1,151 ms. One [shared view](internal/generate/seed/partial.tmpl) edit took 1,671 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
+| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](README.md#time-one-reply-behind-a-burst), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Check every archive link in order](#try-next). |
+| Next | [Keep a discussion current on a failing connection](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchivePages$'
+go run ./internal/check live
 ```
 
-In a disposable copy, [show the second page](blog/internal/archive/export.go) with one entry in the middle duplicated in place of its neighbor. The current test passes even with the wrong link. A maintainer of a shop needed an HTTP server to check every order on every page. Can an ordinary [controller test](blog/app/controllers/archives_test.go) catch the wrong text, order and destination using the app’s own test session? Check the status and keep the page out of failure messages.
+[Watch a discussion](README.md#watch-replies-arrive) in Chrome. Reconnecting should bring back the latest replies and keep the draft and cursor. The [current check](internal/check/live.go) exercises a refused connection. [Test Track saw repeated connections](https://github.com/tramhq/test-track/blob/a0b715e08fa8d3b03ceb56ab6cb87beec906dccc52a34d18481cb8aaea5e1414/trials/quiet/observations.md#trams-own-element-reconnects-four-times-a-second) when a working socket closed just after the first update. In a separate Chrome trial at [`2b89044`](https://github.com/tramhq/tram/commit/2b89044483fb223e95750e67ec40c9527d39e906), one tab asked for eight lists in 3.9 seconds when each connection lasted 300 ms.
+
+[The first list](app/assets/streams.js) resets the retry delay. Slow the retries when the connection keeps failing and resume promptly after a stable connection drops. Reject any change that loses a draft, leaves an older list on screen or keeps retrying after the reader leaves.
 
 ## Which app goes where
 
@@ -31,7 +33,7 @@ In a disposable copy, [show the second page](blog/internal/archive/export.go) wi
 * Verify the [four Linux jobs](AGENTS.md#which-checks-to-expect) before and after merging. Keep [WSL2 misses](DEV_LOOP.md#filtering-saved-posts-by-reply-availability) visible. Every Linux save must take less than a second.
 * [Check a long migration history](DECISIONS.md#d126-use-the-checked-migration-history). It records versions. It cannot establish ownership of a database or prove its schema matches the app.
 * [A customer index](README.md#check-an-index-for-one-customer) helps find one customer’s orders. [An unpaged list](internal/generate/seed/controller.tmpl) still loads every one of them. Paging reduced a 10,000-order response from over a megabyte to about 5 KiB in a trial. Opening history erased the unsent form in the same frame. Compare with [the blog’s separate history](DECISIONS.md#d122-keep-a-long-discussion-readable).
-* [A busy archive](README.md#open-a-busy-monthly-archive) shows 20 links while its command exports every post. The first page can still scan the table on both databases.
+* [A busy archive](README.md#open-a-busy-monthly-archive) shows 20 links while its command exports every post. [Check each entry in order](DECISIONS.md#d141-read-a-whole-page-in-a-controller-test). The first page can still scan the table on both databases.
 * [25 visible replies](README.md#check-the-work-behind-25-replies) can still cost thousands of unrelated reads. [Drain writers](README.md#upgrade-a-long-discussion) before building the index.
 * In a [long discussion](blog/app/models/reply_page_test.go), inserting 25 backdated replies with new IDs displaced every live reply on the first page. Keeping history on separate pages survived an interrupted import and a switch back to the old app in a trial. The archive’s foreign key blocked a post deletion. No importer ships.
 * [The query surface](DECISIONS.md#d31-the-query-surface) remains open. Look for independent uses of [the same filter](DECISIONS.md#d96-find-a-post-by-part-of-its-title) before adding framework methods.
