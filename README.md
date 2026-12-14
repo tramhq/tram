@@ -116,7 +116,7 @@ func (p CommentParams) Validate() error {
 {{ render commentList(record, comments) }}
 ```
 
-**The test** in `app/controllers/comments_test.go` posts the form and reads the page back. Each `apptest.New(t)` gets an isolated SQLite database or PostgreSQL schema, so tests run in parallel.
+**The test** in `app/controllers/comments_test.go` posts the form, checks the redirect and the saved comment, then looks for the reply on the post’s page. Each `apptest.New(t)` gets an isolated SQLite database or PostgreSQL schema, so tests run in parallel.
 
 ```go
 func TestCreateComment(t *testing.T) {
@@ -129,7 +129,10 @@ func TestCreateComment(t *testing.T) {
 	res.AssertRedirect(routes.PostPath(parent.ID))
 	record := apptest.Last(s, parent.Comments())
 	if record.PostID != parent.ID {
-		t.Fatalf("wrong parent for %+v", record)
+		t.Fatal("wrong saved PostID")
+	}
+	if record.Body != "Sample Body" {
+		t.Fatal("wrong saved Body")
 	}
 	s.Get(routes.PostPath(parent.ID)).AssertContains("Sample Body")
 }
