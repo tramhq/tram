@@ -5,9 +5,8 @@
 </picture>
 
 <p align="center">
-  <a href="https://github.com/tramhq/tram/actions/workflows/reference.yml"><img alt="Reference blog" src="https://github.com/tramhq/tram/actions/workflows/reference.yml/badge.svg"></a>
-  <a href="https://github.com/tramhq/tram/actions/workflows/gaps.yml"><img alt="Acceptance" src="https://github.com/tramhq/tram/actions/workflows/gaps.yml/badge.svg"></a>
-  <a href="https://go.dev/dl/"><img alt="Go 1.26+" src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white"></a>
+  <a href="https://github.com/tramhq/tram/actions/workflows/reference.yml"><img alt="Reference app checks" src="https://github.com/tramhq/tram/actions/workflows/reference.yml/badge.svg"></a>
+  <a href="https://github.com/tramhq/tram/actions/workflows/gaps.yml"><img alt="Acceptance checks" src="https://github.com/tramhq/tram/actions/workflows/gaps.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
 </p>
 
@@ -16,15 +15,19 @@
 <p align="center"><a href="#quick-start">Quick Start</a> · <a href="#what-an-app-looks-like">Code Tour</a> · <a href="#whats-in-the-box">Features</a> · <a href="#moving-from-rails">Moving from Rails</a> · <a href="#documentation">Docs</a> · <a href="NEXT.md">Roadmap</a> · <a href="#contributing--security">Contributing</a></p>
 
 > [!NOTE]
-> Tram is [MIT licensed](LICENSE) and **pre-release**, with no public release tag yet (see [the roadmap](NEXT.md)). Tram supports Linux, including WSL2, with Go 1.26 or 1.27.
->
-> SQLite is the zero-configuration default. PostgreSQL is first-class. We’re committed to [first-class MySQL](DECISIONS.md#d147-keep-mysql-in-production) so teams can keep their database when adopting Tram. MySQL is still unsupported and outside the V1 requirements. Aurora MySQL needs separate validation.
+> **Pre-release.** Tram has no release tag yet and is changing quickly. See [the roadmap](NEXT.md). It runs on Linux, including WSL2, with Go 1.26 or 1.27. SQLite and PostgreSQL are supported. We’ve [committed to first-class MySQL](DECISIONS.md#d147-keep-mysql-in-production), but it isn’t supported yet.
+
+## Why Tram
+
+* **Code generation replaces runtime magic.** Open a generated Go file to see how a request reaches its action.
+* **One static binary.** The server, assets, workers and scheduler ship together without Node.js or cgo.
+* **SQLite first, PostgreSQL native.** SQLite needs no setup. We test both engines.
+* **Sub-second Linux reloads.** In [our checks](REFERENCE.md#checks), every timed save must reach the HTTP response in under a second.
+* **Recovery tools work during a broken build.** List routes, migrate and regenerate even when a controller won’t compile.
 
 ## Quick Start
 
-Start in an empty directory outside a Go workspace, with `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset for local SQLite. The example works without installing a CLI.
-
-**To install the CLI**, run `go install github.com/tramhq/tram/cmd/tram@latest` once. With Go’s bin directory on `PATH`, use `tram new blog` in place of the first line below.
+Start in an empty directory with `DATABASE_URL` unset, so Tram uses a local SQLite file.
 
 ```sh
 go run github.com/tramhq/tram/cmd/tram@latest new blog
@@ -36,154 +39,109 @@ go tool tram test
 go tool tram dev
 ```
 
-Open [http://127.0.0.1:3000/posts](http://127.0.0.1:3000/posts) as soon as Tram prints the address. The first visit waits up to 30 seconds for the initial build. The forms are public. Add a sample post and reply inline, then edit a view or controller, save and refresh to try the [sub-second Linux development loop](DEV_LOOP.md).
+Open [http://127.0.0.1:3000/posts](http://127.0.0.1:3000/posts) when Tram prints the address. The first page waits for the initial build. Add a post and reply to it. The comment appears in place. Then edit a view or controller, save and refresh.
 
-In a new or inherited app, use `go tool tram` from the folder with the app’s `go.mod`. Run [`go tool tram --help`](REFERENCE.md#get-help-from-the-apps-version-of-tram) for the commands in that version.
+The first line needs no installation. **To keep a `tram` command**, run `go install github.com/tramhq/tram/cmd/tram@latest` once and start with `tram new blog` instead. Inside an app, use `go tool tram`. It runs the version pinned in that app’s `go.mod`.
 
-[Start from an empty directory](REFERENCE.md#start-from-an-empty-directory) · [Add sign-in to the public scaffold](REFERENCE.md#add-sign-in-to-your-app)
+The scaffolded forms are public. [Add sign-in](REFERENCE.md#add-sign-in-to-your-app) before you store anything real.
 
-<details><summary>Installing the CLI, pinned versions, and <code>GOWORK</code></summary>
+<details><summary>Something not working?</summary>
 
-* If your shell can’t find `tram` after installation, run `go env GOBIN`. If it prints a blank line, look in `bin` under the first directory listed by `go env GOPATH`. To continue without changing `PATH`, use the `go run` line above.
-* `tram --help` describes the installed CLI. Try `tram new --help` to compare starters.
-* In the app, run `go list -m github.com/tramhq/tram` to see which version Go selected. Until the first release, `@latest` selects a pseudo-version. Replace `latest` with a full public commit SHA to pin a particular revision.
-* If the version looks wrong or Go reports `no such tool "tram"`, check `go env GOWORK`. A parent `go.work` can override the version or hide the tool. Run `export GOWORK=off` in this shell to use the app’s `go.mod` and retry.
-* For framework development, run `go install ./cmd/tram` from the checkout root. Apps created with that binary get a local `replace` pointing to the checkout.
+* **Your shell can’t find `tram` after installing.** Run `go env GOBIN`. If it prints a blank line, look in `bin` under the first directory listed by `go env GOPATH`. To continue without changing `PATH`, use the `go run` line.
+* **Go reports `no such tool "tram"`, or the version looks wrong.** A parent `go.work` can hide the tool or override the version. Check `go env GOWORK`, run `export GOWORK=off` in this shell and retry. `go list -m github.com/tramhq/tram` shows the version Go selected.
+* **Tram isn’t using SQLite.** Unset `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` in this shell.
+* **You need a particular revision.** Until the first release, `@latest` selects a pseudo-version. Replace `latest` with a full commit SHA.
 
-</details>
-
-<details><summary>Test and run the reference blog from source</summary>
-
-From the repository root, test on isolated SQLite databases without installing the CLI.
-
-```sh
-(
-  unset DATABASE_URL TRAM_TEST_POSTGRES_URL
-  export GOWORK=off
-  go -C blog tool tram generate --check &&
-  go -C blog tool tram test
-)
-```
-
-The blog is a separate Go module, so `go test ./...` at the root skips it. [blog/go.mod](blog/go.mod) declares `tool github.com/tramhq/tram/cmd/tram` and `replace github.com/tramhq/tram => ..`.
-
-Expect a silent check, then `ok` beside `example.com/blog/app/controllers`. If `generate --check` finds stale generated files, it prints `tram: generated files are out of date` and stops before `test` can regenerate them.
-
-The subshell leaves your environment unchanged. For local SQLite, make sure `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` are unset in your shell too.
-
-```sh
-cd blog
-go tool tram db:migrate
-go run . author:add --dev
-go tool tram test
-go tool tram dev
-```
-
-`go run . author:add --dev` prompts for an ASCII email address and a password of at least 15 characters. Sign in and publish a post in the [reference blog](REFERENCE.md#run-the-reference-blog). Follow **All posts**, change “New post” in [the index view](blog/app/views/posts/index.html), save and refresh to see your edit.
+[Start from an empty directory](REFERENCE.md#start-from-an-empty-directory) covers each step in more detail.
 
 </details>
 
 ## What an app looks like
 
-Follow a reply through the [reference blog](blog/). A guest posts to `/posts/7/comments`. What keeps a submitted `post_id` from sending the reply to a different story?
+The Quick Start leaves you with this. You own the source files. Tram writes `db/schema.json` and every `*_gen.go`. Commit them together.
 
-### Routes and migrations
+```text
+blog/
+├── main.go               # Startup and commands
+├── config/routes.go      # Public actions and permitted fields
+├── db/
+│   ├── migrate/          # Your migrations
+│   └── schema.json       # Generated schema dump
+├── app/
+│   ├── models/           # Your methods and validation, generated types and queries
+│   ├── controllers/      # Actions and request tests
+│   └── views/            # Your HTML, generated Go beside it
+├── apptest/              # Generated test harness, your fixtures
+├── routes/               # Generated path helpers
+└── internal/router/      # Generated router
+```
 
-[The route](blog/config/routes.go) takes the post ID from the URL. `Permit` prevents mass assignment by accepting only `body`.
+Follow one reply through it. A guest posts a comment to `/posts/7/comments`.
+
+**The route** in `config/routes.go` nests comments under posts. The post ID comes from the URL. `Permit` makes `body` the only form field Tram binds.
 
 ```go
 {Name: "comments", Under: "posts", Only: route.Index | route.Create, Permit: []string{"body"}},
 ```
 
-[The migration](blog/db/migrate/2026121101_create_blog.go) requires each comment to reference an existing post.
+**The action** in `app/controllers/comments.go` receives both as typed arguments.
 
 ```go
-return m.CreateTable("comments", func(t *db.Table) {
-	t.References("post").Null(false).ForeignKey(true)
-	t.Text("body").Null(false)
-	t.Timestamps()
-})
+func (c *CommentsController) Create(ctx *app.Context, parentID int64, submitted models.CommentParams) error {
 ```
 
-### Model validation and controller
-
-The [generated `Create` method](blog/app/models/comment_gen.go) calls [the model’s validation rule](blog/app/models/comment.go) before writing.
+**The model** in `app/models/comment.go` holds your rule. The generated `Create` calls it before writing.
 
 ```go
-func (c CommentParams) Validate() error {
-	if strings.TrimSpace(c.Body) == "" {
-		return db.Invalid("A comment cannot be empty.")
+func (p CommentParams) Validate() error {
+	if strings.TrimSpace(p.Body) == "" {
+		return db.Invalid("Body is required.")
 	}
 	return nil
 }
 ```
 
-Inside [`CommentsController.Create`](blog/app/controllers/comments.go), the reply and its notification share a transaction. If queuing fails, the comment rolls back too; after commit, the server signals connected subscribers in the same process.
-
-```go
-func (c *CommentsController) Create(ctx *app.Context, postID int64, params models.CommentParams) error {
-	// ...
-	err := ctx.Transaction(func(tx *app.Tx) error {
-		// ...
-		comment, err := post.Comments().Create(tx, params)
-		if err != nil {
-			return err
-		}
-		return mailers.CommentNotification(post, comment).DeliverLater(tx)
-	})
-	// ...
-	ctx.Broadcast(routes.PostCommentsPath(post.ID))
-	return ctx.Redirect(routes.PostPath(post.ID))
-}
-```
-
-### Compiled HTML views
-
-The [post view](blog/app/views/posts/show.html) shares its discussion with the comments page. Tram escapes values in context. Go checks field names, route helpers and arguments at compile time.
+**The view** in `app/views/posts/show.html` is HTML that compiles to Go. Tram escapes the values. A misspelled field or route helper fails the build.
 
 ```html
-{{ view Show(post models.Post, replies models.Discussion, filename string, signedIn bool, owner bool, uploadToken string) }}
-{{ layout layouts.Page(post.Title) }}
+{{ view Show(record models.Post, comments []models.Comment) }}
+{{ layout layouts.Page(record.Title) }}
 <a href="{{ routes.PostsPath() }}">← All posts</a>
-{{ if post.ReadingMinutes > 0 }}
-  · {{ post.ReadingMinutes }} min read
-{{ end }}
-<h1>{{ post.Title }}</h1>
-{{ render discussion(post, replies) }}
+<article>
+  <time>{{ record.Published() }}</time>
+  <h1>{{ record.Title }}</h1>
+  <p>{{ record.Body }}</p>
+</article>
+<h2><a href="{{ routes.PostCommentsPath(record.ID) }}">Comments</a></h2>
+{{ render commentList(record, comments) }}
 ```
 
-### Isolated, parallel tests
-
-Each `apptest.New(t)` gets an isolated SQLite database or PostgreSQL schema. [`TestCreateComment`](blog/app/controllers/comments_test.go) loads two named fixtures and tries to override the parent on a typed route. It checks the saved reply, escaped HTML and exact message in the fake mail queue.
+**The test** in `app/controllers/comments_test.go` posts the form and reads the page back. Each `apptest.New(t)` gets an isolated SQLite database or PostgreSQL schema, so tests run in parallel.
 
 ```go
 func TestCreateComment(t *testing.T) {
 	t.Parallel()
 	s := apptest.New(t)
-	s.Get(routes.PostsPath()).AssertContains("No posts yet.")
-	post := s.Fixtures().Post("first")
-	other := s.Fixtures().Post("other")
-
-	res := s.Post(routes.PostCommentsPath(post.ID), apptest.Form{
-		"body":    "Hi <script>alert(1)</script>",
-		"post_id": strconv.FormatInt(other.ID, 10),
+	parent := s.Fixtures().Post("first")
+	res := s.Post(routes.PostCommentsPath(parent.ID), apptest.Form{
+		"body": "Sample Body",
 	})
-
-	comment := apptest.Last(s, post.Comments())
-	res.AssertRedirect(routes.PostPath(post.ID))
-	s.AssertEmailEnqueued(mailers.CommentNotification(post, comment))
-	if comment.PostID != post.ID || comment.Body != "Hi <script>alert(1)</script>" {
-		t.Fatalf("unexpected associated comment: %+v", comment)
+	res.AssertRedirect(routes.PostPath(parent.ID))
+	record := apptest.Last(s, parent.Comments())
+	if record.PostID != parent.ID {
+		t.Fatalf("wrong parent for %+v", record)
 	}
-	page := s.Get(routes.PostPath(post.ID))
-	page.AssertContains("Hi &lt;script&gt;alert(1)&lt;/script&gt;")
-	page.AssertContains(post.Published())
-	page.AssertContains(comment.Published())
-	s.Get(routes.PostPath(other.ID)).AssertContains("No comments yet.")
+	s.Get(routes.PostPath(parent.ID)).AssertContains("Sample Body")
 }
 ```
 
+`go tool tram dev` regenerates as you save. [Outside it](REFERENCE.md#regenerate-the-app), run `go tool tram generate` after changing routes or views and `go tool tram db:migrate` after adding a migration.
+
+This repository also keeps a larger [reference blog](blog/). It is the same kind of app with sign-in, drafts, uploads, mail, background jobs and live updates, and we test it on every commit. Read it when you want to see a feature in a full app.
+
 ## What’s in the box
+
+If you know Rails, this is the map.
 
 | Rails | Tram |
 | --- | --- |
@@ -200,80 +158,32 @@ func TestCreateComment(t *testing.T) {
 | Solid Cache | [In-memory and database caches](REFERENCE.md#reuse-public-replies) |
 | Deployment | [Static binary](REFERENCE.md#deploy-one-file) and a [generated `scratch` Dockerfile](REFERENCE.md#package-the-app-with-docker) |
 
-* **Code generation replaces runtime magic.** Open a generated Go file to see how a request reaches its action.
-* **One static binary.** The server, assets, workers and scheduler ship together without Node.js or cgo.
-* **SQLite first, PostgreSQL native.** We test both engines and have committed to first-class MySQL support.
-* **Sub-second Linux reloads.** [Every timed edit](REFERENCE.md#checks) on the reference blog must reach the HTTP response in under a second.
-* **Recovery tools work during a broken build.** List routes, migrate and regenerate even when a controller won’t compile.
-
-## Project layout
-
-In the [blog module](blog/), you own the sources. Tram writes `db/schema.json` and `*_gen.go`. Commit them together.
-
-```text
-blog/
-├── main.go                       # You own startup and commands
-├── config/routes.go              # Public actions and permitted fields
-├── db/
-│   ├── migrate/                  # Your migrations
-│   └── schema.json               # Generated schema dump
-├── app/
-│   ├── models/comment.go         # Your methods and validation
-│   ├── models/*_gen.go           # Generated types and queries
-│   ├── controllers/              # Actions and request tests
-│   ├── views/*/*.html            # Your templates
-│   ├── views/*/*_gen.go          # Generated views
-│   ├── jobs/                     # Background work
-│   └── mailers/                  # Messages
-├── apptest/                      # Test harness (app_gen.go) and fixtures
-├── routes/paths_gen.go           # Generated path helpers
-└── internal/router/              # Generated router (router_gen.go)
-```
-
-Outside `tram dev`, run these commands from the app directory.
-
-| After editing | Next step |
-| --- | --- |
-| A new or pending migration | `go tool tram db:migrate` |
-| Routes or HTML views | `go tool tram generate` |
-| Controller or model methods | Rebuild |
-
-Use [`go tool tram generate --check`](REFERENCE.md#check-a-change-before-testing-it) on a clean checkout to detect stale output before running tests.
-
 ## Moving from Rails
 
-Move one feature at a time without migrating the database or taking Rails offline. Start with a reader and test it before connecting to Rails.
+You can move one feature at a time without migrating the database or taking Rails offline. A reader is a Tram app that serves pages from the database Rails already owns. Rails keeps every write, and you can hand a route back to it.
 
 ```sh
 go run github.com/tramhq/tram/cmd/tram@latest new --reader library
-cd library
-go tool tram routes
-go tool tram generate --check
-go tool tram test
 ```
 
-[`db.OpenReader`](REFERENCE.md#read-an-existing-database) opens an existing SQLite file read-only. On PostgreSQL, give the reader a role with only the reads it needs. Keep writes in Rails and hand the route back if the two apps disagree.
-
-[Replay 24 chapter links on SQLite and PostgreSQL](REFERENCE.md#moving-one-rails-feature), [compare a Writebook Markdown link](REFERENCE.md#follow-one-writebook-link) or [hand a title correction back to Rails](REFERENCE.md#hand-one-correction-back-to-rails).
+The reader opens SQLite read-only. On PostgreSQL, give it a role with only the reads it needs. [Start a reader](REFERENCE.md#start-a-reader) shows how to test it before connecting to Rails. A [worked example](REFERENCE.md#moving-one-rails-feature) moves one page from a small Rails app to Tram and back, on SQLite and PostgreSQL.
 
 ## Documentation
 
 | Source | What you’ll find |
 | --- | --- |
-| Live CLI and package docs | Inside your app, `go tool tram --help` and `go tool tram routes` use its pinned Tram version. For matching package docs, replace `...` in `go doc github.com/tramhq/tram/...` with a package name such as `db`. |
-| [blog/](blog/) and [blog/README.md](blog/README.md) | Reference app tested on every commit and a starter guide for maintainers |
-| [REFERENCE.md](REFERENCE.md) | Commands and runbooks for upgrades, backups, Rails handoffs, deployment and checks |
+| Inside your app | `go tool tram --help`, the app’s own `README.md` and `go doc github.com/tramhq/tram/db` all match the Tram version the app pins. Swap `db` for another package name. |
+| [REFERENCE.md](REFERENCE.md) | Step-by-step guides for sign-in, migrations, testing, mail and jobs, upgrades, backups and deployment |
+| [blog/](blog/) | The reference blog, and [how to run it from a checkout](REFERENCE.md#run-the-reference-blog) |
+| [NEXT.md](NEXT.md) | Current roadmap and release goals |
 | [VISION.md](VISION.md) | Project goals, invariants and how decisions are made |
 | [DECISIONS.md](DECISIONS.md) | Design choices, alternatives and evidence |
-| [DEV_LOOP.md](DEV_LOOP.md) | Sub-second reload timings and measurements |
-| [NEXT.md](NEXT.md) | Current roadmap and release goals |
+| [DEV_LOOP.md](DEV_LOOP.md) | Reload timings and measurements |
 | [openwiki/index.md](openwiki/index.md) | Generated source tour. This snapshot may lag behind rapid changes. |
 
 ## Contributing & security
 
 Read [Contributing](CONTRIBUTING.md) before opening a pull request. [Report security issues privately](SECURITY.md). Tram is available under the [MIT License](LICENSE).
-
-This public repository starts a fresh Git history. Earlier Tram commits, pull requests and CI logs remain private.
 
 ## The name
 

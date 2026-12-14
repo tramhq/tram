@@ -11,6 +11,8 @@ For a suspected vulnerability, follow the [private reporting instructions](SECUR
 * [The vision](VISION.md) explains the promises and how we make decisions.
 * [The decision log](DECISIONS.md) records the alternatives, evidence and limits.
 
+This public repository starts a fresh Git history. Earlier Tram commits, pull requests and CI logs remain private.
+
 ## What is welcome right now
 
 * **Bug reports.** Something in the repo does not do what the docs or the reference app say it does.
