@@ -2502,3 +2502,7 @@ go -C blog test -count=1 ./testdata/rails_editor -run InterruptedCorrection
 **Let the exercises drive the API.** [Reader selection](db/reader.go) and [snapshots](app/transaction.go) currently treat a negative PostgreSQL check as SQLite. Start with an explicit choice at connection time. Keep engine details out of ordinary app code. Prove schema dumps, isolation, competing workers, pending jobs across restarts and cache invalidation separately. Keep the SQLite start free of server setup.
 
 **Aurora MySQL remains unverified.** On a real cluster, change the [writer](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Endpoints.Cluster.html) during a post and its queued notification. Check existing and new connections. Reconcile an unknown commit outcome before retrying. Verify one accepted post, its pending work and the reader’s view after recovery. Local MySQL cannot establish this.
+
+### Check what survives an interrupted migration
+
+[Run the MySQL exercise](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply). On MySQL 8.4.13 the wrong foreign key could reject one orphan and accept the intended reply. Both candidate parents happened to have ID 1. Put ID 2 only in the unrelated table and require a reply to post 2 to fail. Deleting post 1 with a reply must also fail. Read the migration version back exactly after rollback following an `ALTER`. A count missed a replacement. This check reproduces the engine behavior. The choice of a recovery protocol remains open.
