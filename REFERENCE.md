@@ -1030,6 +1030,14 @@ go test -count=1 -v ./jobs -run '^Test(Tick|IdleClockPoll|RejectedOccurrence)'
 
 Look for ten idle polls and then one due job among 128 registrations. On PostgreSQL, [hold one handler open](jobs/tick_test.go). Another schedule should enqueue once before the handler finishes. The held schedule catches up once afterward. On SQLite, [hold a write transaction open](jobs/cron_test.go). The scheduler should return after one busy wait. The other writes have to wait too. See [D127](DECISIONS.md#d127-keep-unrelated-schedules-moving) for what happens when the poll itself takes longer than the interval.
 
+**Check a worker as well as the clock.** Export `TRAM_TEST_POSTGRES_URL` for the [dedicated PostgreSQL database](#checks) and run
+
+```sh
+go test -count=1 -v ./jobs -run '^TestSkipLocked(Batches|Schedule)$'
+```
+
+Expect both tests to run. One holds 35 [job rows](jobs/worker_test.go). The other changes an archive schedule to drain and leaves the edit uncommitted. A spare worker should queue the reply email on its first poll, ahead of both reports. With every schedule locked it should leave all three remaining jobs untouched. Roll back the edit and the archive should run next. [A deployment can cause this wait](DECISIONS.md#d190-take-a-ready-job-past-a-busy-schedule) even when the new job has never run.
+
 ### Retire the daily digest
 
 An editor wants the existing deliveries to finish without any more daily runs. Deleting the schedule from the app leaves pending jobs behind. Keep the [handler](blog/app/jobs/digest.go) and replace the clock registration with `jobs.Drain(blogjobs.EditorDigest)`. The [blog](blog/main.go) has that choice built in.

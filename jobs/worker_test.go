@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/db"
@@ -246,5 +247,53 @@ func TestSkipLockedBatches(t *testing.T) {
 	}
 	if integer(t, database, "SELECT count(*) FROM _tram_jobs") != 0 {
 		t.Fatal("released jobs still pending")
+	}
+}
+
+func TestSkipLockedSchedule(t *testing.T) {
+	database := open(t, databaseURL(t))
+	if !database.IsPostgres() {
+		t.Skip("PostgreSQL row locks")
+	}
+	must(t, db.Migrate(t.Context(), "", Schema))
+	archive := Define("archive", func(tx *app.Tx) error { return message("archive").DeliverLater(tx) })
+	report := Define("report", func(tx *app.Tx) error { return message("report").DeliverLater(tx) })
+	reply := Define("reply", func(tx *app.Tx) error {
+		// A different connection can lock the rejected run and edit another
+		// schedule before this handler finishes.
+		integer(t, database, "SELECT id FROM _tram_jobs WHERE name='archive' FOR UPDATE NOWAIT")
+		integer(t, database, "SELECT 1 FROM _tram_schedules WHERE name='report' FOR UPDATE NOWAIT")
+		return message("reply").DeliverLater(tx)
+	})
+	p := start(t, queue{database, mailQueue}, OnDemand(archive), OnDemand(report), OnDemand(reply))
+	// Reply is due before the first report and wins the tie with the second.
+	exec(t, database, `INSERT INTO _tram_jobs (queue,name,available_at) VALUES
+		('smtp','archive',0), ('smtp','report',2), ('smtp','reply',1), ('smtp','report',1)`)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	editor, err := database.BeginTx(ctx, nil)
+	must(t, err)
+	defer editor.Rollback()
+	_, err = editor.ExecContext(ctx, "UPDATE _tram_schedules SET expression='drain' WHERE name='archive'")
+	must(t, err)
+	must(t, p.perform(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject='reply'") != 1 {
+		t.Fatal("first poll missed the earliest available job")
+	}
+
+	_, err = editor.ExecContext(ctx, "SELECT 1 FROM _tram_schedules FOR UPDATE NOWAIT")
+	must(t, err)
+	if err := p.perform(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("all schedules locked, got %v", err)
+	}
+	if integer(t, database, "SELECT count(*) FROM _tram_jobs WHERE attempts=0") != 3 ||
+		integer(t, database, "SELECT count(*) FROM _tram_mail") != 1 {
+		t.Fatal("skipped jobs changed attempts or queued mail")
+	}
+	must(t, editor.Rollback())
+	must(t, p.perform(ctx))
+	if integer(t, database, "SELECT count(*) FROM _tram_mail WHERE subject='archive'") != 1 {
+		t.Fatal("released schedule did not regain its place")
 	}
 }

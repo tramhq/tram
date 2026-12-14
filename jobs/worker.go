@@ -40,24 +40,83 @@ func (p *pool) run(ctx context.Context, schedule bool) {
 func (p *pool) perform(parent context.Context) error {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
+
+	for left := len(p.entries); ; left-- {
+		blocked, err := p.performOne(ctx, parent)
+		if err != nil || blocked == "" {
+			return err
+		}
+		if left <= 1 {
+			return sql.ErrNoRows
+		}
+		p, err = p.alternatives(ctx, blocked)
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// Check the remaining schedules together after a collision. Release
+// these locks before claiming another run, which checks its schedule again.
+func (p *pool) alternatives(ctx context.Context, blocked string) (*pool, error) {
+	rows, err := p.database.QueryContext(ctx, `SELECT name FROM _tram_schedules
+		WHERE queue = $1 AND (name, expression) IN (VALUES `+p.pairs+`)
+		FOR SHARE SKIP LOCKED`, p.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	available := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		// Drop the rejected name even if it just unlocked.
+		if name != blocked {
+			available[name] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(available) == 0 {
+		return nil, sql.ErrNoRows
+	}
+
+	// Keep the query and all handlers. A NULL name in this poll's
+	// (name, expression) pairs cannot match a schedule.
+	next := *p
+	next.args = slices.Clone(p.args)
+	for i := 1; i < len(next.args); i += 2 {
+		name, _ := next.args[i].(string)
+		if !available[name] {
+			next.args[i] = nil
+		}
+	}
+	return &next, nil
+}
+
+// Return a rejected PostgreSQL schedule only after rolling back its claim.
+func (p *pool) performOne(ctx, parent context.Context) (string, error) {
 	// Don't start an idle SQLite writer, or upgrade a read transaction.
 	// PostgreSQL can skip rows already being processed by other workers.
 	var id int64
 	if !p.database.IsPostgres() {
 		if err := p.database.QueryRowContext(ctx, p.candidate, p.args...).Scan(&id); err != nil {
-			return err
+			return "", err
 		}
 	}
 	transaction, err := app.BeginTx(ctx, p.database, p)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer transaction.Rollback()
 	tx := transaction.Tx().DB()
 	if p.database.IsPostgres() {
 		id, err = p.lockNext(ctx, tx)
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
 	var name string
@@ -71,7 +130,7 @@ func (p *pool) perform(parent context.Context) error {
 		dest = append(dest, &recordID)
 	}
 	if err := tx.QueryRowContext(ctx, query, id).Scan(dest...); err != nil {
-		return err
+		return "", err
 	}
 	// A schedule edit may have committed while the candidate waited for
 	// the write lock. Recheck under that lock. PostgreSQL needs a separate
@@ -83,7 +142,10 @@ func (p *pool) perform(parent context.Context) error {
 	}
 	var current int
 	if err := tx.QueryRowContext(ctx, check, p.name, name, e.expression).Scan(&current); err != nil {
-		return err
+		if p.database.IsPostgres() && errors.Is(err, sql.ErrNoRows) {
+			return name, transaction.Rollback()
+		}
+		return "", err
 	}
 	// Only text carries an ID. In particular a SQLite blob containing
 	// decimal digits must not be converted to a string by Scan.
@@ -93,9 +155,9 @@ func (p *pool) perform(parent context.Context) error {
 		// A timeout or a deferred constraint can roll back even our claim.
 		// Release the connection before trying to record the failure.
 		transaction.Rollback()
-		return errors.Join(err, p.retry(parent, id, attempts))
+		return "", errors.Join(err, p.retry(parent, id, attempts))
 	}
-	return err
+	return "", err
 }
 
 // Start before any generated ID and keep each worker's cursor private.
