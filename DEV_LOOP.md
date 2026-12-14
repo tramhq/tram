@@ -2786,6 +2786,32 @@ Two more private trials on [the same 128-resource app](#reading-the-lead-from-an
 
 **Try to move fewer files.** In one more trial we moved only four model sources. Generated type aliases in `app/models` kept the original imports. The rule change still compiled all 128 views. At the same path, inserting three comment lines instead of the rule gave the same `app/models` package output and the same build inputs and outputs for every view. Only the moved `publishing` package had different output. The date edit compiled two packages. These were build comparisons only. Methods on a moved query type also had to move.
 
+### Changing one rule for two editions
+
+On WSL2, Go 1.27.5 and SQLite with cgo off, [the public check](REFERENCE.md#change-a-date-and-a-validation-rule) again passed all 228 creation tests and failed on four saves. Date and validation in ms, then the same edits on fresh apps.
+
+| Resources | Date | Validation | Repeat date | Repeat validation |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 560 | 586 | 556 | 622 |
+| 32 | 907 | 949 | 911 | 942 |
+| 64 | 1,381 | 1,371 | 1,359 | 1,431 |
+| 128 | 2,284 | 2,330 | 2,262 | 2,328 |
+
+All eight misses spent over a second in `go build` alone. At 64 the command took 1,329 and 1,327 ms, then 1,307 and 1,371. At 128 it took 2,199 and 2,228 ms, then 2,187 and 2,239.
+
+**Two private comparisons.** Keep [the regional desk’s read of the lead story](#reading-the-lead-from-another-edition) at 128 resources. Both models share two functions in separate files. First return `db.Invalid` directly. Then return the first problem as plain text so a separate importer can use the rule. Another package converts the problem to `db.Invalid` for the website.
+
+Save the date format, then the three-line validation. In another copy at the date step add one line of Go documentation above the function along with the rule. From write to first changed HTTP response, ms. The second desk followed within a millisecond. Both rejected two trimmed code points, kept the form values and saved three-code-point titles. We checked both tables.
+
+| Shared code | Date | Rule | Rule with comment | Repeat date | Repeat rule | Repeat with comment |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One package | 1,012 | 1,012 | 2,336 | 1,027 | 984 | 2,354 |
+| Also used by an importer | 527 | 530 | 2,377 | 519 | 505 | 2,269 |
+
+Both 1,012 ms saves missed before the server swap finished. In the importer case, `go build` took 435 and 437 ms, then 446 and 430. With the comment it took 2,285 and 2,179. Separate build graphs showed only the two small packages compiling on the ordinary edits. The comment changed build inputs for all 128 resource views.
+
+An independent maintainer used private functions in `app/models/desks.go` and changed two callers. Their tests passed. We did not time that approach. Sharing with the importer took five files and 61 lines up from two files and 42 lines before the edits. Adding Citation and restoring the web methods both passed 131 tests. Removing the shared package broke the importer while the website still built. Keep the package while another program needs it. Leave [the scaffold and the budget](DECISIONS.md#d172-change-one-model-in-a-large-app) alone.
+
 ### Repeating the empty-directory check
 
 On [main after the model exercise](https://github.com/tramhq/tram/commit/edb2dae19cdfbf6d400397b758413d2dd94eaf56) the [first benchmark](https://github.com/tramhq/tram/actions/runs/49309629417/job/151723367758) reached a saved browser reply in 27.319 s and missed four Linux saves. Controller saves 1, 2 and 5 took 1,467, 1,134 and 1,080 ms. The first and fifth builds took 1,415 and 1,052 ms. The second write took 364 ms of the 409 ms before generation and its build took 715 ms. The watcher twice saw an incomplete Go file as well as the deliberate broken heading before the fifth save. View save 2 took 1,112 ms with 575 ms in generation and 515 ms in the build. The same tree on the PR peaked at 543 ms in this job. We could not explain the delays across those steps.

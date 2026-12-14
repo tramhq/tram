@@ -9,18 +9,18 @@
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [start a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep a shared headline rule quick to change in a large app](#try-next). |
+| Next | [Save a new reply on the replacement server](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Two editions need the same headline rule. Can the next maintainer change it once without rebuilding unrelated views? From the repository root, with other builds stopped and both database variables unset, run
+Can the new server accept a reply on Quiet while an editor holds up eight replies on Busy? From the repository root, set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](REFERENCE.md#checks) and run
 
 ```sh
-go run ./internal/check modelgrowth
+go run ./internal/check overlap
 ```
 
-Expect the [date and title changes](REFERENCE.md#change-a-date-and-a-validation-rule) to appear in the HTTP responses. Expect a nonzero exit if any save takes a second. [Both edits missed at 64 and 128 resources](DEV_LOOP.md#timing-two-model-edits). Try a shared rule in ordinary Go. Keep the existing scaffold working and check the headline in both editions, including a rejected title. Count the app files a maintainer must change, what recompiles and the work to switch back.
+Expect [four copies to serve both stories and the list](REFERENCE.md#start-a-fourth-copy-while-replies-wait). The replacement accepts eight retries after the edit. Try one fresh reply on Quiet through the replacement **before** releasing the edit. Keep the same eight app connections. Look for a redirect within two seconds and exactly one new reply, receipt and pending notification after retry. A timeout, an extra connection or a duplicate would change the rollout advice. The current check leaves schedules and SMTP off.
 
 ## Which app goes where
 
@@ -30,7 +30,7 @@ Expect the [date and title changes](REFERENCE.md#change-a-date-and-a-validation-
 
 ## Evidence and open choices
 
-* **Codebase growth.** Every Linux save must finish in under a second. [Repairing a test](DEV_LOOP.md#fixing-one-test-in-a-large-app) passed at 64 resources. [Changing a model](REFERENCE.md#change-a-date-and-a-validation-rule) missed at 64 and 128. [Moving one family](DEV_LOOP.md#sharing-a-rule-between-two-editions) left rollback problems.
+* **Codebase growth.** Every Linux save must finish in under a second. [Repairing a test](DEV_LOOP.md#fixing-one-test-in-a-large-app) passed at 64 resources. [Changing a model](REFERENCE.md#change-a-date-and-a-validation-rule) missed at 64 and 128. [Two desks and an importer](DEV_LOOP.md#changing-one-rule-for-two-editions) shared a rule. Adding a comment with the edit still rebuilt 128 views.
 * **Database work.** A page of [20 orders](DECISIONS.md#d160-read-one-page-of-invoices) or [25 replies](REFERENCE.md#check-the-work-behind-25-replies) can still scan thousands of unrelated records. The scaffold still uses `All`. [Count calls](REFERENCE.md#count-sql-calls-on-a-page) and [measure rows](REFERENCE.md#check-a-private-list-as-other-accounts-grow) separately.
 * **Multiple copies.** [Returning to a saved search](REFERENCE.md#keep-a-saved-list-open) costs a read. [Cheaper signals](REFERENCE.md#notice-a-save-from-another-device) missed changes. [More mail senders](REFERENCE.md#compare-mail-senders-on-postgresql) can exhaust the relay. [One reply can still produce two emails](REFERENCE.md#lose-a-sender-after-the-relay-accepts-mail).
 * **Upgrades.** [Migration history](DECISIONS.md#d126-use-the-checked-migration-history) alone cannot establish ownership or prove that the schema matches. [Compare installations](REFERENCE.md#compare-two-installations) and [recover a leftover model](REFERENCE.md#recover-a-model-after-a-partial-restore). Verify [all four Linux jobs](AGENTS.md#which-checks-to-expect) before and after merging.
