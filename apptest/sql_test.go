@@ -312,3 +312,43 @@ func TestSQLCallsStayWithTheirPool(t *testing.T) {
 		t.Errorf("got %d calls, want only the raw query", got)
 	}
 }
+
+func TestCountSQLCalls(t *testing.T) {
+	t.Parallel()
+	router := func(d *db.Database) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var one int
+			if err := d.QueryRowContext(r.Context(), "SELECT 1").Scan(&one); err != nil {
+				t.Fatal("request query failed")
+			}
+		})
+	}
+	plain, measured := New(t, router), NewWithSQLCounts(t, router)
+	got := measured.CountSQLCalls(func() {
+		var one int
+		if err := measured.DB().QueryRowContext(measured, "SELECT 1").Scan(&one); err != nil {
+			t.Fatal("setup query failed")
+		}
+		plain.Get("/").AssertStatus(200)
+		for range 2 {
+			if measured.Get("/").SQLCalls() != 1 {
+				t.Error("request count included other work")
+			}
+		}
+	})
+	if got != 3 {
+		t.Errorf("got %d calls, want one setup and two requests", got)
+	}
+
+	reject := func(s *Session) {
+		s.t = captureFailure{t}
+		wantFailure(t, "use NewWithSQLCounts and its original database to count SQL calls", func() {
+			s.CountSQLCalls(func() { t.Error("ran without a measured pool") })
+		})
+	}
+	reject(plain)
+	original := measured.database.DB
+	measured.database.DB = plain.database.DB
+	defer func() { measured.database.DB = original }()
+	reject(measured)
+}

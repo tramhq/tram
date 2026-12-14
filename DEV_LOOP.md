@@ -2532,3 +2532,4 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | Trial | Controller | View | Live controller | Live view | New app live controller | New app live view | First reply |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Chrome startup](DECISIONS.md#tell-which-browser-action-stopped) | 516 / 539 | 580 / 589 | 574 / 592 | 617 / 891 | 450 / 504 | 447 / 457 | 3.874 s |
+| [Count through delivery](REFERENCE.md#count-sql-through-delivery) | 523 / 527 | 597 / 613 | 550 / 572 | 597 / 616 | 447 / 448 | 443 / 464 | 3.728 s |

@@ -16,12 +16,12 @@
 ## Try next
 
 ```sh
-go run ./internal/check live
+go -C blog test -count=1 -v ./app/controllers -run '^TestGuestReplyDelivery$'
 ```
 
-The [browser check](internal/check/live.go) should show a new reply in each open discussion, with drafts intact. What happens to the database when 96 people follow the same story? Compare one reader and 96 readers after everyone has seen the first message.
+Expect a new reply and at most four more SQL calls when one guest is watching. [Count until the update arrives](REFERENCE.md#count-sql-through-delivery). Try eight readers, then 96. Finish all the opening reads first. Keep the extra work at the cost of one public refresh for the same discussion on one router. Check the attachment too. A fresh connection must see a direct edit even if nobody sent a notification.
 
-In an [earlier blog](https://github.com/tramhq/tram/blob/7ecde694adb97a70bc272eeed1f4463cb93c98f6/blog/app/controllers/comments.go) one public update cost four extra SQL calls with one reader. With 96 it cost 236 to 268 on SQLite and 266 to 284 on PostgreSQL. Keep the work behind a save steady on one router. Check the attachment too. Reconnect after a direct edit and require the latest state. Sharing a private form, keeping old messages after delivery or making a new reader wait on an older stalled query would rule out the change.
+In an [earlier blog](https://github.com/tramhq/tram/blob/7ecde694adb97a70bc272eeed1f4463cb93c98f6/blog/app/controllers/comments.go) one reader added four calls. With 96 the cost reached 268 on SQLite and 284 on PostgreSQL. Reject any design that shares a reader’s private form, retains updates after delivery or makes a new reader wait for an older stalled read. Recheck [the browser](REFERENCE.md#watch-replies-arrive) with `go run ./internal/check live`.
 
 ## Which app goes where
 

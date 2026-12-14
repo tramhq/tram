@@ -10,8 +10,9 @@ import (
 	"github.com/tramhq/tram/internal/dbopen"
 )
 
-// NewWithSQLCounts enables Response.SQLCalls. Make requests one at a time,
-// without other work on the same pool. Conn.Raw sees a wrapper in these tests.
+// NewWithSQLCounts enables Response.SQLCalls and Session.CountSQLCalls.
+// Make requests one at a time. Keep unrelated work off the same pool.
+// Conn.Raw sees a wrapper in these tests.
 func NewWithSQLCounts(t *testing.T, router func(*db.Database) http.Handler, systems ...db.SystemSchema) *Session {
 	t.Helper()
 	c := new(sqlCounter)
@@ -47,6 +48,20 @@ func (r Response) SQLCalls() int64 {
 		r.t.Fatal("use NewWithSQLCounts and its original database to count SQL calls")
 	}
 	return r.calls
+}
+
+// CountSQLCalls counts driver Query and Exec attempts on this test pool
+// during f, using the same driver rules as Response.SQLCalls. It includes
+// setup, helper requests and overlapping work on this pool. Wait for each
+// expected delivery inside f to include work after the HTTP response.
+func (s *Session) CountSQLCalls(f func()) int64 {
+	s.t.Helper()
+	if s.counts == nil || s.counts.pool != s.database.DB {
+		s.t.Fatal("use NewWithSQLCounts and its original database to count SQL calls")
+	}
+	before := s.counts.total.Load()
+	f()
+	return s.counts.total.Load() - before
 }
 
 type sqlCounter struct {
