@@ -19,7 +19,12 @@ type IDJob[T ~int64 | ~uint64] struct {
 
 // DefineWithID gives work a durable name as in Define. Only the ID is saved.
 // Read the record in work and decide what to do if it has gone away.
-// Use a new name when changing what a queued ID means.
+//
+// Use the same definition to enqueue work and register it with Serve.
+// Go checks the ID type at the call site. The queue cannot distinguish
+// two types based on int64, or two based on uint64. Renaming a Go type
+// can keep the job name. If the meaning of the ID or the work promised
+// for it changes, give the new job its own name and drain the old one.
 func DefineWithID[T ~int64 | ~uint64](name string, work func(*app.Tx, T) error) IDJob[T] {
 	return IDJob[T]{name, work}
 }

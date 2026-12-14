@@ -27,7 +27,8 @@ func Define(name string, work func(*app.Tx) error) Job {
 	return j
 }
 
-// Name returns the durable name, including the ID type for a record job.
+// Name returns the durable name. For a record job it includes the suffix
+// :i64 or :u64 according to the underlying ID type.
 func (j Job) Name() string { return j.name + j.signature }
 
 // RecordID returns the decimal ID bound by For, or "" for a job without one.
