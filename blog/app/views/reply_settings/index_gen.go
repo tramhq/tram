@@ -10,18 +10,20 @@ import (
 )
 
 //line index.html:1
-func Index(post models.Post, token string) view.HTML {
+func Index(post models.ReplySettings, token string) view.HTML {
 	var data0 view.Data
 //line index.html:4
 	data0.Text(view.Text(routes.PostPath(post.ID)))
 //line index.html:5
 	data0.Text(view.Text(post.Title))
-//line index.html:7
-	data0.Text(view.Text(routes.PostReplySettingsPath(post.ID)))
+//line index.html:6
+	data0.Text(view.Text(post.Replies))
 //line index.html:8
+	data0.Text(view.Text(routes.PostReplySettingsPath(post.ID)))
+//line index.html:9
 	data0.Text(view.Text(token))
 	add1 := data0.Group()
-//line index.html:9
+//line index.html:10
 	if !post.RepliesClosed {
 		var data1 view.Data
 		add1(data1)
@@ -38,13 +40,14 @@ func Index(post models.Post, token string) view.HTML {
 var templateIndex = view.MustParse("index.html", `<div class="story">
   <a href="{{index . 0}}">← Back to post</a>
   <h1>{{index . 1}}</h1>
+  <p>Total replies: {{index . 2}}</p>
   <p>Everyone can still read existing replies.</p>
-  <form method="post" action="{{index . 2}}" autocomplete="off">
-    <input type="hidden" name="_csrf" value="{{index . 3}}">
-    {{range index . 4}}
+  <form method="post" action="{{index . 3}}" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{index . 4}}">
+    {{range index . 5}}
       <input type="hidden" name="closed" value="true">
       <button>Close replies</button>
-    {{end}}{{range index . 5}}
+    {{end}}{{range index . 6}}
       <input type="hidden" name="closed" value="false">
       <button>Reopen replies</button>
     {{end}}

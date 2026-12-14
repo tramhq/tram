@@ -9,10 +9,38 @@ import (
 
 	"example.com/blog/app/models"
 	_ "example.com/blog/db/migrate"
+	"example.com/blog/internal/testdb"
 	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/apptest"
 	"github.com/tramhq/tram/db"
 )
+
+func TestReplySettingsOnlyForCurrentOwner(t *testing.T) {
+	t.Parallel()
+	s := testdb.New(t)
+	post, err := models.Posts().Create(s, models.PostParams{Title: "Walk", Body: "Park", AuthorID: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied := func(accountID string) {
+		t.Helper()
+		got, err := models.Posts().ReplySettings(s, post.ID, accountID)
+		if !errors.Is(err, app.Forbidden) || got != (models.ReplySettings{}) {
+			t.Fatalf("expected no settings for %q, got %+v, %v", accountID, got, err)
+		}
+	}
+	if _, err := s.DB().ExecContext(s, "UPDATE posts SET author_id = 'next', title = 'Run' WHERE id = $1", post.ID); err != nil {
+		t.Fatal(err)
+	}
+	denied(post.AuthorID)
+	if got, err := models.Posts().ReplySettings(s, post.ID, "next"); err != nil || got.Title != "Run" {
+		t.Fatalf("new owner's settings = %+v, %v", got, err)
+	}
+	if _, err := s.DB().ExecContext(s, "UPDATE posts SET author_id = '' WHERE id = $1", post.ID); err != nil {
+		t.Fatal(err)
+	}
+	denied("")
+}
 
 // Pause a reply after reading the setting. Before any insert, even a
 // separate process must already have to wait to close the discussion.

@@ -10,7 +10,7 @@ import (
 	"github.com/tramhq/tram/apptest"
 )
 
-var replySkew = flag.Bool("reply-skew", false, "load 60,027 comments and log reply query plans")
+var replySkew = flag.Bool("reply-skew", false, "load uneven discussions and log reply query work")
 
 func TestReplyPageRead(t *testing.T) {
 	t.Parallel()

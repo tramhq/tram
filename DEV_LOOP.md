@@ -2568,6 +2568,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Find an extra model](REFERENCE.md#recover-a-model-after-a-partial-restore) | 514 / 527 | 605 / 618 | 547 / 559 | 634 / 643 | 436 / 456 | 454 / 474 | 3.860 s |
 | [Time the Go command](DECISIONS.md#trace-a-running-build) | 536 / 548 | 616 / 627 | 566 / 579 | 660 / 674 | 448 / 456 | 447 / 449 | 3.741 s |
 | [Follow a new reply](README.md#what-an-app-looks-like) | 522 / 542 | 611 / 625 | 550 / 558 | 632 / 639 | 438 / 464 | 451 / 463 | 3.885 s |
+| [Count all replies](REFERENCE.md#count-a-quiet-story-after-five-busy-reads) | 517 / 524 | 604 / 620 | 546 / 553 | 624 / 638 | 441 / 454 | 455 / 466 | 3.744 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2777,3 +2778,7 @@ On [main after the model exercise](https://github.com/tramhq/tram/commit/edb2dae
 On WSL2 with Go 1.27.5, [run the trace](DECISIONS.md#trace-a-running-build) separately after the [normal checks](#following-a-live-reply). The controller saves took 556, 537, 560, 556 and 552 ms including the last repair. View saves took 628, 640, 656, 641 and 666 ms. All ten graphs were readable. The link action ranged from 306 to 323 ms. These saves cannot explain the [earlier hosted misses](#repeating-the-empty-directory-check).
 
 An independent trial used a wrapper to mark the start and end of the command on both overlay paths. It tried a superseded build, cancellation and a compiler error. The next successful child reported its own times. The parts added up to the build interval before rounding. Only the live checks requested them.
+
+### Connecting to Chrome on the first live page
+
+After [timing the build command](#timing-the-build-command), [the first Phase 3 run on `4959890`](https://github.com/tramhq/tram/actions/runs/49317786603/job/151752423985) stopped on standalone SQLite with the memory cache. The race checks had passed. Chrome startup timed out after 25.003 seconds before connecting or opening the page. The [startup diagnostic](DECISIONS.md#tell-which-browser-action-stopped) cannot tell us why. [The unchanged job](https://github.com/tramhq/tram/actions/runs/49317786603/job/151758085932) passed the race checks and Phase 3 on both databases, including container replacement.
