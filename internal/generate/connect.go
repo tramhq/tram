@@ -80,6 +80,14 @@ func (s scaffold) routeEntry(root bool) string {
 	return fmt.Sprintf("\t{Name: %q, %sOnly: %s, Permit: []string{%s}},\n", s.Table, extra, actions, strings.Join(names, ", "))
 }
 
+// The view uses routes for links, even when the child is a Route.
+func childArgument(table string) string {
+	if table == "routes" {
+		return "routeItems"
+	}
+	return table
+}
+
 // Add explicit typed arguments only at the original scaffold's two seams.
 // All unrelated bytes stay as they were. No application package is loaded.
 func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
@@ -101,8 +109,8 @@ func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	args, params := "record", "record models."+s.Parent
 	for _, r := range routes {
 		if r.Under == table {
-			args += ", " + r.Name
-			params += ", " + r.Name + " []models." + exported(singular(r.Name))
+			args += ", " + childArgument(r.Name)
+			params += ", " + childArgument(r.Name) + " []models." + exported(singular(r.Name))
 		}
 	}
 	sig := "{{ view Show(" + params + ") }}"
@@ -118,16 +126,17 @@ func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	if !noStore {
 		policy = "ctx.NoStore()\n\t"
 	}
+	child := childArgument(s.Table)
 	body := fmt.Sprintf(`%s, err := record.%s().All(ctx)
 	if err != nil {
 		return err
 	}
-	%sreturn ctx.HTML(%s.Show(%s, %s))`, s.Table, s.Collection, policy, pagePackage(table), args, s.Table)
+	%sreturn ctx.HTML(%s.Show(%s, %s))`, child, s.Collection, policy, pagePackage(table), args, child)
 	controller = controller[:at] + lineEndings(body, controller) + controller[at+len(call):]
-	sigNext := "{{ view Show(" + params + ", " + s.Table + " []models." + s.Name + ") }}"
+	sigNext := "{{ view Show(" + params + ", " + child + " []models." + s.Name + ") }}"
 	markup := fmt.Sprintf(`<h2><a href="{{ routes.%s%sPath(record.ID) }}">%s</a></h2>
-{{ render partials.%s(record, %s, partials.%sInput{}, "") }}
-`, s.Parent, s.Collection, s.Label, s.Collection, s.Table, s.Name)
+{{ render %s(record, %s) }}
+`, s.Parent, s.Collection, s.Label, s.ListHelper(), child)
 	if !strings.HasSuffix(html, "\n") {
 		markup = "\n" + markup
 	}

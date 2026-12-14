@@ -61,6 +61,10 @@ func pagePackage(table string) string {
 
 func (s scaffold) Pages() string { return pagePackage(s.Table) }
 
+func (s scaffold) ListHelper() string {
+	return strings.ToLower(s.Name[:1]) + s.Name[1:] + "List"
+}
+
 // An existing index may use any "_on_" as the table/column separator.
 // Check for overlapping separators too, as in orders_on_on_account_id_and_id.
 func (s scaffold) ExplicitIndexName() string {
@@ -135,15 +139,29 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 		"apptest/" + s.Key + "_fixtures.go": "fixtures",
 		controller + ".go":                  "controller",
 		controller + "_test.go":             "controller_test",
+		base + "input.go":                   "input",
 	}
 	if s.Parent == "" {
-		files[base+"input.go"] = "input"
 		files[base+"index.html"] = "index"
 		files[base+"show.html"] = "show"
 	} else {
-		files["app/views/partials/"+s.Key+"_input.go"] = "input"
 		files[base+"index.html"] = "nested"
-		files["app/views/partials/"+s.Table+".html"] = "partial"
+		files[base+"list.html"] = "partial"
+		parent := "app/views/" + s.ParentKey + "s"
+		files[parent+"/"+s.Key+"_list.go"] = "list_helper"
+		if err := checkOldPath(root.FS(), "app/views/partials/"+s.Key+"_input.go", base+"input.go"); err != nil {
+			return nil, err
+		}
+		if err := checkOldPath(root.FS(), "app/views/partials/"+s.Table+".html", base+"list.html"); err != nil {
+			return nil, err
+		}
+		if err := checkViewNames(root.FS(), parent, s.Pages(), s.ListHelper()); err != nil {
+			return nil, err
+		}
+		if err := checkViewNames(root.FS(), "app/views/"+s.Table, "",
+			"Input", "Index", "List", templateName("Index"), templateName("List")); err != nil {
+			return nil, err
+		}
 		if err := s.connectParent(plan, routes); err != nil {
 			return nil, err
 		}

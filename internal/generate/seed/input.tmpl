@@ -1,6 +1,6 @@
-package [[if .Parent]]partials[[else]][[.Table]][[end]]
+package [[.Table]]
 
-type [[if .Parent]][[.Name]][[end]]Input struct {
+type Input struct {
 	[[range .Fields]][[if .Refill]][[.Name]] string
 	[[end]][[end]]
 }

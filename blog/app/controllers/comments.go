@@ -82,7 +82,7 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 			if err != nil {
 				return nil, err
 			}
-			updates := []app.Update{{Target: post.RepliesID(), Content: partials.Replies(post.ID, replies)}}
+			updates := []app.Update{{Target: post.RepliesID(), Content: comments.Replies(post.ID, replies)}}
 			if file.Name != "" {
 				updates = append(updates, app.Update{
 					Target: post.AttachmentID(), Content: partials.Attachment(post.ID, file.Name),

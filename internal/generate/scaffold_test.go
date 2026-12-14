@@ -3,6 +3,7 @@ package generate
 import (
 	"bytes"
 	"context"
+	"go/format"
 	"io/fs"
 	"maps"
 	"os"
@@ -107,7 +108,13 @@ func seedSnapshot(t *testing.T, dir string) map[string]string {
 }
 
 func TestScaffoldProtectsEdits(t *testing.T) {
-	for _, target := range []string{"apptest/review_fixtures.go", "app/models/review.go", "app/views/partials/review_input.go", "app/views/blog_posts/show.html", "app/controllers/blog_posts.go", "config/routes.go", "internal/router/internal/controllers/aliases_gen.go", "cancel", "duplicate"} {
+	for _, target := range []string{
+		"apptest/review_fixtures.go", "app/models/review.go", "app/controllers/blog_posts.go",
+		"app/views/partials/review_input.go", "app/views/partials/reviews.html",
+		"app/views/reviews/input.go", "app/views/reviews/list.html",
+		"app/views/blog_posts/review_list.go", "app/views/blog_posts/show.html",
+		"config/routes.go", "internal/router/internal/controllers/aliases_gen.go", "cancel", "duplicate",
+	} {
 		t.Run(target, func(t *testing.T) {
 			dir := seedApp(t)
 			ctx := t.Context()
@@ -147,10 +154,14 @@ func TestSeveralChildren(t *testing.T) {
 	}
 	files := seedSnapshot(t, dir)
 	for name, fragment := range map[string]string{
-		"config/routes.go":                "// keep } this",
-		"app/controllers/blog_posts.go":   "blog_posts.Show(record, reviews, notes)",
-		"app/views/blog_posts/show.html":  "reviews []models.Review, notes []models.Note",
-		"app/views/partials/reviews.html": "routes.BlogPostReviewsPath(parent.ID)",
+		"config/routes.go":                    "// keep } this",
+		"app/controllers/blog_posts.go":       "blog_posts.Show(record, reviews, notes)",
+		"app/views/blog_posts/show.html":      "reviews []models.Review, notes []models.Note",
+		"app/views/reviews/list.html":         "routes.BlogPostReviewsPath(parent.ID)",
+		"app/views/blog_posts/review_list.go": `return reviews.List(parent, items, reviews.Input{}, "")`,
+		"app/views/reviews/input.go":          "type Input struct",
+		"app/views/reviews/index.html":        "{{ render List(parent, items, input, message) }}",
+		"app/controllers/reviews.go":          "input := reviews.Input{",
 	} {
 		if !strings.Contains(files[name], fragment) {
 			t.Errorf("%s: missing %q in %s", name, fragment, files[name])
@@ -251,7 +262,7 @@ func TestScaffoldInvoice(t *testing.T) {
 	files := seedSnapshot(t, dir)
 	for path, fragment := range map[string]string{
 		"app/models/invoice.go":            "strings.TrimSpace(p.Status)",
-		"app/views/partials/invoices.html": "<p>{{ item.AmountCents }}</p>",
+		"app/views/invoices/list.html":     "<p>{{ item.AmountCents }}</p>",
 		"config/routes.go":                 `Permit: []string{"amount_cents", "status"}`,
 		"apptest/invoice_fixtures.go":      `AmountCents: 1, Status: "First Status"`,
 		"app/controllers/invoices_test.go": "record.AmountCents != 4900",
@@ -325,7 +336,7 @@ func TestScaffoldIntegerInputs(t *testing.T) {
 	const signed = ` pattern="[+\-]?[0-9]+" title="Enter a whole number such as -12, 0 or 42." data-tram-integer required>`
 	for path, controls := range map[string][]string{
 		"app/views/scores/index.html": {`<input name="label" value="{{ input.Label }}" required>`, `<input name="points" value="{{ input.Points }}"` + signed},
-		"app/views/partials/reviews.html": {`<input name="rating" value="{{ input.Rating }}"` + signed, `<textarea name="note" rows="4" required>
+		"app/views/reviews/list.html": {`<input name="rating" value="{{ input.Rating }}"` + signed, `<textarea name="note" rows="4" required>
 {{ input.Note }}</textarea>`},
 		"app/views/blog_posts/index.html": {`<input name="title" value="{{ input.Title }}" required>`, `<textarea name="body" rows="4" required>
 {{ input.Body }}</textarea>`},
@@ -481,5 +492,119 @@ func TestScaffoldCreateInName(t *testing.T) {
 	}
 	if _, err := Scaffold(t.Context(), dir, "Post", []string{"title:string"}, registered); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestChildViewConflicts(t *testing.T) {
+	for _, tc := range []struct{ file, source, name string }{
+		{"blog_posts/custom.go", "package blog_posts\nfunc reviewList() {}", "reviewList"},
+		{"blog_posts/reader_windows.go", "package blog_posts\nfunc reviews() int { return 0 }", "reviews"},
+		{"blog_posts/optional.go", "//go:build optional\n\npackage blog_posts\nfunc reviews() int { return 0 }", "reviews"},
+		{"blog_posts/functions.go", "package blog_posts\nfunc reviews() int { return 0 }", "reviews"},
+		{"blog_posts/content_gen.go", "package blog_posts\nvar reviewList int", "reviewList"},
+		{"blog_posts/other.go", "package blog_posts\nimport reviewList \"example.com/forum/review\"", "reviewList"},
+		{"reviews/list.go", "package reviews\nvar templateList int", "templateList"},
+		{"reviews/page.go", "package reviews\nfunc templateIndex() {}", "templateIndex"},
+		{"reviews/custom.go", "package reviews\ntype Input struct{}", "Input"},
+		{"reviews/other.go", "package reviews\nfunc List() {}", "List"},
+		{"reviews/listing.html", "{{ view List() }}", "List"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			dir := seedApp(t)
+			path := "app/views/" + tc.file
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, path)), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(tc.source), 0644); err != nil {
+				t.Fatal(err)
+			}
+			before := seedSnapshot(t, dir)
+			_, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "body:text"}, unexpectedInspection(t))
+			if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), tc.name) {
+				t.Fatalf("want conflict in %s with %s, got %v", path, tc.name, err)
+			}
+			if !maps.Equal(before, seedSnapshot(t, dir)) {
+				t.Fatal("edited app despite name conflict")
+			}
+		})
+	}
+}
+
+func TestChildHelperConflictsWithParentTemplate(t *testing.T) {
+	dir := seedApp(t)
+	const source = "app/views/blog_posts/list.html"
+	const html = "  {{ view List() }}  \r\n<p>Pinned posts</p>\n"
+	write := func(name string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(source, []byte(html))
+	fields := []string{"blog_post:references", "name:string"}
+	check := func(t *testing.T) {
+		before := seedSnapshot(t, dir)
+		_, err := Scaffold(t.Context(), dir, "Template", fields, unexpectedInspection(t))
+		if err == nil || !strings.Contains(err.Error(), source) || !strings.Contains(err.Error(), "templateList") {
+			t.Fatalf("want templateList conflict in %s, got %v", source, err)
+		}
+		if !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatal("edited app despite name conflict")
+		}
+	}
+	t.Run("before generation", check)
+	code, err := compileView("example.com/forum", source, html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := format.Source([]byte(header + code))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("app/views/blog_posts/list_gen.go", output)
+	t.Run("after generation", check)
+	// The old templateList remains on disk until the next generation.
+	write(source, []byte(strings.Replace(html, "List()", "Pinned()", 1)))
+	if _, err := Scaffold(t.Context(), dir, "Template", fields, noRegistrations); err != nil {
+		t.Fatalf("stale output blocked a scaffold: %v", err)
+	}
+}
+
+func TestChildHelperImport(t *testing.T) {
+	dir := seedApp(t)
+	const path = "app/views/blog_posts/helpers.go"
+	write := func(src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, path), []byte("package blog_posts\n"+src), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Item's helper imports the items package as pageViews.
+	fields := []string{"blog_post:references", "label:string"}
+	write("var pageViews int")
+	_, err := Scaffold(t.Context(), dir, "Item", fields, unexpectedInspection(t))
+	if err == nil || !strings.Contains(err.Error(), "pageViews") || !strings.Contains(err.Error(), path) {
+		t.Fatalf("want pageViews conflict in %s, got %v", path, err)
+	}
+	// Imports belong to the file, so the same alias in another file is fine.
+	write(`import pageViews "example.com/forum/app/views/pages"
+var _ = pageViews.Index`)
+	if _, err := Scaffold(t.Context(), dir, "Item", fields, noRegistrations); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChildHelperIgnoresHiddenGoFiles(t *testing.T) {
+	for _, name := range []string{".unused.go", "_unused.go"} {
+		t.Run(name, func(t *testing.T) {
+			dir := seedApp(t)
+			path := filepath.Join(dir, "app/views/blog_posts", name)
+			if err := os.WriteFile(path, []byte("package blog_posts\nfunc citations() int { return 0 }"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Scaffold(t.Context(), dir, "Citation", []string{"blog_post:references", "name:string"}, noRegistrations); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
