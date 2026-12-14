@@ -1319,7 +1319,7 @@ func discussion(post models.Post, replies models.Discussion) view.HTML {
 
 With a new Comment scaffold, edit `app/views/comments/list.html` and look in `app/views/posts/comment_list.go` for the values the post supplies. The input lives in `app/views/comments/input.go`. Existing apps can keep their files in `app/views/partials`. [Add another collection](DECISIONS.md#d143-keep-a-child-form-with-its-own-page) without moving the earlier ones. Regeneration leaves your sources alone.
 
-Place each file in `app/views/<package>/<name>.html`. The first line declares the typed function. An optional second line selects the layout, which receives the rendered body as its last argument. Use one-line Go expressions returning a `string` or `int64`, `{{ if condition }}` or `{{ for _, item := range items }}` blocks closed with `{{ end }}`. The compiler resolves the conventional names `models`, `routes`, `layouts`, `partials` and `view`. Pass the result to `ctx.HTML`.
+Place each file in `app/views/<package>/<name>.html`. The first line declares the typed function. An optional second line selects the layout, which receives the rendered body as its last argument. Use one-line Go expressions returning `string`, `int` or `int64`, `{{ if condition }}` or `{{ for _, item := range items }}` blocks closed with `{{ end }}`. The compiler resolves the conventional names `models`, `routes`, `layouts`, `partials` and `view`. Pass the result to `ctx.HTML`.
 
 The [posts index](blog/app/views/posts/index.html) uses one condition for sign-in and publishing. Here is the short version without the forms. An `if` can have one `{{ else }}`. Both branches compile. Only the selected one runs.
 
@@ -1336,6 +1336,20 @@ Nest another `if` for a third outcome. A loop has no `else`. Keep a complete URL
 Values are escaped in context. Only `{{ render ... }}` accepts rendered HTML. The explicit `view.TrustedHTML` escape hatch is for trusted markup only. Go checks field names, argument types and helper calls against the original HTML lines after generation.
 
 To rename a view, move its lowercase `.html` source and leave the generated sibling in place. Regeneration creates the new sibling and retires the old one. To move a package, move the HTML files only, then update imports and callers. Deleting a source exposes any remaining calls at compile time. During `tram dev`, the last good app keeps serving while you fix them.
+
+#### Show how many comments are on this page
+
+In a new Post and Comment app, add an `else` branch in `app/views/comments/list.html` before the loop. Keep the original message when the list is empty.
+
+```html
+{{ if len(items) == 0 }}
+  <p>No comments yet.</p>
+{{ else }}
+  <p>{{ len(items) }} comment{{ if len(items) != 1 }}s{{ end }}</p>
+{{ end }}
+```
+
+Save in `go tool tram dev` and open the post and its comments page. Submit two comments, reloading both pages after each submission. Look for “1 comment”, then “2 comments”. `len` counts the items you passed in. In the [reference blog](blog/app/views/comments/replies.html) `Showing the latest {{ len(replies.Items) }} comments.` appears only on the first page when more replies precede it.
 
 ### Inline comments
 

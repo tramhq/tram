@@ -2556,6 +2556,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Queue a job for one record](REFERENCE.md#queue-work-for-one-post) | 519 / 539 | 618 / 621 | 551 / 559 | 619 / 621 | 435 / 443 | 454 / 471 | 3.748 s |
 | [Start another worker](REFERENCE.md#start-another-copy-during-a-job) | 517 / 549 | 608 / 618 | 543 / 568 | 611 / 615 | 426 / 448 | 454 / 466 | 3.826 s |
 | [Read while replies wait](REFERENCE.md#read-a-story-while-replies-wait) | 520 / 528 | 605 / 610 | 551 / 554 | 639 / 648 | 431 / 437 | 446 / 460 | 3.751 s |
+| [Show a count](REFERENCE.md#show-how-many-comments-are-on-this-page) | 528 / 540 | 600 / 606 | 543 / 557 | 629 / 629 | 442 / 457 | 454 / 459 | 3.738 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
@@ -2588,3 +2589,16 @@ Run `go run ./internal/check watchloop` with each app and its matching CLI warm.
 | Unchanged | 555 / 579 | 614 / 616 |
 
 With `CGO_ENABLED=0` and `go -C blog build -trimpath -ldflags='-s -w'`, the static binaries were 18,960,544, 18,972,832 and 24,932,512 bytes respectively for the unchanged blog, A and B. B added 84 packages and 16 contributing modules over A. These figures measure adding a worker. They cannot predict the cost of replacing every worker or handling requests under load.
+
+## Editing a shared form in two apps
+
+In a private comparison on `51b2e6a` we scaffolded Post and Comment in a new Diary app. A used the six existing HTML files. For B we ported all six to [templ v0.3.1118](https://pkg.go.dev/github.com/a-h/templ@v0.3.1118/generator). Each used its own app-pinned Tram tool, warm Go cache and fresh copy on SQLite. Run `go tool tram dev`. On a post with two replies, change the index heading in the controller five times and the shared comment button in the view five times. Measure each save to the first correct HTTP response. Also read all three pages after each change. WSL2, Go 1.27.5, cgo off. Median / worst in milliseconds.
+
+| Run order | Controller | Shared view |
+| --- | ---: | ---: |
+| A | 435 / 442 | 470 / 482 |
+| B | 429 / 434 | 479 / 507 |
+| B | 425 / 425 | 498 / 511 |
+| A | 447 / 457 | 472 / 508 |
+
+All 40 passed on the first timing run after [repairing the watcher](DECISIONS.md#d168-show-the-size-of-a-list). The earlier trial without that repair missed a view-only save. With `go build -buildvcs=false -trimpath` the small app went from 21,922,515 to 18,888,184 bytes. The original linked 103 text symbols from `html/template`, the port five. The trial covers this one small app with a warm cache.

@@ -4,6 +4,7 @@
     {{ if replies.Earlier }}
       <a href="{{ routes.PostCommentsPath(postID) + "?before=" + replies.NextBefore }}">Earlier comments</a>
     {{ else }}
+      <p>Showing the latest {{ len(replies.Items) }} comments.</p>
       <a id="earlier-comments" href="{{ routes.PostCommentsPath(postID) + "?before=" + replies.NextBefore }}" target="_blank" rel="noopener" data-turbo="false">Earlier comments (opens in a new tab)</a>
     {{ end }}
   {{ end }}

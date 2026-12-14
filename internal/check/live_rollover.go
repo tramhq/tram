@@ -43,7 +43,13 @@ func liveRollover(database string, post, comments, other *reader) error {
 				const href = %q;
 				if (links.length !== (href ? 1 : 0) ||
 					(href && (links[0].getAttribute("href") !== href || links[0].target !== "_blank")))
-					throw Error("unexpected Earlier comments link");`, href)); err != nil {
+					throw Error("unexpected Earlier comments link");
+				const counts = [...discussion.frame.querySelectorAll("p:not([data-tram-item])")]
+					.filter(p => p.textContent.trim().startsWith("Showing the latest"));
+				if (counts.length !== (href ? 1 : 0) ||
+					(href && (counts[0].innerText !== "Showing the latest 25 comments." ||
+						!counts[0].checkVisibility({opacityProperty: true, visibilityProperty: true}))))
+					throw Error("unexpected latest comment count");`, href)); err != nil {
 				return err
 			}
 		}
