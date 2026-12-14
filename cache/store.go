@@ -1,10 +1,11 @@
 package cache
 
 import (
+	"crypto/sha256"
 	"net/http"
-	"sync"
 	"time"
 
+	"github.com/hashicorp/golang-lru/v2"
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/internal/cachectx"
 )
@@ -12,8 +13,8 @@ import (
 // Store holds disposable public values for one application database.
 // Use Memory or Database when wiring the router.
 type Store interface {
-	read(db.Context, byte) (entry, error)
-	write(db.Context, byte, entry) error
+	read(db.Context, string) (entry, error)
+	write(db.Context, entry) error
 }
 
 // WithStore makes store available to Fetch during requests to handler.
@@ -42,23 +43,26 @@ type entry struct {
 }
 
 type memoryStore struct {
-	mu    sync.Mutex
-	slots [256]entry
+	entries *lru.Cache[string, entry]
 }
 
 // Memory starts an empty cache. Use a separate instance for each router.
-func Memory() Store { return &memoryStore{} }
-
-func (m *memoryStore) read(_ db.Context, slot byte) (entry, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.slots[slot], nil
+// It keeps up to 256 entries and evicts the least recently used first.
+func Memory() Store {
+	entries, err := lru.New[string, entry](256)
+	if err != nil {
+		return nil
+	}
+	return &memoryStore{entries: entries}
 }
 
-func (m *memoryStore) write(_ db.Context, slot byte, value entry) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.slots[slot] = value
+func (m *memoryStore) read(_ db.Context, key string) (entry, error) {
+	e, _ := m.entries.Get(key)
+	return e, nil
+}
+
+func (m *memoryStore) write(_ db.Context, e entry) error {
+	m.entries.Add(e.key, e)
 	return nil
 }
 
@@ -67,16 +71,19 @@ type databaseStore struct{}
 // Database shares entries across restarts using the request's application database.
 func Database() Store { return databaseStore{} }
 
-func (databaseStore) read(ctx db.Context, slot byte) (entry, error) {
+// Hash only for placement. Fetch always compares the full key.
+func databaseSlot(key string) byte { return sha256.Sum256([]byte(key))[0] }
+
+func (databaseStore) read(ctx db.Context, key string) (entry, error) {
 	var e entry
 	err := ctx.DB().QueryRowContext(ctx,
 		`SELECT cache_key, expires_at, payload FROM _tram_cache_entries
-		WHERE slot = $1 AND octet_length(cache_key) <= $2 AND octet_length(payload) <= $3`, slot, maxKey, maxPayload).
+		WHERE slot = $1 AND octet_length(cache_key) <= $2 AND octet_length(payload) <= $3`, databaseSlot(key), maxKey, maxPayload).
 		Scan(&e.key, &e.expires, &e.payload)
 	return e, err
 }
 
-func (databaseStore) write(ctx db.Context, slot byte, e entry) error {
+func (databaseStore) write(ctx db.Context, e entry) error {
 	// Concurrent misses can still take a lock, but need not rewrite an
 	// identical live entry or extend its expiry. If it expires while we
 	// wait for the database, the read check forces another miss.
@@ -86,6 +93,6 @@ func (databaseStore) write(ctx db.Context, slot byte, e entry) error {
 		WHERE _tram_cache_entries.expires_at <= $5
 		   OR _tram_cache_entries.cache_key <> excluded.cache_key
 		   OR _tram_cache_entries.payload <> excluded.payload`,
-		slot, e.key, e.expires, e.payload, time.Now().UnixNano())
+		databaseSlot(e.key), e.key, e.expires, e.payload, time.Now().UnixNano())
 	return err
 }

@@ -232,10 +232,64 @@ func TestCommitDuringFill(t *testing.T) {
 	})
 }
 
+func TestMemoryCapacity(t *testing.T) {
+	request(t, database(t), cache.Memory(), func(c *app.Context) {
+		miss := errors.New("probe without refilling")
+		loads := 0
+		read := func(id int64, fill bool) bool {
+			t.Helper()
+			key := discussion.Key(id, "public-replies-v2")
+			got, rev, err := cache.FetchVersioned(c, key, time.Hour, func(db.Context) (int64, error) {
+				loads++
+				if !fill {
+					return 0, miss
+				}
+				return id, nil
+			})
+			if err == miss {
+				return false
+			}
+			must(t, err)
+			if got != id || rev != "0" {
+				t.Fatalf("post %d got %d at revision %q", id, got, rev)
+			}
+			return true
+		}
+
+		for id := int64(1); id <= 256; id++ {
+			read(id, true)
+		}
+		for id := int64(1); id <= 256; id++ {
+			read(id, false)
+		}
+		if loads != 256 {
+			t.Fatalf("two passes over 256 posts took %d loads, want 256", loads)
+		}
+
+		// Rereading post 1 makes post 2 the least recently used.
+		read(1, false)
+		read(257, true)
+		// Hits update recency even during a probe. Read post 1 last
+		// so it stays hot through the following insertions.
+		for id := int64(257); id > 0; id-- {
+			wantHit := id != 2
+			if hit := read(id, false); hit != wantHit {
+				t.Fatalf("post %d cache hit = %t, want %t", id, hit, wantHit)
+			}
+		}
+		for id := int64(258); id <= 513; id++ {
+			read(id, true)
+			if !read(1, false) {
+				t.Fatalf("lost frequently read post after inserting post %d", id)
+			}
+		}
+	})
+}
+
 func TestSlots(t *testing.T) {
 	both(t, func(t *testing.T, c *app.Context) {
 		for i := int64(1); i <= 257; i++ {
-			// At least two keys share a slot. A collision may only cause a miss.
+			// A database slot collision or memory eviction may only cost a hit.
 			got, err := cache.Fetch(c, discussion.Key(i, "count"), time.Hour, func(db.Context) (int64, error) { return i, nil })
 			must(t, err)
 			if got != i {

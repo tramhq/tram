@@ -1564,6 +1564,19 @@ Expect both tests to pass. They check that setup refuses a partitioned parent, a
 
 Once the layout is supported, rerun migration and check the rows. If a write or layout change could have escaped tracking, clear cached entries in `_tram_cache_entries` with traffic still stopped. Never reset the revisions or migration history to clear entries. Restart all copies with fresh memory stores and reload open pages. Check a known changed discussion on each reader. [Why this matters](DECISIONS.md#d175-check-what-a-cache-group-can-track).
 
+### Alternate between two discussions
+
+From the repository root, run
+
+```sh
+go -C blog test -count=1 -v ./app/controllers -run '^TestAlternatingDiscussions$'
+go test -count=1 -v ./cache -run '^Test(MemoryCapacity|DatabaseFillReplacement)$'
+```
+
+On a [guest visit](blog/app/controllers/comments_test.go) the first read of each discussion makes four SQL calls. On the next visit expect two, one for the post and one to check the revision. The blog’s default memory cache can hold [256 distinct entries](cache/fetch_test.go) before it starts to evict the ones used least recently. New revisions use new entries. Repeatedly walking through 257 stories in order can [miss every time](DECISIONS.md#d177-keep-two-discussions-in-memory).
+
+Each server warms its own memory cache. With `BLOG_CACHE=database`, two stories can compete for [one of the 256 slots](cache/store_test.go) and evict each other even when the rest are empty. Both stores compare the whole key before reusing an entry.
+
 ### Import replies while two readers are watching
 
 Run this at the repository root with `TRAM_TEST_POSTGRES_URL` unset for SQLite. Set it to a [dedicated PostgreSQL test database](#checks) and repeat.
