@@ -104,6 +104,11 @@ func pressureFinished(test, log string) bool {
 	if !strings.Contains(log, "\n--- PASS: "+test+" (") {
 		return false
 	}
+	if test == "TestRestoredAccount" {
+		return strings.Contains(log, "extra index blocked a second story and left both lists and drafts intact\n") &&
+			strings.Contains(log, "after repair saved Busy 2 times, reader sees Busy then Quiet, other reader sees only Busy\n") &&
+			strings.Contains(log, "draft revision 2 advanced to 3 and rejected the earlier edit\n")
+	}
 	if test == "TestRestoredReply" {
 		return strings.Contains(log, "missing index caused 2 HTTP 500 responses without saving\n") &&
 			strings.Contains(log, "after repair: earlier form redirects=1, new form redirects=2, one reply, receipt and pending notification each\n") &&

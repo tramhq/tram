@@ -80,6 +80,8 @@ func run() error {
 			err = growth(ctx)
 		case "related":
 			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, growRelated)
+		case "restoreaccount":
+			err = inBlog(ctx, pressure("TestRestoredAccount"))
 		case "restoreguest":
 			err = inBlog(ctx, pressure("TestRestoredReply"))
 		case "pressure":
@@ -176,7 +178,15 @@ func tests(ctx context.Context) error {
 	}
 	if url := os.Getenv("TRAM_TEST_POSTGRES_URL"); url != "" {
 		fmt.Println("PostgreSQL")
-		return run(url)
+		if err := run(url); err != nil {
+			return err
+		}
+	}
+	// Go skips testdata. Give each recovery check its own disposable blog.
+	for _, test := range []string{"TestRestoredReply", "TestRestoredAccount"} {
+		if err := inBlog(ctx, pressure(test)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

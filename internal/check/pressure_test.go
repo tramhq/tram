@@ -75,3 +75,22 @@ func TestRestoredReplyNeedsFinishedTrial(t *testing.T) {
 		t.Fatal("rejected completed trial")
 	}
 }
+
+func TestRestoredAccountNeedsFinishedTrial(t *testing.T) {
+	const name = "TestRestoredAccount"
+	const pass = "\n--- PASS: TestRestoredAccount (0.30s)\n"
+	const broken = "extra index blocked a second story and left both lists and drafts intact\n"
+	const saved = "after repair saved Busy 2 times, reader sees Busy then Quiet, other reader sees only Busy\n"
+	const draft = "draft revision 2 advanced to 3 and rejected the earlier edit\n"
+	for _, log := range []string{
+		"", pass, saved + draft + pass, broken + draft + pass, broken + saved + pass,
+		broken + saved + draft + "--- SKIP: TestRestoredAccount (0.00s)\n",
+	} {
+		if pressureFinished(name, log) {
+			t.Fatalf("accepted incomplete account trial %q", log)
+		}
+	}
+	if !pressureFinished(name, broken+saved+draft+pass) {
+		t.Fatal("rejected completed account trial")
+	}
+}

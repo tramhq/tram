@@ -7,23 +7,21 @@
 | New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a pinned CLI, [wait for an invoice](REFERENCE.md#wait-for-an-invoice-to-appear), [save twice while Go builds](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Find an old order](REFERENCE.md#look-up-an-old-order), [count calls](REFERENCE.md#count-sql-calls-on-a-page) and [check work per page](REFERENCE.md#check-a-private-list-as-other-accounts-grow) on a saved list, [keep it open across two tabs](REFERENCE.md#keep-a-saved-list-open), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
-| Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a guest reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs). After a restore, [retry a reply](REFERENCE.md#retry-an-accepted-reply-after-a-restore) and [save a second story](REFERENCE.md#save-a-second-story-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [keep an invoice link](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Save a second story after a restore](#try-next). |
+| Next | [Find the right Tram command in an inherited app](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go run ./internal/check restoreguest
+go -C blog/app/controllers tool tram db:status
 ```
 
-Expect the [restored blog](REFERENCE.md#retry-an-accepted-reply-after-a-restore) to reject a write without the reply index, accept one after repair and duplicate a reply if the receipt alone is missing.
+Go finds the app’s tool. Tram suggests restoring `cmd/migrate`, even though [it exists](blog/cmd/migrate/). Run `go -C blog tool tram routes` from here to see the same app from its root.
 
-Now resume an author’s draft on a disposable restore. Have a reader save a second story. Adding one extra unique index on `bookmarks(reader_id)` broke that second save in a trial with all migrations and expected indexes present. The reply still worked.
-
-Can we catch this **before** taking traffic? Compare the [app check](blog/testdata/pressure/restore_test.go) with [Atlas](DECISIONS.md#d154-choose-what-tram-must-maintain) against a fresh replay on the same engine. A check that blesses the extra constraint or rejects an equivalent working index needs another look.
+Can a new maintainer tell [which Tram to run](README.md#quick-start) and where? Try an [installed app](DECISIONS.md#d57-exercise-tram-from-a-separate-app), a reader and a half-edited controller. In a throwaway app, copy `cmd/migrate` to `app/controllers/cmd/migrate`, create `app/controllers/db` and try `db:migrate` from `app/controllers` with a relative SQLite filename. A command that changes the wrong database before it reports an error fails the exercise.
 
 ## Which app goes where
 
