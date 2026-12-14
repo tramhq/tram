@@ -17,10 +17,19 @@ func (s *Session) FailJobEnqueues() {
 }
 
 func (q *testQueue) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
+	return q.enqueueJob(ctx, tx, name, "")
+}
+
+func (q *testQueue) EnqueueJobID(ctx context.Context, tx *sql.Tx, run app.JobRun) error {
+	name, id := run.Values()
+	return q.enqueueJob(ctx, tx, name, id)
+}
+
+func (q *testQueue) enqueueJob(ctx context.Context, tx *sql.Tx, name, id string) error {
 	if q.failJobs.Load() {
 		return errors.New("apptest: simulated job queue failure")
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO _tram_test_jobs (name) VALUES ($1)", name)
+	_, err := tx.ExecContext(ctx, "INSERT INTO _tram_test_jobs (name, record_id) VALUES ($1, $2)", name, id)
 	return err
 }
 
@@ -40,13 +49,20 @@ func (s *Session) EnqueueJob(name string) error {
 	})
 }
 
-// AssertJobEnqueued expects exactly one pending job in this session.
+// EnqueueJobID implements jobs.IDContext for a direct call to PerformLater.
+func (s *Session) EnqueueJobID(run app.JobRun) error {
+	return s.jobTransaction(func(tx *app.Tx) error {
+		return tx.EnqueueJobID(run)
+	})
+}
+
+// AssertJobEnqueued expects exactly one pending job, including any bound ID.
 func (s *Session) AssertJobEnqueued(job jobs.Job) {
 	s.t.Helper()
 	if err := job.Validate(); err != nil {
 		s.t.Fatal(err)
 	}
-	if err := s.checkJobs(job.Name()); err != nil {
+	if err := s.checkJobs(job); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -54,15 +70,17 @@ func (s *Session) AssertJobEnqueued(job jobs.Job) {
 // AssertNoJobEnqueued expects no pending jobs in this session.
 func (s *Session) AssertNoJobEnqueued() {
 	s.t.Helper()
-	if err := s.checkJobs(""); err != nil {
+	if err := s.checkJobs(jobs.Job{}); err != nil {
 		s.t.Fatal(err)
 	}
 }
 
-func (s *Session) checkJobs(name string) error {
+func (s *Session) checkJobs(job jobs.Job) error {
+	name := job.Name()
 	var count int
-	var got string
-	err := s.DB().QueryRowContext(s, "SELECT COUNT(*), COALESCE(MIN(name), '') FROM _tram_test_jobs").Scan(&count, &got)
+	var got, id string
+	err := s.DB().QueryRowContext(s, `SELECT COUNT(*), COALESCE(MIN(name), ''), COALESCE(MIN(record_id), '')
+		FROM _tram_test_jobs`).Scan(&count, &got, &id)
 	if err != nil {
 		return err
 	}
@@ -78,10 +96,13 @@ func (s *Session) checkJobs(name string) error {
 	if got != name {
 		return fmt.Errorf("want queued job %q, got %q", name, got)
 	}
+	if id != job.RecordID() {
+		return fmt.Errorf("unexpected record ID for job %q", name)
+	}
 	return nil
 }
 
-// PerformEnqueued requires exactly one pending job with this name and runs
+// PerformEnqueued requires one job matching the name and any bound ID. It runs
 // the supplied handler with the session's database and mail queue. A failed
 // job stays pending and its writes roll back.
 func (s *Session) PerformEnqueued(job jobs.Job) {
@@ -96,7 +117,7 @@ func (s *Session) performEnqueued(job jobs.Job) error {
 		return err
 	}
 	return s.jobTransaction(func(tx *app.Tx) error {
-		result, err := tx.DB().ExecContext(tx, "DELETE FROM _tram_test_jobs WHERE name = $1", job.Name())
+		result, err := tx.DB().ExecContext(tx, "DELETE FROM _tram_test_jobs WHERE name = $1 AND record_id = $2", job.Name(), job.RecordID())
 		if err != nil {
 			return err
 		}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
+	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/db"
 )
 
@@ -86,6 +87,7 @@ func parse(expression string) (cron.Schedule, error) {
 type pool struct {
 	queue
 	entries   map[string]entry
+	hasIDs    bool
 	candidate string
 	dueSQL    string
 	args      []any
@@ -93,14 +95,22 @@ type pool struct {
 
 func (q queue) register(schedules []Schedule) (*pool, error) {
 	p := &pool{queue: q, entries: make(map[string]entry), args: []any{q.name}}
+	names := make(map[string]bool)
 	var params []string
 	var hasClock bool
 	for _, s := range schedules {
 		if err := s.job.Validate(); err != nil {
 			return nil, err
 		}
-		if _, ok := p.entries[s.job.name]; ok {
+		if s.job.id != "" {
+			return nil, errors.New("jobs: register the job with OnDemand or Drain without For")
+		}
+		if names[s.job.name] {
 			return nil, errors.New("jobs: duplicate job name")
+		}
+		names[s.job.name] = true
+		if s.job.signature != "" {
+			p.hasIDs = true
 		}
 		e := entry{Schedule: s}
 		if s.recurring {
@@ -111,8 +121,9 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 			e.clock = clock
 			hasClock = true
 		}
-		p.entries[s.job.name] = e
-		p.args = append(p.args, s.job.name, s.expression)
+		name := s.job.Name()
+		p.entries[name] = e
+		p.args = append(p.args, name, s.expression)
 		params = append(params, fmt.Sprintf("($%d,$%d)", len(p.args)-1, len(p.args)))
 	}
 	pairs := strings.Join(params, ",")
@@ -173,6 +184,15 @@ func (q queue) candidateSQL(schedules string, nargs int) string {
 }
 
 func (p *pool) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
+	return p.enqueueJob(ctx, tx, name, "")
+}
+
+func (p *pool) EnqueueJobID(ctx context.Context, tx *sql.Tx, run app.JobRun) error {
+	name, id := run.Values()
+	return p.enqueueJob(ctx, tx, name, id)
+}
+
+func (p *pool) enqueueJob(ctx context.Context, tx *sql.Tx, name, id string) error {
 	e, ok := p.entries[name]
 	if !ok {
 		return errors.New("jobs: register this job with jobs.Serve before enqueueing it")
@@ -180,9 +200,19 @@ func (p *pool) EnqueueJob(ctx context.Context, tx *sql.Tx, name string) error {
 	if e.expression == drainExpression {
 		return errors.New("jobs: cannot enqueue a draining job")
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO _tram_jobs (queue, name, available_at)
-		SELECT queue, name, `+p.now()+` FROM _tram_schedules
-		WHERE queue = $1 AND name = $2 AND expression = $3`, p.name, name, e.expression)
+	if (e.job.signature == "") != (id == "") {
+		return errors.New("jobs: wrong job signature")
+	}
+	// Keep ordinary inserts compatible with the previous queue schema.
+	column, value := "", ""
+	args := []any{p.name, name, e.expression}
+	if id != "" {
+		column, value = ", record_id", ", $4"
+		args = append(args, id)
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO _tram_jobs (queue, name, available_at`+column+`)
+		SELECT queue, name, `+p.now()+value+` FROM _tram_schedules
+		WHERE queue = $1 AND name = $2 AND expression = $3`, args...)
 	if err != nil {
 		return err
 	}

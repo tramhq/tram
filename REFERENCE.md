@@ -793,6 +793,32 @@ To switch back, repeat the stop and restart with the variable unset. An earlier 
 
 Run `go run ./internal/check authors scheduled` from the repository root with [Chrome and the test databases](#checks). Look for one summary after the two reviews, then the separate checks for recurring and draining work. See [D148](DECISIONS.md#d148-accept-a-job-without-a-recurring-schedule).
 
+### Queue work for one post
+
+From the repository root run the [two-story example](blog/app/jobs/discussion_digest_test.go).
+
+```sh
+go -C blog test -count=1 -run '^TestDiscussionDigest' ./app/jobs
+go test -count=1 -run '^TestJobID' ./jobs
+```
+
+The example runs only in tests. The live blog still sends its usual digest. To add a summary of one discussion, define a job with `jobs.DefineWithID("discussion_digest", func(tx *app.Tx, postID int64) error { ... })`. Pass `DiscussionDigest.OnDemand()` to `jobs.Serve` alongside the other registrations. In the transaction accepting a reply, add this after saving the comment.
+
+```go
+if err := DiscussionDigest.PerformLater(tx, post.ID); err != nil {
+    return err
+}
+```
+
+Use the job's transaction to read the current post and count its replies. The example skips mail if the post has disappeared. Decide which permissions still apply when the job runs. Each call requests another run. Two workers can even run jobs for the same post together. If saving a summary, guard it against stale writes. In the blog you can [lock the post](blog/app/models/reply_settings.go) before counting its replies in a separate query on the same transaction. Title edits and guest replies then wait for that transaction. Queue another refresh for each relevant change.
+
+```go
+s.AssertJobEnqueued(DiscussionDigest.For(post.ID))
+s.PerformEnqueued(DiscussionDigest.For(post.ID))
+```
+
+The assertion expects exactly one job in the session. The second line can pick a specific post out of several. Look for the second story to finish first and the first story's summary to include its corrected title and both replies. The test queue runs the handler you supply. It skips server registration and scheduling. For real work, pass the queue from the request or job. A separate `app.BeginTx` with a nil queue cannot enqueue work. [The worker tests](jobs/id_test.go) cover failed attempts and upgrades.
+
 ### Test a job without building the web pages
 
 From the repository root run `go -C blog test -count=1 ./app/jobs ./app/models ./app/mailers`. These tests can run while a controller or page is half written. They still need the models and migrations to compile. For a schema change, [regenerate](#check-a-change-before-testing-it) first.
@@ -816,6 +842,10 @@ After repairing the edits, run `go -C blog test -count=1 ./app/controllers -run 
 For an app using `jobs.Cron`, `jobs.OnDemand` or `jobs.Drain`, [back up](#verify-a-backup) and stop writers, including workers. Run the new app’s migration with [`jobs.Schema`](jobs/schema.go) before serving. For the deployed blog run `./blog migrate` with the deployment database. Building the index can block writes. A mail-only app can still start with the previous queue schema.
 
 The migration records `tram:jobs:cron:v2` and builds `_tram_jobs_by_name` in one transaction. If interrupted, let it roll back and retry. If the record and the index disagree, keep scheduled workers stopped. Compare the database to a trusted backup and the [index definition](jobs/schema.go). Restore the correct index and history together before retrying. An index with different text comparison rules can be as expensive as a missing one. Keep the data and the earlier index when switching back to a compatible worker. Check whether that version would [restart a retired schedule](#retire-the-daily-digest).
+
+**Jobs for one record.** The same migration command adds a nullable text column `_tram_jobs.record_id` and records `tram:jobs:id:v1`. Run it before registering these jobs. If a restore loses the column or changes its type, stop and recover the definition, values and migration history together. A worker with only the previous kinds of job can still use the previous schema.
+
+Use a new name when the meaning of a job changes. Stop old producers and [drain their runs](#retire-the-daily-digest). Keep only one definition per name in a server. An earlier build can handle its old runs but leaves new record jobs pending. Before switching back, stop new producers and use `DiscussionDigest.Drain()` and `DiscussionDigest.Remaining(ctx, database)` to finish them. Keep the column. A malformed ID will keep retrying and can prevent a drain from finishing.
 
 From the repository root run the following with `TRAM_TEST_POSTGRES_URL` unset for SQLite, then set to a [disposable PostgreSQL database](#checks).
 
