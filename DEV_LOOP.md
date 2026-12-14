@@ -2282,6 +2282,8 @@ On the same WSL2 setup, all 30 SQLite edits passed on the first run. The first b
 | Blog | 539 / 568 | 609 / 612 | 572 / 586 | 698 / 782 |
 | New app | — | — | 451 / 461 | 458 / 474 |
 
+**One slow controller repair.** On [the first main run](https://github.com/tramhq/tram/actions/runs/49213652392/job/151398947922) after #92, the new app saved its first reply in 4.339 s. The first four controller edits took 424–428 ms. The fifth, repairing the deliberate compile error, failed at 5.556 s. The build accounted for 5.531 s. No action graph was recorded. The slowest view edit took 488 ms. On the [unchanged repeat](https://github.com/tramhq/tram/actions/runs/49213652392/job/151399683730) the first reply took 5.025 s, the repair took 410 ms and the slowest edit took 444 ms. The original build delay remains unexplained.
+
 ## Checking an interrupted title correction
 
 [Pause one editor while the other writes](DECISIONS.md#d140-keep-the-revision-that-supplied-the-old-title). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
