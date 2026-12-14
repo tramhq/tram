@@ -2501,7 +2501,7 @@ go -C blog test -count=1 ./testdata/rails_editor -run InterruptedCorrection
 
 **Recover before claiming ownership.** [MySQL commits around schema changes](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html). Exiting the client after creating a table but before recording its version left the same evidence as an unrelated table with that definition. Reversing [the order](db/migrate.go) as in [job installation](jobs/schema.go) left a committed marker even when creation failed. The marker survived rollback. Before allowing migrations, interrupt each step on a fresh database and an upgrade. Require status, CLI and deployed binary to agree. Preserve unrelated rows. Stop on ambiguous ownership. Matching columns alone cannot justify adopting or dropping a table.
 
-**Let the exercises drive the API.** [Reader selection](db/reader.go) and [snapshots](app/transaction.go) currently treat a negative PostgreSQL check as SQLite. Start with an explicit choice at connection time. Keep engine details out of ordinary app code. Prove schema dumps, isolation, competing workers, pending jobs across restarts and cache invalidation separately. Keep the SQLite start free of server setup.
+**Let the exercises drive the API.** Reader URLs now use an explicit check. [Snapshots](app/transaction.go) still treat a negative PostgreSQL check as SQLite. Carry the engine choice through from connection time. Keep engine details out of ordinary app code. Prove schema dumps, isolation, competing workers, pending jobs across restarts and cache invalidation separately. Keep the SQLite start free of server setup.
 
 **Aurora MySQL remains unverified.** On a real cluster, change the [writer](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Endpoints.Cluster.html) during a post and its queued notification. Check existing and new connections. Reconcile an unknown commit outcome before retrying. Verify one accepted post, its pending work and the reader’s view after recovery. Local MySQL cannot establish this.
 
@@ -2518,6 +2518,10 @@ go -C blog test -count=1 ./testdata/rails_editor -run InterruptedCorrection
 **How far did the same blog get?** On precreated MySQL tables, two adapted [generated models](internal/generate/model.go.tmpl) and a replacement test setup ran the scaffold’s original post and reply tests. Twenty-four writers on eight connections each got their own rows. The insert and read used the same transaction. In a caller’s transaction, ignoring a failed read and returning success committed the insert. Returning the error rolled it back. Regeneration would still undo both model edits. Preserve the controller calls and test both transaction paths before changing the generator.
 
 **Can we just plan a migration first?** On SQLite a [migration callback](db/migrate.go) handled a failed unique index immediately. Replacing the index operation with a stub that returned success took a different Go branch. In a separate MySQL trial, copying and swapping a parent table hid an intervening write, reused a deleted ID and left replies referencing the old table. One `ALTER` adding a column and index preserved the data. Keep that narrower option open. It still leaves a separate commit for history.
+
+### Recognize an unsupported database URL
+
+The same Rails address led [status](db/status.go) to ask for a supported source, [the reader](db/reader.go) to ask for a filename and [migration](db/output.go) to warn about SQLite files. [Choose once by scheme](db/db.go) before inspecting any SQLite path. Recognize `mysql://` and `mysql2://` so the [diagnostic](REFERENCE.md#check-a-database-url) can name the missing support. Omit the input from that message. A single colon can be part of [a real filename](db/db_test.go). Do not guess the engine from a word like `mysql` in the name.
 
 ## D148. Accept a job without a recurring schedule
 

@@ -357,6 +357,18 @@ go -C blog test -count=1 ./app/models/monthly -run '^TestArchiveRead$' -v -archi
 
 The second command adds 25,000 stories on March 1 and 375,000 in April behind a 42-story February. PostgreSQL returns up to 21 summaries. SQLite checks dates one at a time, stops after finding a 21st match and reads up to 20 summaries. Replaying the first SQLite query in full shows how many candidate dates it can return. Check both plans. [A short page can still take a long scan](DECISIONS.md#d137-page-the-website-and-export-the-whole-month).
 
+### Check a database URL
+
+Tram accepts a SQLite filename or a PostgreSQL URL beginning with `postgres://` or `postgresql://`. A Rails URL beginning with `mysql2://` and a `mysql://` URL both stop with `MySQL is not yet supported`. Keep the database and its writes with the original app. The [MySQL exercises](internal/check/testdata/mysql/) run on disposable data.
+
+To check this from the repository root with a made-up address, run
+
+```sh
+DATABASE_URL=mysql2://localhost/tram_demo go -C blog tool tram db:status
+```
+
+Expect a nonzero exit and the MySQL message without the address. Check with the version your app uses. An older build can report a SQLite path problem instead.
+
 ### Select the right SQLite file
 
 Use an ordinary filename in an existing directory. Check the resolved path and a known record on a disposable copy first. For a new database, only the final file can be missing. The [reader](db/reader.go) requires an existing regular file. The writer can create a file. Both reject a dangling final link and nonregular files.

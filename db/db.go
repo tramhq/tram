@@ -69,8 +69,21 @@ func Collect[T any](rows *sql.Rows, scan func(Scanner) (T, error)) ([]T, error) 
 
 const defaultDatabase = "tram.sqlite3"
 
-func postgresURL(name string) bool {
-	return strings.HasPrefix(name, "postgres://") || strings.HasPrefix(name, "postgresql://")
+func databaseDriver(name string) (string, error) {
+	scheme, _, ok := strings.Cut(name, "://")
+	if !ok {
+		return "sqlite", nil
+	}
+	// Never include connection details or an unrecognized scheme in errors.
+	const supported = " Expected a SQLite filename or PostgreSQL URL"
+	switch scheme {
+	case "postgres", "postgresql":
+		return "postgres", nil
+	case "mysql", "mysql2":
+		return "", errors.New("MySQL is not yet supported." + supported)
+	default:
+		return "", errors.New("unsupported database URL." + supported)
+	}
 }
 
 var errSQLiteFile = errors.New("cannot open SQLite file. Check the filename and parent directory")
@@ -105,13 +118,14 @@ func Open(ctx context.Context, name string) (*Database, error) {
 	if name == "" {
 		name = defaultDatabase
 	}
-	driver := "sqlite"
-	switch {
-	case postgresURL(name):
-		driver = "postgres"
-	case strings.Contains(name, "://") || strings.Contains(name, "?"):
-		return nil, errors.New("expected a SQLite filename or PostgreSQL URL")
-	default:
+	driver, err := databaseDriver(name)
+	if err != nil {
+		return nil, err
+	}
+	if driver == "sqlite" {
+		if strings.Contains(name, "?") {
+			return nil, errors.New("expected a SQLite filename or PostgreSQL URL")
+		}
 		if name != ":memory:" && !strings.HasPrefix(name, "file:") {
 			if _, err := sqliteFile(name); err != nil {
 				return nil, err

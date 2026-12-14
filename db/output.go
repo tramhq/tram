@@ -19,14 +19,19 @@ var (
 
 // Check before Open can create a database or recover a journal.
 func checkMigrationPaths(path, name string) error {
-	switch {
-	case postgresURL(name), name == ":memory:":
-		return checkDumpFile(path)
-	case name == "":
-		name = defaultDatabase
-	case strings.HasPrefix(name, "file:"):
+	if strings.HasPrefix(name, "file:") {
 		// SQLite interprets URI escapes and fragments before opening.
 		return errSQLiteURI
+	}
+	driver, err := databaseDriver(name)
+	if err != nil {
+		return err
+	}
+	if driver == "postgres" || name == ":memory:" {
+		return checkDumpFile(path)
+	}
+	if name == "" {
+		name = defaultDatabase
 	}
 	info, err := sqliteFile(name)
 	if err != nil {
