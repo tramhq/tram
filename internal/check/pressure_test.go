@@ -24,3 +24,17 @@ func TestBackfillNeedsFinishedTrial(t *testing.T) {
 		t.Fatal("rejected completed trial")
 	}
 }
+
+func TestTakeoverNeedsFinishedTrial(t *testing.T) {
+	const name = "TestMailTakeover"
+	const pass = "\n--- PASS: TestMailTakeover (62.00s)\n"
+	const count = "verified Busy/Quiet replies=1/1 DATA=2/1 accepted=2/1 pending=0"
+	for _, log := range []string{"", pass, count, count + "\n--- SKIP: TestMailTakeover (0.00s)\n", count + "\n--- PASS: TestReplyPressure (62.00s)\n"} {
+		if pressureFinished(name, log) {
+			t.Fatalf("accepted incomplete trial %q", log)
+		}
+	}
+	if !pressureFinished(name, count+pass) {
+		t.Fatal("rejected completed trial")
+	}
+}

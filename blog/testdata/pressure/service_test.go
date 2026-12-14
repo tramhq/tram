@@ -76,14 +76,17 @@ type comment struct {
 	Body string
 }
 
+type claim struct{ ID, Attempt, Due int64 }
+
 type snapshot struct {
-	Comments          map[string][]comment
-	Before, After     sql.DBStats
-	Replies, Pending  map[string]int
-	Attempt, Due, Now int64
-	OtherClaims       int
-	HeapBytes         uint64
-	Goroutines        int
+	claim            // the interrupted Busy message
+	Comments         map[string][]comment
+	Before, After    sql.DBStats
+	Replies, Pending map[string]int
+	Now              int64
+	OtherClaims      []claim
+	HeapBytes        uint64
+	Goroutines       int
 }
 
 func TestService(t *testing.T) {
@@ -114,7 +117,7 @@ func TestService(t *testing.T) {
 		rows, err := d.QueryContext(r.Context(), `
 			SELECT false, p.title, c.body, '', '', '', 0, 0, `+now+`, c.id AS reply_id FROM comments c LEFT JOIN posts p ON p.id=c.post_id
 			UNION ALL
-			SELECT true, queue, body, sender, recipient, subject, attempts, available_at, `+now+`, 0 FROM _tram_mail ORDER BY reply_id`)
+			SELECT true, queue, body, sender, recipient, subject, attempts, available_at, `+now+`, id FROM _tram_mail ORDER BY reply_id`)
 		if err != nil {
 			http.Error(w, "cannot read replies and queue", 500)
 			return
@@ -139,15 +142,22 @@ func TestService(t *testing.T) {
 			}
 			s.Pending[body]++
 			if body != held && (attempts != 0 || due > s.Now) {
-				s.OtherClaims++
+				s.OtherClaims = append(s.OtherClaims, claim{id, attempts, due})
 			}
 			if body == held {
-				s.Attempt, s.Due = attempts, due
+				s.claim = claim{id, attempts, due}
 			}
 		}
 		if err := rows.Err(); err != nil {
 			http.Error(w, "cannot read replies and queue", 500)
 			return
+		}
+		// Bracket the first claim even when the fixture has no replies yet.
+		if s.Now == 0 {
+			if err := d.QueryRowContext(r.Context(), "SELECT "+now).Scan(&s.Now); err != nil {
+				http.Error(w, "cannot read database time", 500)
+				return
+			}
 		}
 		s.After = d.Stats()
 		var mem runtime.MemStats

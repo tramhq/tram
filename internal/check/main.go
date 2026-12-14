@@ -81,6 +81,8 @@ func run() error {
 			err = inBlog(ctx, pressure("TestReplyPressure"))
 		case "backfill":
 			err = inBlog(ctx, pressure("backfill"))
+		case "takeover":
+			err = inBlog(ctx, pressure("TestMailTakeover"))
 		case "burst":
 			err = inBlog(ctx, pressure("TestMailBurst"))
 		case "notifications":

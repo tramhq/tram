@@ -31,6 +31,11 @@ func receive(t *testing.T, listener *net.TCPListener, deadline time.Time) transf
 	check(t, listener.SetDeadline(deadline))
 	c, err := listener.Accept()
 	check(t, err)
+	return readTransfer(t, c, deadline)
+}
+
+func readTransfer(t *testing.T, c net.Conn, deadline time.Time) transfer {
+	t.Helper()
 	t.Cleanup(func() { c.Close() })
 	check(t, c.SetDeadline(deadline))
 	p := textproto.NewConn(c)
@@ -61,7 +66,9 @@ func receive(t *testing.T, listener *net.TCPListener, deadline time.Time) transf
 	return transfer{p, c, strings.TrimSuffix(string(b), "\n")}
 }
 
-func (x transfer) accept(t *testing.T) {
+// QUIT shows the sender heard the relay accept DATA. The worker still
+// waits for 221 before it can record completion in the database.
+func (x transfer) acknowledge(t *testing.T) {
 	t.Helper()
 	check(t, x.PrintfLine("250 ok"))
 	line, err := x.ReadLine()
@@ -69,6 +76,11 @@ func (x transfer) accept(t *testing.T) {
 	if line != "QUIT" {
 		t.Fatalf("expected QUIT, got %q", line)
 	}
+}
+
+func (x transfer) accept(t *testing.T) {
+	t.Helper()
+	x.acknowledge(t)
 	check(t, x.PrintfLine("221 bye"))
 	x.Close()
 }
@@ -77,12 +89,12 @@ func (x transfer) accept(t *testing.T) {
 func (x transfer) interrupt(t *testing.T, kill func()) {
 	check(t, x.socket.SetReadDeadline(time.Now().Add(time.Millisecond)))
 	if _, err := x.ReadLine(); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("SMTP did not stay open through the burst: %v", err)
+		t.Fatalf("SMTP did not stay open until process loss: %v", err)
 	}
 	kill()
 	check(t, x.socket.SetReadDeadline(time.Now().Add(2*time.Second)))
 	if line, err := x.ReadLine(); err != io.EOF {
-		t.Fatalf("expected sender disconnect before acceptance, got %q %v", line, err)
+		t.Fatalf("expected sender disconnect on process loss, got %q %v", line, err)
 	}
 	x.Close()
 }

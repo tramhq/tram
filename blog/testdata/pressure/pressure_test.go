@@ -73,6 +73,16 @@ func displayed(t *testing.T, page, heading string) []string {
 	return bodies
 }
 
+func submit(t *testing.T, base, path string, form url.Values) {
+	t.Helper()
+	res, err := guest.PostForm(base+path+"/comments", form)
+	check(t, err)
+	res.Body.Close()
+	if res.StatusCode != 303 || res.Header.Get("Location") != path {
+		t.Fatalf("POST %s: %s redirect %q", form.Get("body"), res.Status, res.Header.Get("Location"))
+	}
+}
+
 func reply(t *testing.T, base, msg string, all map[string]int) trip {
 	title, body, _ := strings.Cut(msg, "\n\n")
 	path := paths[title]
@@ -89,12 +99,7 @@ func reply(t *testing.T, base, msg string, all map[string]int) trip {
 		x.beforeClaim = inspect(t, base).Now
 	}
 	x.post = time.Now()
-	res, err := guest.PostForm(base+path+"/comments", url.Values{"body": {body}})
-	check(t, err)
-	res.Body.Close()
-	if res.StatusCode != 303 || res.Header.Get("Location") != path {
-		t.Fatalf("POST %s: %s redirect %q", body, res.Status, res.Header.Get("Location"))
-	}
+	submit(t, base, path, url.Values{"body": {body}})
 	x.redirect = time.Now()
 	page = get(t, base+path)
 	x.end = time.Now()
@@ -264,8 +269,8 @@ func (before *snapshot) report(t *testing.T, base, phase string, all, pending ma
 		time.Sleep(10 * time.Millisecond)
 		s = inspect(t, base)
 	}
-	if s.OtherClaims != 0 || !maps.Equal(s.Replies, all) || !maps.Equal(s.Pending, pending) {
-		t.Fatalf("%s got replies %v pending %v other claims %d, want %v and %v", phase, s.Replies, s.Pending, s.OtherClaims, all, pending)
+	if len(s.OtherClaims) != 0 || !maps.Equal(s.Replies, all) || !maps.Equal(s.Pending, pending) {
+		t.Fatalf("%s got replies %v pending %v other claims %v, want %v and %v", phase, s.Replies, s.Pending, s.OtherClaims, all, pending)
 	}
 	t.Logf("%s replies=%d pending=%d pool waits=%d duration=%s cap=%d heap=%d KiB goroutines=%d", phase, len(s.Replies), len(s.Pending), load.WaitCount-before.After.WaitCount, load.WaitDuration-before.After.WaitDuration, load.MaxOpenConnections, s.HeapBytes/1024, s.Goroutines)
 	*before = s
