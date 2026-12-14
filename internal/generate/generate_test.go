@@ -139,6 +139,15 @@ func TestIdempotentAndRelocatable(t *testing.T) {
 
 func TestCheckDrift(t *testing.T) {
 	dir := copyBlog(t)
+	const router = "internal/router/router_gen.go"
+	submitted := seedSnapshot(t, dir)
+	routes := strings.Replace(submitted["config/routes.go"], `"byline",`, "", 1)
+	if routes == submitted["config/routes.go"] || !strings.Contains(submitted[router], `"byline"`) {
+		t.Fatal("expected the blog to permit and bind byline")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config/routes.go"), []byte(routes), 0644); err != nil {
+		t.Fatal(err)
+	}
 	model := filepath.Join(dir, "app/models/post_gen.go")
 	if err := os.WriteFile(model, []byte(header+"package models\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -168,6 +177,7 @@ func TestCheckDrift(t *testing.T) {
 	const want = `generated files are out of date
 update app/models/post_gen.go
 remove app/views/posts/show_gen.go
+update internal/router/router_gen.go
 create routes/paths_gen.go
 run go tool tram generate`
 	if err := check(); err == nil || err.Error() != want {
@@ -181,5 +191,9 @@ run go tool tram generate`
 	}
 	if err := check(); err != nil {
 		t.Fatalf("after repair: %v", err)
+	}
+	repaired := seedSnapshot(t, dir)[router]
+	if !strings.Contains(repaired, `"reading_minutes"`) || strings.Contains(repaired, `"byline"`) {
+		t.Fatal("expected the regenerated router to bind reading_minutes and omit byline")
 	}
 }

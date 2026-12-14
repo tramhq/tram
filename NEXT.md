@@ -10,19 +10,22 @@
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). [Alternate between two discussions](REFERENCE.md#alternate-between-two-discussions). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Read a cancellation](REFERENCE.md#read-a-cancellation-in-the-server-log) and [upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs). [Queue work for one post](REFERENCE.md#queue-work-for-one-post), [start a second worker](REFERENCE.md#start-another-copy-during-a-job) and [read while replies wait](REFERENCE.md#read-a-story-while-replies-wait). After a restore, [retry a reply](REFERENCE.md#retry-an-accepted-reply-after-a-restore) and [save a second story](REFERENCE.md#save-a-second-story-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [keep an invoice link](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit), [save the next invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). [Read replies after a commenter leaves](internal/check/testdata/mysql/#read-replies-after-a-commenter-leaves). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Check which fields the built app accepts](#try-next). |
+| Next | [Check what a scaffold actually saved](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can the next maintainer tell which fields the built app actually accepts? From the repository root run
+Does the first controller test catch two fields changing places? With [Tram installed](REFERENCE.md#start-from-an-empty-directory), use an empty directory and the default SQLite database.
 
 ```sh
-go -C blog tool tram generate --check
+tram new journal
+cd journal
+go tool tram generate scaffold Post title:string summary:string body:text reading_minutes:integer
+go tool tram db:migrate
+go tool tram test
 ```
 
-Expect no output. In a disposable copy, remove `byline` from the `posts` route’s `Permit` in [config/routes.go](blog/config/routes.go). The same command should now name the router. Compare the [list of routes](REFERENCE.md#find-the-action-behind-a-url), a plain Go build and a real submission before and after regeneration. Try the app’s own test command too. Reject a check that passes by quietly changing the submitted code.
-
+Expect the new post test to pass. In the controller, swap the summary and body values before saving. Run the tests again. If they still pass, read the stored values and compare how much code the next maintainer would have to change to catch the mistake. Keep [the one-field reply](README.md) easy to read.
 ## Which app goes where
 
 * Keep the [blog](blog/) in its own module beside the framework and CLI. Change the app, generator and check together. For a [maintainer trial](AGENTS.md#how-i-run-tram), give a fresh reader the app, [its guide](blog/README.md), a feature request and the pinned dependency.
