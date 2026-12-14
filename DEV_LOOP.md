@@ -2567,6 +2567,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Change a model](REFERENCE.md#change-a-date-and-a-validation-rule) | 524 / 538 | 617 / 634 | 563 / 576 | 623 / 634 | 430 / 442 | 449 / 459 | 3.883 s |
 | [Find an extra model](REFERENCE.md#recover-a-model-after-a-partial-restore) | 514 / 527 | 605 / 618 | 547 / 559 | 634 / 643 | 436 / 456 | 454 / 474 | 3.860 s |
 | [Time the Go command](DECISIONS.md#trace-a-running-build) | 536 / 548 | 616 / 627 | 566 / 579 | 660 / 674 | 448 / 456 | 447 / 449 | 3.741 s |
+| [Follow a new reply](README.md#what-an-app-looks-like) | 522 / 542 | 611 / 625 | 550 / 558 | 632 / 639 | 438 / 464 | 451 / 463 | 3.885 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
