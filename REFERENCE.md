@@ -1049,6 +1049,19 @@ go -C blog tool tram generate --check --help
 
 The second command explains when to start a [reader](#start-a-reader). The third explains the drift check. Drop `-C blog` inside your own app. With an installed CLI, use `tram --help`. Add `--help` or `-h` immediately after a command or generator name, before any app name or fields. These requests run the tool without building, serving, migrating or regenerating the app. [D102](DECISIONS.md#d102-find-the-right-command-in-a-broken-app) covers the matching rules.
 
+### Run a command from a subdirectory
+
+From the repository root, try both commands below.
+
+```sh
+go -C blog/app/controllers tool tram db:status
+go -C blog tool tram routes
+```
+
+Expect the first to stop with `go.mod: file does not exist`. Go found the tool, but the current folder is missing the app’s `go.mod`. The second lists routes from the app root.
+
+In your app, check `go env GOMOD GOWORK`. From `app/controllers`, use `go -C ../.. tool tram routes` if that is the root you intended. Check `DATABASE_URL` before running a database command. A relative SQLite path starts in the folder where the command runs. If an [older tool](DECISIONS.md#d163-run-app-commands-from-the-module-root) already ran a migration in another folder, check both databases before retrying. A failed command can still have applied a migration.
+
 ### Find the action behind a URL
 
 From the repository root, run `go -C blog tool tram routes`. In your own app, run `go tool tram routes` from the directory with `go.mod`. Try it right after a scaffold, before the first migration. Look for these entries in the blog.
