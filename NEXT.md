@@ -5,22 +5,22 @@
 | Journey | What you can try on main |
 | --- | --- |
 | First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
-| Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [change a form](REFERENCE.md#give-a-form-its-own-fields), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
+| Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [start a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep a choice explicit across a form change](#try-next). |
-| Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
+| Next | [Keep a shared headline rule quick to change in a large app](#try-next). |
+| Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-How can a musician choose zero beats without an older form making that decision for them? From the repository root run
+Two editions need the same headline rule. Can the next maintainer change it once without rebuilding unrelated views? From the repository root, with other builds stopped and both database variables unset, run
 
 ```sh
-go test -count=1 -v ./internal/project -run '^TestInvoiceWorkflow$'
+go run ./internal/check modelgrowth
 ```
 
-Look for a passing invoice workflow. Its [amount tests](internal/project/invoice_test.go) require a value, including when zero is valid. [Add an integer](REFERENCE.md#store-a-whole-number) to an existing table. Can the new form require an answer while older writers keep saving? Submit an old form to the new server and try the reverse after switching back. Check both what got stored and what the next reader sees.
+Expect the [date and title changes](REFERENCE.md#change-a-date-and-a-validation-rule) to appear in the HTTP responses. Expect a nonzero exit if any save takes a second. [Both edits missed at 64 and 128 resources](DEV_LOOP.md#timing-two-model-edits). Try a shared rule in ordinary Go. Keep the existing scaffold working and check the headline in both editions, including a rejected title. Count the app files a maintainer must change, what recompiles and the work to switch back.
 
 ## Which app goes where
 

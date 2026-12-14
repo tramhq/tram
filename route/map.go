@@ -11,11 +11,13 @@ type Resource struct {
 	Only    Actions
 	// Form makes Create use controller params even if a table shares the name.
 	// Permit selects string fields. An empty list omits the params argument.
-	Form        bool
-	Permit      []string // request body fields accepted by Create
-	Path        string   // explicit Show path, e.g. "/{year}/posts/{id}.md" (extension required when present)
-	HTMLAliases bool     // also serve the path with .html, / or .html/
-	Root        bool     // redirect GET / to this top-level collection's index
+	Form bool
+	// Permit selects the body fields Tram binds to Create’s parameters.
+	// Context.Form still returns the full form.
+	Permit      []string
+	Path        string // explicit Show path, e.g. "/{year}/posts/{id}.md" (extension required when present)
+	HTMLAliases bool   // also serve the path with .html, / or .html/
+	Root        bool   // redirect GET / to this top-level collection's index
 }
 
 type Actions uint8

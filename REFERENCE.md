@@ -1397,6 +1397,36 @@ An author can give a post a reading time. Leave it blank to hide the estimate. F
 
 The server reads a single signed decimal from the form body, including an optional leading `+` or `-`. It rejects fractions, exponents, spaces, repeated values and numbers outside −9223372036854775808 to 9223372036854775807. Only a field with a zero default accepts missing or empty input as zero. [D79](DECISIONS.md#d79-let-an-editor-supply-a-reading-time) describes migration retries, older forms and the browser check.
 
+### Check a form across a deployment
+
+An earlier app accepted cues by label. A musician can now confirm the exact shift in beats. Zero means play on the beat. Run from the repository root on SQLite and again with a [disposable PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v ./db -run '^TestIntegerMigration$'
+go test -count=1 -v ./internal/project -run '^TestOpenForm$'
+```
+
+The [first test](db/integer_test.go) uses the same old insert before and after adding a column. The [second](internal/project/open_form_test.go) generates a fresh app and simulates an older writer. Compare the [stored values](internal/project/testdata/cues/timed_cues_test.go) after posting a label with each of these inputs.
+
+| POST | Missing or blank beats | `0` | Signed number |
+| --- | --- | --- | --- |
+| `/shifts`, required in a new table | 400 | Save 0 | Save the number |
+| `/cues`, added with `AddInteger` | Save 0 | Save 0 | Save an estimate |
+| `/timed_cues`, explicit choice | 400 | Confirm 0 | Confirm the number |
+
+For the first two, the model route reads permitted fields before calling the scaffold’s `Create`. The third [action](internal/project/testdata/cues/timed_cues.go) uses `Form: true` and reads the body itself.
+
+```go
+beats, err := ctx.FormInt64(form, "beats", false)
+if err != nil {
+    return err
+}
+```
+
+In a disposable checkout change `false` to `true` there. Rerun the second command. The app still builds. Expect the test to get 303 instead of 400 for a missing answer. Change it back. A controller reading `ctx.Form()` sees the full body regardless of `Permit`. Set `Confirmed` on the server only after checking the answer.
+
+The test runs one version. Also try [both builds](DECISIONS.md#d193-keep-an-open-form-from-deciding-for-the-user) with the same upgraded database. An old server can ignore a new field and report success. When a form queues a job, check what each submission did even after the queue empties. Before exposing the new form, check every server that might accept it, including the rollback version.
+
 ### Store a true or false value
 
 For a setting on existing records, add a [migration](blog/db/migrate/2026121203_add_replies_closed.go).

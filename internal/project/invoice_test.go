@@ -14,12 +14,19 @@ import (
 	"github.com/tramhq/tram/internal/testdb"
 )
 
-func TestInvoiceWorkflow(t *testing.T) {
+type workflow struct {
+	run, tram func(...string) string
+	read      func(string) string
+	write     func(string, string)
+}
+
+func newWorkflow(t *testing.T, name string) workflow {
+	t.Helper()
 	parent := t.TempDir()
-	if err := New(t.Context(), parent, "billing_app"); err != nil {
+	if err := New(t.Context(), parent, name); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(parent, "billing_app")
+	dir := filepath.Join(parent, name)
 	database := testdb.URL(t)
 	run := func(args ...string) string {
 		t.Helper()
@@ -54,6 +61,12 @@ func TestInvoiceWorkflow(t *testing.T) {
 		}
 	}
 
+	return workflow{run, tram, read, write}
+}
+
+func TestInvoiceWorkflow(t *testing.T) {
+	app := newWorkflow(t, "billing_app")
+	run, tram, read, write := app.run, app.tram, app.read, app.write
 	tram("generate", "scaffold", "Account", "name:string")
 	tram("generate", "scaffold", "Invoice", "account:references", "amount_cents:integer", "status:string")
 	const accountFixture = "apptest/account_fixtures.go"
