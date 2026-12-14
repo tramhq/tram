@@ -57,3 +57,20 @@ A maintainer extended the [account example](../../../../blog/README.md#add-a-fea
 The second account has only a paid invoice, the third has one open invoice and the last has none. Check the IDs in order, every count and the final bytes and account of each invoice. Moving the paid invoice from the second account to the last keeps every count correct while losing the original case.
 
 Only the last row matched the generated application on SQLite and PostgreSQL in this trial. MySQL’s two binary collations differ on [trailing spaces](https://dev.mysql.com/doc/refman/8.4/en/charset-binary-collations.html). The MySQL test uses hand-written tables and a `VARCHAR(255)` status. It does not prescribe how to compare titles, names or columns inherited from Rails.
+
+## Publish while two jobs are running
+
+Use the [same Go and server setup](#interrupt-a-migration-and-save-a-reply). From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run Jobs .
+```
+
+[Two workers](jobs_test.go) hold separate runs of `editor_digest` at InnoDB’s default repeatable read isolation. Each has started its own transaction. An editor publishes a post, clears the draft and adds a notification to the same queue. Look for both cases to pass.
+
+* In `by_name`, the test forces a scan of the index that orders the queue by job name. Publishing with `reader_notice` succeeds. Publishing with `author_notice` reaches the one-second lock wait limit. The post is still visible inside the failed transaction. Roll it back. Check the draft, posts and pending work outside the publication transaction.
+* In `by_id`, both workers know which existing row to take. Both publications must commit while the workers hold their rows.
+
+In both cases finish the second job and roll back the first. Require the first to be ready again at attempt zero. Retry the blocked publication after releasing the workers. Require exactly one post for each author and one pending job for each notice name.
+
+Releasing the second worker’s lock too early used to pass. The test now verifies that both job rows exist and remain locked before each publication that overlaps the claims. It does not choose candidate IDs, prove fair scheduling or test a running Tram worker.
