@@ -54,6 +54,59 @@ type Scanner interface {
 	Scan(...any) error
 }
 
+// Collect scans the remaining rows and closes them. An empty result gives
+// a nil slice. Check the error before using the records. An iteration error
+// can leave you with only part of the result.
+//
+// For the Account and Invoice scaffolds, add app/models/invoice_page.go.
+// Follow All in app/models/invoice_gen.go for the account key, column list
+// and matching scanner. Leave the generated file alone.
+//
+//	package models
+//
+//	import (
+//		"strconv"
+//
+//		"github.com/tramhq/tram/db"
+//	)
+//
+//	func (q InvoiceQuery) Page(ctx db.Context, before int64) ([]Invoice, int64, error) {
+//		const size = 20
+//		query := "SELECT " + invoiceProjection + " FROM invoices WHERE account_id = $1"
+//		args := []any{q.accountID}
+//		if before != 0 {
+//			query += " AND id < $2"
+//			args = append(args, before)
+//		}
+//		query += " ORDER BY id DESC LIMIT " + strconv.Itoa(size+1)
+//		rows, err := ctx.DB().QueryContext(ctx, query, args...)
+//		if err != nil {
+//			return nil, 0, err
+//		}
+//		items, err := db.Collect(rows, readInvoiceProjection)
+//		if err != nil {
+//			return nil, 0, err
+//		}
+//		if len(items) > size {
+//			return items[:size], items[size-1].ID, nil
+//		}
+//		return items, 0, nil
+//	}
+//
+// After checking access to the account, read the first page.
+//
+//	items, older, err := account.Invoices().Page(ctx, 0)
+//
+// Check err. Show an older link only when older is nonzero. Pass that last
+// displayed ID as the before argument on the same account.
+//
+// This example assumes positive IDs. The highest IDs come first. Commit
+// order can differ. Changing an invoice’s account or status can move it
+// into or out of a filtered list between reads.
+//
+// Apply any status filter in SQL before the limit. Check the query plan on
+// your data. In a test, create 21 invoices. Expect 20 on the first page and
+// just the oldest on the second even if you insert another between reads.
 func Collect[T any](rows *sql.Rows, scan func(Scanner) (T, error)) ([]T, error) {
 	defer rows.Close()
 	var records []T
