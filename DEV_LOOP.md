@@ -2551,6 +2551,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Find an older invoice](DECISIONS.md#d160-read-one-page-of-invoices) | 530 / 560 | 597 / 606 | 544 / 554 | 629 / 642 | 434 / 464 | 453 / 459 | 3.754 s |
 | [Check a Rails invoice number](DECISIONS.md#d161-keep-the-original-invoice-number) | 510 / 519 | 595 / 599 | 539 / 560 | 603 / 618 | 433 / 451 | 436 / 442 | 3.716 s |
 | [Restore both readers’ stories](DECISIONS.md#d162-save-a-second-story-after-a-restore) | 531 / 543 | 595 / 609 | 553 / 558 | 609 / 639 | 437 / 441 | 448 / 471 | 3.798 s |
+| [Run from the app root](DECISIONS.md#d163-run-app-commands-from-the-module-root) | 510 / 518 | 594 / 601 | 548 / 559 | 635 / 637 | 440 / 450 | 457 / 474 | 3.787 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 

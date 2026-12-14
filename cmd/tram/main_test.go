@@ -414,4 +414,47 @@ func TestRoutes(t *testing.T) {
 	if err := run(t.Context(), []string{"routes", "posts"}); !errors.Is(err, usage) || !strings.Contains(err.Error(), "routes") {
 		t.Fatalf("expected usage including routes for extra arguments, got %v", err)
 	}
+	if err := os.Mkdir("config", 0755); err != nil {
+		t.Fatal(err)
+	}
+	const declaration = `package config
+import "github.com/tramhq/tram/route"
+var Routes = route.Map{{Name:"pages", Root:true, Only:route.Index}}
+`
+	if err := os.WriteFile("config/routes.go", []byte(declaration), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t.Context(), []string{"routes"}); err != nil {
+		t.Fatalf("routes with only config/routes.go: %v", err)
+	}
+}
+
+func TestOutsideAppRoot(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ADDR", "invalid")
+	t.Setenv("DATABASE_URL", "private.sqlite3")
+	for _, command := range []string{
+		"routes", "dev", "test", "generate", "generate --check", "generate dockerfile",
+		"generate scaffold Private title:string", "generate migration add posts private:integer",
+		"generate auth", "generate auth --keep-custom-startup", "db:status", "db:migrate",
+	} {
+		err := run(t.Context(), strings.Fields(command))
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: expected missing file, got %v", command, err)
+			continue
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "go.mod") || !strings.Contains(msg, "app folder") ||
+			!strings.Contains(msg, "go tool tram ") || strings.Contains(msg, "restore cmd/migrate") ||
+			strings.Contains(strings.ToLower(msg), "private") {
+			t.Errorf("%s: expected app folder advice, got %v", command, err)
+		}
+		if strings.HasPrefix(command, "db:") && (!strings.Contains(msg, "DATABASE_URL") ||
+			!strings.Contains(msg, "go tool tram "+command)) {
+			t.Errorf("%s: expected database advice, got %v", command, err)
+		}
+	}
+	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+		t.Fatalf("unexpected files after refusal: %v (%v)", files, err)
+	}
 }

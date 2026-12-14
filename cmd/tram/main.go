@@ -60,7 +60,7 @@ func run(ctx context.Context, args []string) error {
 		if len(args) != 2 && !keep {
 			return usage
 		}
-		if err := requireMigrationCommand(); err != nil {
+		if err := requireMigrationCommand(args[0]); err != nil {
 			return err
 		}
 		result, err := generate.Auth(ctx, ".", keep)
@@ -91,9 +91,15 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		return nil
 	}
 	if len(args) == 2 && args[0] == "generate" && args[1] == "--check" {
+		if err := requireAppRoot(args[0]); err != nil {
+			return err
+		}
 		return generate.Check(ctx, ".")
 	}
 	if len(args) == 2 && args[0] == "generate" && args[1] == "dockerfile" {
+		if err := requireAppRoot(args[0]); err != nil {
+			return err
+		}
 		if err := generate.Dockerfile(ctx, "."); err != nil {
 			return err
 		}
@@ -102,7 +108,7 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		return nil
 	}
 	if len(args) == 5 && args[0] == "generate" && args[1] == "migration" && args[2] == "add" {
-		if err := requireMigrationCommand(); err != nil {
+		if err := requireMigrationCommand(args[0]); err != nil {
 			return err
 		}
 		path, err := generate.AddColumn(ctx, ".", args[3], args[4], registeredVersions)
@@ -113,7 +119,7 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		return err
 	}
 	if len(args) >= 3 && args[0] == "generate" && args[1] == "scaffold" {
-		if err := requireMigrationCommand(); err != nil {
+		if err := requireMigrationCommand(args[0]); err != nil {
 			return err
 		}
 		files, err := generate.Scaffold(ctx, ".", args[2], args[3:], registeredVersions)
@@ -132,8 +138,18 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 	}
 	switch args[0] {
 	case "routes":
-		return generate.ListRoutes(ctx, ".", os.Stdout)
+		// A route declaration alone is enough, even without a module.
+		err := generate.ListRoutes(ctx, ".", os.Stdout)
+		if errors.Is(err, os.ErrNotExist) {
+			if _, modErr := os.Stat("go.mod"); errors.Is(modErr, os.ErrNotExist) {
+				return fmt.Errorf("%w. Run go tool tram routes from the app folder containing go.mod", err)
+			}
+		}
+		return err
 	case "dev":
+		if err := requireAppRoot(args[0]); err != nil {
+			return err
+		}
 		// A controlling process can close its pipe to stop dev, including on
 		// Windows. A terminal or a redirected file has no such meaning.
 		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeNamedPipe != 0 {
@@ -147,14 +163,17 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		}
 		return dev.Run(ctx, ".", os.Getenv("ADDR"))
 	case "generate":
+		if err := requireAppRoot(args[0]); err != nil {
+			return err
+		}
 		return generate.Run(ctx, ".")
 	case "db:status":
-		if err := requireMigrationCommand(); err != nil {
+		if err := requireMigrationCommand(args[0]); err != nil {
 			return err
 		}
 		return migrationStatus(ctx)
 	case "db:migrate":
-		if err := requireMigrationCommand(); err != nil {
+		if err := requireMigrationCommand(args[0]); err != nil {
 			return err
 		}
 		// Only the migration entry point must build. Even a no-op refreshes
@@ -173,6 +192,9 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		}
 		return nil
 	case "test":
+		if err := requireAppRoot(args[0]); err != nil {
+			return err
+		}
 		if err := generate.Run(ctx, "."); err != nil {
 			return err
 		}
@@ -182,8 +204,41 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 	}
 }
 
-// Check the package directory only. Its Go files may be renamed or broken.
-func requireMigrationCommand() error {
+// Go can find the enclosing module from a subdirectory. Tram's file names
+// and relative database paths are resolved from the current directory.
+func requireAppRoot(command string) error {
+	stat := os.Stat
+	if command == "db:migrate" {
+		// Regeneration reads go.mod through os.Root. Reject a link it cannot
+		// follow before running the migration, while status can still work.
+		root, err := os.OpenRoot(".")
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		stat = root.Stat
+	}
+	info, err := stat("go.mod")
+	if errors.Is(err, os.ErrNotExist) {
+		if command == "db:migrate" || command == "db:status" {
+			return fmt.Errorf("go.mod: %w. In the app folder containing go.mod, check DATABASE_URL, then run go tool tram %s. Relative paths start there", os.ErrNotExist, command)
+		}
+		return fmt.Errorf("%w. Run go tool tram --help from the app folder containing go.mod", err)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected go.mod to be a regular file")
+	}
+	return nil
+}
+
+func requireMigrationCommand(command string) error {
+	if err := requireAppRoot(command); err != nil {
+		return err
+	}
+	// Check the package directory only. Its Go files may be renamed or broken.
 	info, err := os.Stat("cmd/migrate")
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%w. Readers skip this command. If this app owns its schema, restore cmd/migrate", err)

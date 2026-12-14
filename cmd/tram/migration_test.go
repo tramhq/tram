@@ -13,6 +13,9 @@ import (
 
 func TestMissingMigrationCommand(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := os.WriteFile("go.mod", []byte("module example.com/news\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"db:status"},
 		{"db:migrate"},
@@ -27,20 +30,23 @@ func TestMissingMigrationCommand(t *testing.T) {
 			t.Errorf("%v: expected reader and recovery advice, got %v", args, err)
 		}
 	}
-	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+	if files, err := os.ReadDir("."); err != nil || len(files) != 1 || files[0].Name() != "go.mod" {
 		t.Fatalf("unexpected files after refusal: %v (%v)", files, err)
 	}
 }
 
 func TestCustomMigrationCommand(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := os.WriteFile("go.mod", []byte("module example.com/news\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll("cmd/migrate", 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile("cmd/migrate/upgrade.go", []byte("package main\nfunc main() {}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := requireMigrationCommand(); err != nil {
+	if err := requireMigrationCommand("db:migrate"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -126,5 +132,77 @@ func checkStatusOutputError(t *testing.T) {
 	defer func() { os.Stdout = output }()
 	if err := run(t.Context(), []string{"db:status"}); err == nil || !strings.Contains(err.Error(), "cannot write migration status") {
 		t.Errorf("expected status output error, got %v", err)
+	}
+}
+
+// Go can build a copied migration command from a subdirectory using the
+// enclosing module. Waiting for regeneration to notice the missing go.mod
+// would let the command migrate a different SQLite file first.
+func TestMigrateFromControllers(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("CGO_ENABLED", "0")
+	t.Setenv("DATABASE_URL", "private.sqlite3")
+	t.Chdir(t.TempDir())
+	if err := run(t.Context(), []string{"new", "journal"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("journal")
+	if err := os.CopyFS("app/controllers/cmd", os.DirFS("cmd")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("app/controllers/db", 0755); err != nil {
+		t.Fatal(err)
+	}
+	const probe = `package migrate
+import "os"
+func init() {
+	if err := os.WriteFile("initialized", nil, 0600); err != nil { panic(err) }
+}
+`
+	if err := os.WriteFile("db/migrate/probe.go", []byte(probe), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", "-C", "app/controllers", "tool", "tram", "db:migrate")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "go tool tram db:migrate") ||
+		!strings.Contains(string(out), "DATABASE_URL") || strings.Contains(string(out), "private.sqlite3") {
+		t.Errorf("expected app root and database advice, got %v\n%s", err, out)
+	}
+	for _, file := range []string{
+		"initialized", "private.sqlite3", "app/controllers/initialized",
+		"app/controllers/private.sqlite3", "app/controllers/db/schema.json",
+	} {
+		if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("expected no %s, got %v", file, err)
+		}
+	}
+}
+
+func TestMigrationModuleLinks(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("journal", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("journal", "linked"); err != nil {
+		t.Skipf("cannot create a directory symlink: %v", err)
+	}
+	t.Chdir("linked")
+	if err := os.WriteFile("go.mod", []byte("module example.com/journal\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireAppRoot("db:migrate"); err != nil {
+		t.Fatalf("linked app directory: %v", err)
+	}
+	if err := os.Rename("go.mod", "../shared.mod"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../shared.mod", "go.mod"); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireAppRoot("db:status"); err != nil {
+		t.Fatalf("status can still read the linked module: %v", err)
+	}
+	if err := requireAppRoot("db:migrate"); err == nil {
+		t.Fatal("expected refusal before migration when generation cannot read go.mod")
 	}
 }
