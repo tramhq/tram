@@ -81,11 +81,18 @@ An upgrade skips recorded versions. Editing one will not change an existing data
 
 ## Run the compiled app
 
-For an app that owns its tables, first run its migrations and tests in development. Then try the built server in a fresh directory on Linux. These commands start with an empty SQLite database. The two `env -i` calls keep the parent shell’s database, storage and mail settings out of the trial.
+Start in the folder with `go.mod` on a clean copy of a trusted commit. Tests run app code. For CI, run the lines from `set -e` through the build command as one standalone shell script before anything regenerates files. The binary is `server` in the printed directory.
+
+If `--check` reports stale files, run `go tool tram generate` in a separate working copy. Review the changes and submit a new commit.
+
+For an app that owns its tables, try the whole block on Linux. The two `env -i` calls run the binary with a fresh SQLite database and no inherited database, storage or mail settings.
 
 ```sh
 (
   set -e
+  go tool tram generate --check
+  go test -count=1 ./...
+
   demo=$(mktemp -d)
   printf 'Trial directory %s\n' "$demo"
   CGO_ENABLED=0 go build -o "$demo/server" .

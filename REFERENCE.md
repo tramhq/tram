@@ -1147,6 +1147,14 @@ Stop there. A plain build can still serve the old page. The test command regener
 
 This checks the files plain generation would create, update or remove. It reads the saved schema and works with a broken controller, without Git or a database. It leaves the app alone. It cannot verify that every migration has run or that a build will succeed.
 
+For a Linux build runner use the [app’s build steps](blog/README.md#run-the-compiled-app). In a clean copy you can test the submitted files immediately after the comparison.
+
+```sh
+go tool tram generate --check && go test -count=1 ./...
+```
+
+Try removing `"byline"` from `Permit` on the blog’s [`posts` route](blog/config/routes.go) on a disposable copy. The check should stop at `update internal/router/router_gen.go`. The [list of routes](#find-the-action-behind-a-url) reflects the edit immediately. The older compiled action still accepts the field. After regenerating, [the post test](blog/app/controllers/posts_test.go) should fail because it expects to save a byline. Restore the route and regenerate to finish the exercise.
+
 ## Regenerate the app
 
 Outside `tram dev`, run these commands from the app module root.
