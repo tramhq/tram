@@ -1,6 +1,6 @@
 # Dev-loop measurements
 
-> Earlier Tram revisions, module versions, PR numbers and CI runs refer to private development. Use the checkout to try Tram. The earlier IDs are historical only. See [current checks](README.md#checks) to test it locally.
+> Earlier Tram revisions, module versions, PR numbers and CI runs refer to private development. Use the checkout to try Tram. The earlier IDs are historical only. See [current checks](REFERENCE.md#checks) to test it locally.
 
 Run `go run ./internal/check devloop viewloop watchloop` from the repository root. The first two checks break down the cost of rebuilding and restarting the blog. The third measures actual saves through a running `tram dev`. Each uses a disposable copy and checks the changed heading over HTTP. On Linux, including WSL2, all five warm edits of each kind must take **less than 1,000 ms each**. A fast median cannot hide a slow save. See the [current Linux checks](DECISIONS.md#verify-four-linux-jobs). Earlier measurements on other platforms are historical.
 
@@ -563,7 +563,7 @@ At `2cebf93` on WSL2 with Go 1.27.5, the blog and new app both passed. The new a
 
 On PR 24 the first live HTML edit took 1,039 ms. The build alone took 994 ms. The repeat used the same revision and topped out at 736 ms. On the push the slowest edit took 586 ms. The new app reached a saved reply in 13.841 s.
 
-For the monthly archive on WSL2, the first controller save in the second new app took 1,968 ms. Writing and renaming the file took 1,486 ms. Generation started after 1,493 ms. A repeat from the same source stayed within the budget. The [migration guard](README.md#choose-a-migration-target) and archive together passed all 30 edits. The four new apps reached a saved reply in 3.785, 3.671, 3.465 and 7.430 s respectively.
+For the monthly archive on WSL2, the first controller save in the second new app took 1,968 ms. Writing and renaming the file took 1,486 ms. Generation started after 1,493 ms. A repeat from the same source stayed within the budget. The [migration guard](REFERENCE.md#choose-a-migration-target) and archive together passed all 30 edits. The four new apps reached a saved reply in 3.785, 3.671, 3.465 and 7.430 s respectively.
 
 In a separate Go 1.26.12 run, a live SQLite reply timed out after 5.014 s. The server answered an asset request but did not answer the posts index in time. Two repeats on the same source passed on both databases. The cause remains open.
 
@@ -907,7 +907,7 @@ Two other local checks hit their browser deadlines on SQLite, one signing in aft
 
 The Writebook merge on Linux peaked at 825 ms, Windows at 2,089 ms. The new app took 7.105 seconds to a saved reply. On PR 38, setup took 16.653 seconds. The slowest edit took 836 ms on Linux and 1,744 ms on Windows.
 
-The [generation check](README.md#check-a-change-before-testing-it) passed before any regeneration at `7278ab1` on WSL2. This is a separate step when reviewing an app. It adds no command to an ordinary save in development. All 30 edits passed, worst 638 ms, with 4.886 seconds from an empty directory to a saved reply.
+The [generation check](REFERENCE.md#check-a-change-before-testing-it) passed before any regeneration at `7278ab1` on WSL2. This is a separate step when reviewing an app. It adds no command to an ordinary save in development. All 30 edits passed, worst 638 ms, with 4.886 seconds from an empty directory to a saved reply.
 
 ## Keep uploads out of the watcher
 
@@ -1241,7 +1241,7 @@ The first two rows cover [the preceding merge](https://github.com/tramhq/tram/co
 | [GitHub new app](https://github.com/tramhq/tram/actions/runs/49003702750/job/150726176507) | — | — | 430 / 439 | 422 / 438 |
 | [GitHub Windows](https://github.com/tramhq/tram/actions/runs/49003702734/job/150726176518) | 1,358 / 1,390 | 1,265 / 1,386 | 1,525 / 2,489 | 1,911 / 3,558 |
 
-The [quick start](README.md#start-from-an-empty-directory) changes the guide. The app code here matches PR 9. The manual [installation and upgrade trials](DECISIONS.md#start-without-a-checkout) verified correctness. They ran separately from the development timings.
+The [quick start](REFERENCE.md#start-from-an-empty-directory) changes the guide. The app code here matches PR 9. The manual [installation and upgrade trials](DECISIONS.md#start-without-a-checkout) verified correctness. They ran separately from the development timings.
 
 ### How long review checks took
 
@@ -1892,7 +1892,7 @@ The first change added 11,658 bytes of generated Go and 28,672 bytes to the stri
 
 ### Live saves after splitting the router
 
-Use the same [growth check](README.md#time-the-same-edit-as-an-app-grows) on WSL2. Each cell gives median / worst milliseconds across five warm saves to the changed page at the same address. The [earlier 1,013 ms repair](#checking-both-headings-together) prompted this comparison. All 100 saves passed in two runs. At 128 resources the controller saves took 872 / 880 / 912 / 887 / 868 ms, then 890 / 906 / 884 / 871 / 866 ms. The last save in each group repaired the failed build. Each page kept both edits.
+Use the same [growth check](REFERENCE.md#time-the-same-edit-as-an-app-grows) on WSL2. Each cell gives median / worst milliseconds across five warm saves to the changed page at the same address. The [earlier 1,013 ms repair](#checking-both-headings-together) prompted this comparison. All 100 saves passed in two runs. At 128 resources the controller saves took 872 / 880 / 912 / 887 / 868 ms, then 890 / 906 / 884 / 871 / 866 ms. The last save in each group repaired the failed build. Each page kept both edits.
 
 | Resources | Controller | View | Controller repeat | View repeat |
 | --- | --- | --- | --- | --- |
@@ -1979,7 +1979,7 @@ From an empty directory to a saved browser reply took 2.922 seconds with the mat
 
 ## Keeping reply IDs after a delete
 
-The blog now upgrades an existing table before testing replies. Both databases also passed the separate [restart under load](README.md#keep-replying-while-mail-is-stuck). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+The blog now upgrades an existing table before testing replies. Both databases also passed the separate [restart under load](REFERENCE.md#keep-replying-while-mail-is-stuck). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -1990,7 +1990,7 @@ From an empty directory to a saved browser reply took 2.9 seconds with the match
 
 ## Paging a live discussion
 
-[Keep the latest 25 replies live](DECISIONS.md#d122-keep-a-long-discussion-readable). Both databases also passed the separate [restart with a blocked delivery](README.md#keep-replying-while-mail-is-stuck). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+[Keep the latest 25 replies live](DECISIONS.md#d122-keep-a-long-discussion-readable). Both databases also passed the separate [restart with a blocked delivery](REFERENCE.md#keep-replying-while-mail-is-stuck). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -2012,7 +2012,7 @@ From an empty directory to a saved browser reply took 2.937 seconds with the mat
 
 ## Finishing an editor digest without scheduling another
 
-[Drain a schedule](README.md#retire-the-daily-digest) and check queued replies through a restart on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+[Drain a schedule](REFERENCE.md#retire-the-daily-digest) and check queued replies through a restart on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -2023,7 +2023,7 @@ From an empty directory to a saved browser reply took 3.002 seconds with the mat
 
 ## Leaving jobs for another app version
 
-[Exercise a queue with 50,000 older runs](README.md#upgrade-a-worker-with-pending-jobs). Test the worker and the migration on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+[Exercise a queue with 50,000 older runs](REFERENCE.md#upgrade-a-worker-with-pending-jobs). Test the worker and the migration on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -2132,7 +2132,7 @@ At 128 resources [scaffolding](DECISIONS.md#d130-keep-a-fresh-install-in-step-wi
 
 ## Upgrading generated models
 
-[Name the fields and pair the query helpers](README.md#upgrade-generated-models) in a blog with the new generated model order. The larger app exercise is [above](#growing-with-merged-fields). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+[Name the fields and pair the query helpers](REFERENCE.md#upgrade-generated-models) in a blog with the new generated model order. The larger app exercise is [above](#growing-with-merged-fields). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -2166,7 +2166,7 @@ From an empty directory to a saved browser reply took 3.560 seconds with the mat
 
 ## Two workers claiming mail
 
-[Allow a second worker to take other ready mail](DECISIONS.md#d132-keep-a-second-mail-worker-busy). The [restart trial](README.md#keep-replying-while-mail-is-stuck) ran separately. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+[Allow a second worker to take other ready mail](DECISIONS.md#d132-keep-a-second-mail-worker-busy). The [restart trial](REFERENCE.md#keep-replying-while-mail-is-stuck) ran separately. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -2177,7 +2177,7 @@ From an empty directory to a saved browser reply took 3.762 seconds with the mat
 
 ## Keeping replies out of the post history
 
-[Read the post under a lock](DECISIONS.md#d133-keep-guest-replies-out-of-the-post-history). Run the [single-connection restart trial](README.md#keep-replying-while-mail-is-stuck) separately. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+[Read the post under a lock](DECISIONS.md#d133-keep-guest-replies-out-of-the-post-history). Run the [single-connection restart trial](REFERENCE.md#keep-replying-while-mail-is-stuck) separately. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -2297,7 +2297,7 @@ From an empty directory to a saved browser reply took 7.316 seconds with the mat
 
 ## Editing related resources
 
-Run [`go run ./internal/check related`](README.md#edit-a-post-with-three-child-collections) alone. On WSL2, Go 1.27.5, SQLite, the first run failed in 3 minutes 30 seconds with **20 of 60 saves** at or above one second. All four broken builds recovered. Both checks of changed files per app, all HTTP checks and 228 scaffold creation tests passed. The first two edits change headings on the posts index. The third changes the comment form on a post with a review and a bookmark.
+Run [`go run ./internal/check related`](REFERENCE.md#edit-a-post-with-three-child-collections) alone. On WSL2, Go 1.27.5, SQLite, the first run failed in 3 minutes 30 seconds with **20 of 60 saves** at or above one second. All four broken builds recovered. Both checks of changed files per app, all HTTP checks and 228 scaffold creation tests passed. The first two edits change headings on the posts index. The third changes the comment form on a post with a review and a bookmark.
 
 | Resources | Controller | Index | Comment button | Focused bookmark test before / after / unchanged |
 | ---: | ---: | ---: | ---: | ---: |
@@ -2327,7 +2327,7 @@ From an empty directory to a saved browser reply took 3.799 seconds with the mat
 
 ## Saving with controller aliases
 
-Repeat [`go run ./internal/check related`](README.md#edit-a-post-with-three-child-collections) alone on WSL2 with Go 1.27.5 and SQLite. [Keep the actions where they were](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes). The controller saves at 128 resources took 881, 900, 865, 846 and 845 ms, down from [1,078–1,313 ms](#editing-related-resources). All controller and index saves passed at every size, including repairs. The check still exited 1 for **10 of 60 saves**. All 228 creation tests passed.
+Repeat [`go run ./internal/check related`](REFERENCE.md#edit-a-post-with-three-child-collections) alone on WSL2 with Go 1.27.5 and SQLite. [Keep the actions where they were](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes). The controller saves at 128 resources took 881, 900, 865, 846 and 845 ms, down from [1,078–1,313 ms](#editing-related-resources). All controller and index saves passed at every size, including repairs. The check still exited 1 for **10 of 60 saves**. All 228 creation tests passed.
 
 | Resources | Controller | Index | Comment button | Focused bookmark test before / after / unchanged |
 | ---: | ---: | ---: | ---: | ---: |
@@ -2385,7 +2385,7 @@ All times are milliseconds. Saves show the median and worst of five. The last tw
 
 ## Editing the form in its own package
 
-Repeat [`go run ./internal/check related`](README.md#edit-a-post-with-three-child-collections) alone with Go 1.27.5 and SQLite on WSL2. [Move the form next to its page](DECISIONS.md#d143-keep-a-child-form-with-its-own-page). At 128 resources the five comment edits took 861, 854, 884, 878 and 859 ms, down from [1,762–1,961 ms](#saving-with-controller-aliases). Both pages showed the new label and kept the reply. Each series of button edits changed only `app/views/comments/list.html` and `list_gen.go` in that directory.
+Repeat [`go run ./internal/check related`](REFERENCE.md#edit-a-post-with-three-child-collections) alone with Go 1.27.5 and SQLite on WSL2. [Move the form next to its page](DECISIONS.md#d143-keep-a-child-form-with-its-own-page). At 128 resources the five comment edits took 861, 854, 884, 878 and 859 ms, down from [1,762–1,961 ms](#saving-with-controller-aliases). Both pages showed the new label and kept the reply. Each series of button edits changed only `app/views/comments/list.html` and `list_gen.go` in that directory.
 
 | Resources | Controller | Index | Comment button | Focused bookmark test before / after / unchanged |
 | ---: | ---: | ---: | ---: | ---: |
@@ -2404,7 +2404,7 @@ Across four builds of each prototype, median elapsed time fell from 1,583 ms (1,
 
 ## Changing a comment in the blog and a new app
 
-Moving [the discussion](README.md#write-views-as-html) kept both public pages working through a rejected submission. The separately installed journal picked up its own list, input and parent helper on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+Moving [the discussion](REFERENCE.md#write-views-as-html) kept both public pages working through a rejected submission. The separately installed journal picked up its own list, input and parent helper on both databases. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
 
 | App | Controller | View | Live controller | Live view |
 | --- | --- | --- | --- | --- |
@@ -2437,7 +2437,7 @@ From an empty directory to a saved browser reply took 3.950 seconds with the mat
 
 ## Serving an archive while estimates change
 
-[Run the backfill](README.md#keep-serving-guests-during-a-backfill) separately from other builds and timings. The trial used WSL2, Go 1.27.5, SQLite with Tram’s defaults and PostgreSQL 17.10 on a local socket. The blog and its worker shared one connection on both engines. The maintenance process had a separate pool. Each run started with 32,000 posts of 199–203 words. A maximum of 32 requests could be in flight.
+[Run the backfill](REFERENCE.md#keep-serving-guests-during-a-backfill) separately from other builds and timings. The trial used WSL2, Go 1.27.5, SQLite with Tram’s defaults and PostgreSQL 17.10 on a local socket. The blog and its worker shared one connection on both engines. The maintenance process had a separate pool. Each run started with 32,000 posts of 199–203 words. A maximum of 32 requests could be in flight.
 
 For 30 seconds, schedule 25 reads and five replies per second. Clock each request from its intended start. The trial targets for the 95th percentile were 250 ms for reads and 500 ms for replies. In the table each pair is GET / POST in milliseconds. The overlap columns include requests in flight during any part of the resumed work, including pauses. Mail is the 95th percentile from scheduled reply to the local receiver reading its message.
 

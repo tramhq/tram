@@ -8,7 +8,7 @@ python3 internal/check/testdata/s3/check.py
 ```
 
 Set `CHROME_BIN` if needed. The check runs on SQLite and repeats on a
-[dedicated PostgreSQL test database](../../../../README.md#checks) when
+[dedicated PostgreSQL test database](../../../../REFERENCE.md#checks) when
 `TRAM_TEST_POSTGRES_URL` is set.
 
 The script starts a pinned RustFS container on a random loopback port.
