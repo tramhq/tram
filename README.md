@@ -4,7 +4,9 @@
   <img width="100%" alt="Tram — Rails, dubbed into Go." src=".github/assets/tram-banner-light.svg">
 </picture>
 
-Tram is a full-stack web framework for Go. It keeps the Rails conventions, generators and integrated tests while compiling the app into a single binary. Use SQLite or PostgreSQL. No Node or C toolchain is needed to build or run the app.
+Tram is a full-stack web framework for Go. It keeps the Rails conventions, generators and integrated tests while compiling the app into a single binary. No Node or C toolchain is needed to build or run the app.
+
+SQLite is the zero-configuration default. PostgreSQL is first-class. We’re committed to [first-class MySQL](DECISIONS.md#d147-keep-mysql-in-production) so teams can keep their database when adopting Tram. MySQL is still unsupported and outside the V1 requirements. Aurora MySQL needs separate validation.
 
 Tram is [MIT licensed](LICENSE) and has no public release yet. See the [roadmap](NEXT.md) for release goals. This source snapshot starts a new history. Earlier Tram commits, pull requests and CI logs remain private.
 

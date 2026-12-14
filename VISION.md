@@ -14,6 +14,8 @@ Design for a future in which people direct the work and agents do much of the im
 
 Give teams with large, long-lived Rails applications a path to the same advantages. They should be able to move one feature at a time, keep shipping and turn back safely. Preserve the data and behavior users depend on. Help the team retire old workarounds. Once a feature has moved, **the next change should be as straightforward as if the feature had started in Tram.**
 
+**Keep the database.** Teams on SQLite, PostgreSQL or MySQL should be able to adopt Tram without changing database engines. Both new applications and established Rails applications should be able to use MySQL as their primary production database indefinitely.
+
 ### The Core Promise
 Build, test, and deploy a full-stack web application—database, migrations, background jobs, mailers, file storage, real-time UI updates, and auth—as a **single static binary** with sub-second dev reloads.
 
@@ -165,9 +167,9 @@ Each invariant states a promise and the reason for it. The reason is the part to
    *Why:* a Go developer should be able to read and debug app code with the habits they already have. Hidden state and surprise panics are what make Go developers distrust frameworks.
    *Boundary:* test helpers that hold `*testing.T` may fail the test instead of returning an error. That is normal Go test style and hides nothing.
 
-6. **SQLite first, Postgres native.** Every database feature (migrations, schema dumper, job queue, cache, test isolation) behaves identically on SQLite (zero-setup local dev and small prod apps) and PostgreSQL.
-   *Why:* start with zero setup, grow without a rewrite. A feature that works on only one database makes the other second-class and splits every later decision in two.
-   *Boundary:* identical behaviour, not identical implementation. The two databases may reach the same guarantee by different means.
+6. **Keep the database choice open.** SQLite stays the zero-configuration default and a production option. PostgreSQL remains first-class. Application code must see the same behavior and guarantees from every database feature on SQLite and PostgreSQL. Our long-term commitment is first-class MySQL with the same developer experience, behavior and guarantees, including migrations, schema dumps, generated queries, transactions, jobs, cache and test isolation.
+   *Why:* a team should be able to adopt Tram without also taking on a database migration. A new app should need no setup for databases it does not use.
+   *Boundary:* hold the guarantees constant while using each engine’s strengths. The V1 database requirements remain SQLite and PostgreSQL. Prove MySQL support incrementally. Validate Aurora MySQL as a deployment target in its own right.
 
 7. **Batteries are first-party contracts.** Storage (local/S3), Mailers, Jobs, Auth, and Test Fakes expose cohesive first-party APIs. Never leak third-party library types into application code.
    *Why:* app code written today should survive the framework replacing what is underneath, and users should learn one API, not a dozen libraries.
@@ -246,7 +248,7 @@ Most design questions are not answered in this doc, and are not meant to be. Whe
 1. **Write the app code first.** Show the desired code or command in the blog or the relevant exercise (section 4). For an existing app, describe the destination and the steps needed to get there separately.
 2. **Make it compile for real.** Trace every name in it to a package. The compiler will tell you things a design sketch won't (section 2, questions 1 to 3).
 3. **Walk the workflow from a clean repo.** Run the CLI steps a user would run, in order, and look at the state between each step. Does the app build? If not, does the next command still work? (section 2, question 4)
-4. **Name the guarantee before the mechanism.** Check database features on SQLite and PostgreSQL. For an additional adapter, check each operation it claims on that system too. Reading a source owned by another app proves only that read. Schema ownership, writes, jobs and recovery each need their own evidence.
+4. **Name the guarantee before the mechanism.** Check database features on SQLite and PostgreSQL. Prove each operation claimed for MySQL on MySQL itself. Apply the same rule to additional adapters. Reading a source owned by another app proves only that read. Schema ownership, writes, jobs and recovery each need their own evidence.
 5. **Check it against every invariant, not only the nearest one.** Contradictions between two promises are where the real decisions hide.
 6. **If two valid designs remain, use the tie-breakers below, in order.**
 7. **Log it** in `DECISIONS.md`: the question, the options, the choice, and the part of this doc it follows from.
@@ -308,5 +310,6 @@ Section 10 asks how quickly one person can start. This companion asks whether th
 * **Run it under pressure.** Exercise web requests and background work together. State the dataset, workload, environment and budgets before claiming capacity. Compare baseline, steady traffic, a burst and recovery from a failure. Check correctness, completed work, tail latency, queue delay and resource use. Examine how one busy customer affects others.
 * **Evolve it in place.** Upgrade with existing data and active work. Show which operations can return to the previous version safely and what happens to changes already accepted. Prove recovery.
 * **Join it from Rails.** Move a feature while the old app keeps shipping. Prove the handoff in both directions. Then complete the move on disposable data, remove the temporary path and make the next change. Compare that work with the same change in a feature built directly in Tram.
+* **Keep MySQL.** Exercise both a native Tram application and a feature moving from Rails on existing MySQL data. Test the next change, an interrupted upgrade and recovery in each. On an actual Aurora MySQL cluster, verify what happens to active writes and pending work when the writer changes.
 
 Each claim needs evidence that would expose a regression. Label the limits of an experiment. A measured baseline gives us the next question. A promise requires a check that can fail.
