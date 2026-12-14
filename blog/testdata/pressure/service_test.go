@@ -42,7 +42,7 @@ func checkDB(t *testing.T, step string, err error) {
 	}
 }
 
-func seed(t *testing.T) string {
+func fixture(t *testing.T) string {
 	data, err := io.ReadAll(os.Stdin)
 	check(t, err)
 	dsn := string(data)
@@ -51,6 +51,11 @@ func seed(t *testing.T) string {
 	}
 	t.Setenv("DATABASE_URL", dsn)
 	checkDB(t, "migrate", db.Migrate(t.Context(), "", setup.Systems...))
+	return dsn
+}
+
+func seed(t *testing.T) string {
+	dsn := fixture(t)
 	d, err := db.Open(t.Context(), dsn)
 	checkDB(t, "open fixture", err)
 	defer d.Close()
