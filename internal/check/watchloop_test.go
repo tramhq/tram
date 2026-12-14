@@ -21,9 +21,11 @@ func TestSlowLiveSave(t *testing.T) {
 	if got := slowLiveSave(path, save, written, end.Add(-time.Nanosecond)); got != "" {
 		t.Fatalf("unexpected detail below the limit %q", got)
 	}
-	const ready = "tram dev: app ready (generate 4ms, build 510ms, startup 7ms, swap 2ms) [start 1400000000 ready 1923000000]\n"
+	const prefix = "tram dev: app ready (generate 4ms, build 510ms, startup 7ms, swap 2ms) [start 1400000000 ready 1923000000]"
+	const ready = prefix + " [before go build 3ms, go build 505ms, after go build 2ms]\n"
 	const want = "    tram dev (save to generation 400ms including write/rename 7ms, swap to HTTP 77ms)"
 	for _, test := range []struct{ log, want string }{
+		{prefix + "\n", want},
 		{"tram dev: app ready (...) [start 1 ready 2]\nprivate diagnostic\n" + ready, want},
 		{ready + ready, "unavailable"},
 		{strings.Replace(ready, "1923000000", "2100000000", 1), "unavailable"},

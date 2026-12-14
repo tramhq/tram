@@ -43,14 +43,14 @@ func (env *builder) checkOverlay(ctx context.Context, cmd *exec.Cmd, log io.Writ
 // Go hashes a file for the build cache before the compiler reads it. If a
 // save lands in between, even retrying can return the wrong cached binary.
 // Keep the app's module directory and give both readers the same bytes.
-func (env *builder) compile(ctx context.Context, cmd *exec.Cmd, work string, sources snapshot, log io.Writer) error {
+func (env *builder) compile(ctx context.Context, cmd *exec.Cmd, work string, sources snapshot, log io.Writer, timing *commandTiming) error {
 	if err := env.checkOverlay(ctx, cmd, log); err != nil {
 		return err
 	}
 	if env.userOverlay {
 		cmd.Stdout, cmd.Stderr = log, log
 		cmd.Args = append(cmd.Args, ".")
-		return cmd.Run()
+		return timing.run(cmd)
 	}
 	root, err := filepath.Abs(filepath.Join(work, ".src"))
 	if err != nil {
@@ -69,7 +69,7 @@ func (env *builder) compile(ctx context.Context, cmd *exec.Cmd, work string, sou
 	// generated views, can name the backing files. Show app paths.
 	var diagnostics bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &diagnostics, &diagnostics
-	err = cmd.Run()
+	err = timing.run(cmd)
 	if diagnostics.Len() > 0 {
 		text := diagnostics.String()
 		sep := string(filepath.Separator)

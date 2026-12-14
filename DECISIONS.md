@@ -1421,7 +1421,17 @@ This uses an internal Go diagnostic. Keep the original breakdown if install time
 
 ### Trace a running build
 
-When a live edit misses [one second](VISION.md#5-architectural-invariants), the normal check shows the wait for `go build`. You can tell whether the wait came before, during or after linking on a new run. Run `go run ./internal/check watchtrace` separately. It repeats the edits on a disposable blog, including repair after a compile error, and [reads Go’s action graph](internal/check/watchtrace.go) after each new heading reaches HTTP. Keep the normal check as the measure of the experience. Tracing writes a graph during the build and renames it before starting the app. That rename counts toward startup. An earlier build may have stalled at a different point.
+When a live edit misses [one second](VISION.md#5-architectural-invariants), look for `tram dev: app ready` in the log. The [five misses after a model change](DEV_LOOP.md#repeating-the-empty-directory-check) showed how long the build took. They could not tell us how much of it we spent preparing files for Go or checking the sources again.
+
+[Time the command](internal/dev/child.go) with Go’s monotonic clock. Both [overlay paths](internal/dev/overlay.go) use the same boundary. In the [test](internal/dev/dev_test.go), the 510 ms build ends with this breakdown.
+
+```text
+[before go build 3ms, go build 505ms, after go build 2ms]
+```
+
+These times divide the build already reported on that line and round independently. The middle includes starting the command, waiting for it and collecting its output. It says little about CPU usage. Keep the times with the child that actually served the edit. A failed attempt cannot supply the next build’s times. The live checks request this detail and keep the log on failure. Ordinary `tram dev` output stays the same.
+
+To see where the time went inside Go, run `go run ./internal/check watchtrace` separately. It repeats the edits on a disposable blog, including repair after a compile error, and [reads Go’s action graph](internal/check/watchtrace.go) after each new heading reaches HTTP. Keep the normal check as the measure of the experience. Tracing writes a graph during the build and renames it before starting the app. That rename counts toward startup. An earlier build may have stalled at a different point.
 
 Reuse Go’s diagnostic and the direct check’s reader. A timer around the command alone cannot separate these cases. Tracing every build would put the extra writes in the path we are measuring. Only this check creates a private directory in its temporary app. Each successful build moves its graph there with the build’s start, finish and elapsed time. The check requires a single build in the save interval and a single timed link inside it. Reject a wall clock discrepancy of more than one displayed millisecond. [Missing or ambiguous details](internal/check/watchtrace_test.go) fail the diagnostic. If the graph goes missing after a successful build, the new app still answers. Keep the raw graphs out of check output and discard them with the app.
 
