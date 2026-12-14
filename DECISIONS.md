@@ -855,7 +855,7 @@ A development rebuild used to keep the old server alive for the whole five-secon
 
 ## D67. Share public replies across readers
 
-**Update.** [D122](#d122-keep-a-long-discussion-readable) changes the contents and key of the public cache entry.
+**Update.** [D122](#d122-keep-a-long-discussion-readable) changes the contents and key of the public cache entry. [D177](#d177-keep-two-discussions-in-memory) supersedes the slot choice in memory.
 
 **Decision for [section 12](VISION.md#12-phase-3-acceptance-in-the-blog).** A page that has already loaded ten replies should be able to reuse them for its next visitor, standalone discussion and live update. A new visitor should never inherit another reader’s account, draft, private form or token. An author should see a new attachment immediately, even when the public replies come from cache.
 
@@ -2674,7 +2674,7 @@ A stalled opening once missed every change while another guest kept receiving up
 
 ## D154. Choose what Tram must maintain
 
-**Confirmed for the examples below.** Apply [section 6](VISION.md#6-what-we-build-vs-what-we-wrap) to the cost over the life of an app. Prefer a maintained library when it can take a problem off our hands. [Object storage](#d64-change-the-object-store-at-startup) and [schedule parsing](#d58-run-the-editors-digest-on-a-schedule) do this today. So do [directory notifications in the CLI](#d169-leave-a-large-app-open). Compare the same app, failure handling, test coverage, release history and security fixes, upgrade work, build and save costs, deployment and recovery. Include development tools in the review. Identify what we can delete and who would keep it working if upstream stopped.
+**Confirmed for the examples below.** Apply [section 6](VISION.md#6-what-we-build-vs-what-we-wrap) to the cost over the life of an app. Prefer a maintained library when it can take a problem off our hands. [Object storage](#d64-change-the-object-store-at-startup) and [schedule parsing](#d58-run-the-editors-digest-on-a-schedule) do this today. So do [directory notifications in the CLI](#d169-leave-a-large-app-open) and [evicting old entries from memory](#d177-keep-two-discussions-in-memory). Compare the same app, failure handling, test coverage, release history and security fixes, upgrade work, build and save costs, deployment and recovery. Include development tools in the review. Identify what we can delete and who would keep it working if upstream stopped.
 
 **Which boundary?** [D36](#d36-compiled-html-views) rejected a view backend before timing it. The [blog check](internal/check/boundaries_test.go) flags even a private import in generated Go. A type alias or an exported signature can also expose a type without a direct import by its caller. Judge a replacement by what app authors have to write, learn, debug and upgrade. Allow a private generated import in a trial. Before shipping one, narrow the check to the proved case, test for leaks through public types and require a swap back with the same handwritten code. Keep the check intact for today’s outputs.
 
@@ -3075,7 +3075,7 @@ See [D67](#d67-share-public-replies-across-readers) and sections 5, 6 and 13.
 
 ## D176. Import a discussion in batches
 
-**Keep the row triggers.** [Rails can insert a batch without callbacks](https://api.rubyonrails.org/classes/ActiveRecord/Relation.html#method-i-insert_all-21). [Try the same kind of write](REFERENCE.md#import-replies-while-two-readers-are-watching) on a table the Tram app owns. Both readers saw the committed page without any help from the controller. Neither freshness nor the [total](#d174-count-replies-for-one-author) says that a backdated reply belongs on the first page. Choose how readers reach older conversations before importing them.
+**Confirmed. Keep the row triggers.** [Rails can insert a batch without callbacks](https://api.rubyonrails.org/classes/ActiveRecord/Relation.html#method-i-insert_all-21). [Try the same kind of write](REFERENCE.md#import-replies-while-two-readers-are-watching) on a table the Tram app owns. Both readers saw the committed page without any help from the controller. Neither freshness nor the [total](#d174-count-replies-for-one-author) says that a backdated reply belongs on the first page. Choose how readers reach older conversations before importing them.
 
 **What does one commit buy?** In a PostgreSQL trial we stopped a 30-reply import with a foreign key error in the last group of three. A single transaction left only the original live reply. With ten transactions, 27 imported replies stayed visible too. Retrying just the missing work reached the same 31 bodies in order. The last IDs were 63 and 36. Preserve source identities for retries. [GitLab’s background migrations](https://docs.gitlab.com/development/database/batched_background_migrations/) also have to balance progress and database load.
 
@@ -3090,4 +3090,25 @@ Changing statement size alone left most of the work. In a separate PostgreSQL tr
 
 **Could PostgreSQL combine the updates?** A [statement trigger](https://www.postgresql.org/docs/18/sql-createtrigger.html) counted the inserted rows for each post. In a separate trial on one post, one insert of 10,000 replies fell from 1,094 ms to 74 ms. In the plans, 10,000 calls to the cache trigger took 769 ms and the single call took 1.4 ms. A loop of 10,000 individual statements in one transaction took 3.65 s before and 4.06 s after. Single reply results overlapped. The change took an exclusive table lock, the previous installer rejected the new triggers and a direct write to a partition escaped the parent trigger. The current installer rejects partitioned parents. [Restoring the old triggers](#d175-check-what-a-cache-group-can-track) left a stale entry intact. Reconsider for repeated large atomic writes on ordinary tables.
 
-**Did the test read a warm page?** In a fresh blog the first two posts with one reply each used the same [cache slot](cache/fetch.go). Reading the quiet post last evicted the busy one in both stores. A trial returning the old entry at revision 11 then passed. [Read Busy again](blog/testdata/pressure/import_test.go) before the next write and first after it. The same change failed on both databases. Replacing one earlier reply with a duplicate preserved the total and the visible 25. Checking every body caught it. Requiring 15 inserted rows before rollback caught a trial that rolled back nothing. See sections 5, 6 and 13.
+**Did the test read a warm page?** Before [D177](#d177-keep-two-discussions-in-memory), the first two posts with one reply each used the same [cache slot](cache/store.go) in a fresh blog. Reading the quiet post last evicted the busy one in both stores. A trial returning the old entry at revision 11 then passed. [Read Busy again](blog/testdata/pressure/import_test.go) before the next write and first after it. The same change failed on both databases. Replacing one earlier reply with a duplicate preserved the total and the visible 25. Checking every body caught it. Requiring 15 inserted rows before rollback caught a trial that rolled back nothing. See sections 5, 6 and 13.
+
+## D177. Keep two discussions in memory
+
+**Confirmed for the [blog’s memory cache](REFERENCE.md#alternate-between-two-discussions).** In a separate trial on `9f6a331` we alternated between two stories with one reply each, three times apiece. All six guest reads loaded replies from the table. Both names hashed to slot 209. For [D67’s memory store](#d67-share-public-replies-across-readers), [look up](cache/store.go) the complete name, including revision, format and whether we verified the fill. Four hits cut 24 SQL calls to 16. No app code change.
+
+**What happens at 257?** Read the same range three times from an empty cache, evicting the least recently used entry (LRU) when full. For the last row, warm post 1 and revisit it after each of 1,024 other posts. Count only the returns. These trials used the blog’s comments endpoint on SQLite and PostgreSQL.
+
+| Posts | Reads counted | Loads before | Loads with LRU |
+| --- | ---: | ---: | ---: |
+| 1 to 64 | 192 | 88 | 64 |
+| 1 to 256 | 768 | 600 | 256 |
+| 1 to 257 | 771 | 603 | 771 |
+| One popular story | 1,024 | 11 | 0 |
+
+At 257 each reader wanted the entry just evicted. Dropping an arbitrary key from a Go map took only 259 to 262 loads in ten SQLite runs. But fill the map with expired entries first and read 256 new keys in order. In 37 of 40 store trials every pass through the 128th had a miss. [Two queues](https://github.com/hashicorp/golang-lru/blob/v2.0.7/2q.go) protected popular stories in a scan but missed all 768 reads after switching from the first 256 stories to the next 256. Reconsider for repeated scans over capacity.
+
+**Delegate eviction, locking and lookup.** Use [HashiCorp’s library](https://pkg.go.dev/github.com/hashicorp/golang-lru/v2@v2.0.7) without callbacks or background workers. Tram [checks revisions and expiry](cache/fetch.go). [Elastic](https://pkg.go.dev/github.com/elastic/go-freelru@v0.16.0) matched the hits but required a hash function and new checksums. With tiny shared values, estimated overhead per store after 64 and 512 writes was 11 and 43 KB with HashiCorp, 26 KB both times with Elastic. A full store can hold 32 MiB of JSON.
+
+In the trial the stripped blog grew by 52 KiB. The CLI could still repair stale code. The app build needed [`go mod tidy`](REFERENCE.md#upgrade-an-installed-app). Swapping back and tidying restored the old tree. Check [releases](https://github.com/hashicorp/golang-lru/releases), [advisories](https://github.com/hashicorp/golang-lru/security) and [distribution terms](https://github.com/hashicorp/golang-lru/blob/v2.0.7/LICENSE) when shipping.
+
+**Keep the [SQL slots](#avoid-rewriting-a-live-cache-entry).** As in [Solid Cache](https://github.com/rails/solid_cache#implementation), avoid writing on a hit. Trying two slots per entry cut eight alternating cache writes to two. But the old writer could duplicate a live entry, extending its visible lifetime by a minute in a direct test. Evicting one copy exposed an earlier value. We saw no wrong versioned blog response. See sections 5, 6 and 13.

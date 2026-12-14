@@ -106,6 +106,33 @@ func TestDiscussion(t *testing.T) {
 	s.Get("/posts/invalid/comments").AssertStatus(http.StatusNotFound)
 }
 
+func TestAlternatingDiscussions(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewWithSQLCounts(t)
+	first := s.Fixtures().Comment("first")
+	other, err := s.Fixtures().Post("other").Comments().Create(s, models.CommentParams{Body: "See you soon!"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(want, unrelated models.Comment, calls int64) {
+		t.Helper()
+		path := routes.PostCommentsPath(want.PostID)
+		page := s.Get(path).AssertStatus(http.StatusOK)
+		page.AssertContains(want.Body)
+		page.AssertNotContains(unrelated.Body)
+		if got := page.SQLCalls(); got != calls {
+			t.Errorf("GET %s made %d SQL calls, want %d", path, got, calls)
+		}
+	}
+	// A cold read also loads the replies and checks their revision again.
+	check(first, other, 4)
+	check(other, first, 4)
+	// On a hit only the post and the revision need a read.
+	check(first, other, 2)
+	check(other, first, 2)
+}
+
 func TestLiveDiscussion(t *testing.T) {
 	t.Parallel()
 	s := apptest.New(t)

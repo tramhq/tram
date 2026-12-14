@@ -2,7 +2,6 @@
 package cache
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -105,12 +104,9 @@ func fetch[T any](ctx db.Context, key Key, ttl time.Duration, load func(db.Conte
 		revision = key.revision(ctx)
 	}
 	for attempt := 0; ; attempt++ {
-		var slot byte
 		name := key.name(revision, versioned)
 		if store != nil && name != "" {
-			// Hash only for placement. Always compare the full key.
-			slot = sha256.Sum256([]byte(name))[0]
-			e, err := store.read(ctx, slot)
+			e, err := store.read(ctx, name)
 			var hit T
 			if err == nil && e.key == name && e.expires > time.Now().UnixNano() &&
 				len(e.payload) <= maxPayload && json.Unmarshal([]byte(e.payload), &hit) == nil {
@@ -143,7 +139,7 @@ func fetch[T any](ctx db.Context, key Key, ttl time.Duration, load func(db.Conte
 		}
 		if store != nil && name != "" {
 			if data, err := json.Marshal(value); err == nil && len(data) <= maxPayload {
-				_ = store.write(ctx, slot, entry{name, time.Now().Add(ttl).UnixNano(), string(data)})
+				_ = store.write(ctx, entry{name, time.Now().Add(ttl).UnixNano(), string(data)})
 			}
 		}
 		return value, revision, ctx.Err()
