@@ -2472,3 +2472,4 @@ From an empty directory to a saved browser reply took 3.819 seconds with the mat
 | Trial | Controller | View | Live controller | Live view | New app live controller | New app live view | First reply |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Before adding the optional checks | 540 / 550 | 605 / 620 | 564 / 583 | 622 / 640 | 455 / 465 | 458 / 471 | 3.879 s |
+| [Migration and reply](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply) | 558 / 621 | 619 / 638 | 566 / 569 | 624 / 641 | 460 / 468 | 447 / 470 | 4.329 s |
