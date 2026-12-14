@@ -482,7 +482,27 @@ Use the app’s `go tool tram`. Both scaffold and column generation choose a ver
 
 Before sharing a branch, compare any migrations that use the same version or change the same table. On an upgraded development copy, run `go tool tram db:status` and inspect the named columns and saved values. Run `go tool tram test` to exercise the migrations. It generates from the saved dump. To compare [a fresh install with an upgrade](DECISIONS.md#d130-keep-a-fresh-install-in-step-with-an-upgrade), run `go tool tram db:migrate` separately on the upgraded copy and an empty database. Save each `db/schema.json` and compare the generated models before switching back.
 
-An older `add_clicks_to_links_to_posts` version could mean adding `clicks` to `links_to_posts` or `clicks_to_links` to `posts`. Status only checks versions. If branches shared one, compare the actual tables in each environment before continuing. Keep both original files in version control and leave history rows untouched. Tram rejects two registrations with the same version. If databases disagree about which change ran, stop and reconcile each schema on a copy before choosing a shared forward migration. Adding a column unconditionally can fail where it already exists. Test each upgrade path and an empty install.
+An older `add_clicks_to_links_to_posts` version could mean adding `clicks` to `links_to_posts` or `clicks_to_links` to `posts`. Status only checks versions. If branches shared one, compare the actual tables in each environment before continuing. Keep both original files in version control and leave history rows untouched. Tram rejects two registrations with the same version. If databases disagree about which change ran, stop and reconcile each schema on a copy before choosing a shared forward migration. Adding a column unconditionally can fail where it already exists. Test each upgrade path and an empty install. [Try a second author using the same title](#compare-two-installations).
+
+### Compare two installations
+
+From the repository root, with `TRAM_TEST_POSTGRES_URL` unset, run
+
+```sh
+go test -count=1 -v ./db -run '^TestMigrationStatusReusedVersion$'
+```
+
+Expect a pass. [The exercise](db/status_test.go) compares two disposable databases. On one, an older version made each title unique. A later build used the same version to make titles unique *per author*. On the other, only the later build ran. Both show the same applied version and column dump.
+
+| Attempt | Upgraded | Fresh |
+| --- | --- | --- |
+| Ben uses Ada’s title | Skipped | Saved |
+| Ada repeats her title | Skipped | Skipped |
+| Ada uses a different title | Saved | Saved |
+
+For this exercise `ON CONFLICT DO NOTHING` lets the test count which inserts succeeded. Check the original row by ID and read back each expected author and title. Also try the [real form](DECISIONS.md#d171-try-the-next-write-on-each-installation) on a separate copy. The test on its own never touches your app database.
+
+If two branches shared a version, keep both original sources. Before reopening the app, check the actual indexes and constraints on copies of each upgrade and a fresh install. Rehearse a correction on the affected copy, including interruption and retry. Check the records and pending work before and after. A new valid write can make going back impossible.
 
 ### Inspect migrations before applying them
 

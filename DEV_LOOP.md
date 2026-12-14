@@ -2563,6 +2563,9 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Save a Rails invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) | 513 / 531 | 605 / 620 | 542 / 567 | 611 / 628 | 452 / 463 | 435 / 462 | 3.841 s |
 | [Repair a test during a build](REFERENCE.md#save-and-refresh) | 548 / 558 | 600 / 657 | 562 / 574 | 643 / 648 | 449 / 450 | 473 / 480 | 3.783 s |
 | [Check before the next migration](DECISIONS.md#d170-stop-before-the-next-migration) | 534 / 536 | 607 / 631 | 556 / 568 | 626 / 650 | 443 / 449 | 442 / 456 | 3.764 s |
+| [Compare two installations](REFERENCE.md#compare-two-installations) | 514 / 530 | 598 / 617 | 551 / 554 | 615 / 649 | 424 / 436 | 448 / 468 | 3.711 s |
+
+[The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
@@ -2679,3 +2682,17 @@ On `5bd99b4` with this check restricted to four resources, all 15 ordinary edits
 | 130 | Before timing fix | 77 | 77 | 77 | 75 |
 
 Setup failures before measurements included a closed file descriptor while counting watches, a misplaced module check in a seed directory and a shell starting outside the intended checkout. We verified the inputs and working directory and counted live watches before continuing.
+
+### Changing one model
+
+Create the [128 related resources](REFERENCE.md#edit-a-post-with-three-child-collections). With `go tool tram dev` warm and one post saved, replace `2 Jan 2006, 15:04 UTC` in `Post.Published` with `Published at 2006-01-02 15:04:05 UTC`. Change only `app/models/post.go`. Time the write until a GET to `/posts` returns the new date prefix in its `time` element. Check which packages [Go compiled](#editing-the-form-in-its-own-package).
+
+WSL2, Go 1.27.5, SQLite, cgo off, watcher from `d041548`. Separate copies of the same app with the same module files. Each save missed the second. Milliseconds, including the write.
+
+| Trial | To generation | Generate | Build | Startup | After swap | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| With action graph | 31 | 21 | 2,298 | 12 | 4 | 2,365 |
+| Unchanged repeat | 40 | 19 | 2,280 | 12 | 6 | 2,357 |
+| Without graph | 30 | 19 | 2,223 | 11 | 5 | 2,289 |
+
+The two traces showed 131 app packages compiling. Only the model package changed its output. All 128 resource views rebuilt, including `app/views/bookmark01s`, which uses a different post type. The first build action to link took 1,894 and 1,874 ms. Linking took another 310 and 313 ms. The controller, index and comment button edits took 869, 826 and 871 ms in a separate trial. They recompiled two or three packages each. These runs cannot explain the [earlier view miss](#fixing-one-test-in-a-large-app).

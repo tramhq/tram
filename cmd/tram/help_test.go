@@ -33,7 +33,7 @@ func TestHelpInBlog(t *testing.T) {
 		want []string
 	}{
 		{"--help", []string{"tram new --reader", "go tool tram routes", "go tool tram generate --check", "db:status", "db:migrate", "dev", "test"}},
-		{"db:status --help", []string{"DATABASE_URL", "tram.sqlite3", "db/migrate", "pending", "Readers", "WAL"}},
+		{"db:status --help", []string{"DATABASE_URL", "tram.sqlite3", "db/migrate", "pending", "Readers", "WAL", "version was recorded", "fresh install"}},
 		{"new --help", []string{"lower_case", "--reader", "README.md", "SOURCE_DATABASE_URL"}},
 		{"routes --help", []string{"config/routes.go", "schema", "PERMIT", "dash", "controller", "uploads"}},
 		{"generate --help", []string{"--check", "auth", "scaffold", "dockerfile"}},
