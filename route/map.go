@@ -5,11 +5,13 @@ package route
 type Map []Resource
 
 type Resource struct {
-	Name        string // plural collection name, e.g. "comments"
-	Under       string // optional parent collection, e.g. "posts"
-	Segment     string // public URL segment instead of Name, e.g. "replies"
-	Only        Actions
-	Form        bool     // Create with optional controller params and no backing table
+	Name    string // plural collection name, e.g. "comments"
+	Under   string // optional parent collection, e.g. "posts"
+	Segment string // public URL segment instead of Name, e.g. "replies"
+	Only    Actions
+	// Form makes Create use controller params even if a table shares the name.
+	// Permit selects string fields. An empty list omits the params argument.
+	Form        bool
 	Permit      []string // request body fields accepted by Create
 	Path        string   // explicit Show path, e.g. "/{year}/posts/{id}.md" (extension required when present)
 	HTMLAliases bool     // also serve the path with .html, / or .html/

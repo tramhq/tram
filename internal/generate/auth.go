@@ -52,8 +52,8 @@ func Auth(ctx context.Context, dir string, keepCustomStartup bool) (*AuthResult,
 		return nil, err
 	}
 	plan.next["config/routes.go"] = config
-	// A form cannot share a table name. The dump may be stale or
-	// missing, so only check existing names, never require a migration.
+	// Reserve the account form names when installing auth. The dump may
+	// be stale or missing, so only check names it already contains.
 	dump, err := root.ReadFile("db/schema.json")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err

@@ -124,6 +124,58 @@ var Routes = route.Map{
 	}
 }
 
+func TestFormKeepsControllerParamsWhenTableAppears(t *testing.T) {
+	dir := authApp(t)
+	writeSegmentRoutes(t, dir, `
+		{Name:"bookmarks", Only:route.Index|route.Create, Form:true, Permit:[]string{"address","position"}},
+	`)
+	if err := Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	before := seedSnapshot(t, dir)
+	const router = "internal/router/router_gen.go"
+	binding := strings.Join(strings.Fields(before[router]), " ")
+	for _, want := range []string{
+		`"GET "+routes.BookmarksPattern, bookmarks.Index`,
+		`"POST "+routes.BookmarksPattern`,
+		`bookmarks.Create(ctx, controllers.BookmarkParams{`,
+		`Address: form.Get("address")`, `Position: form.Get("position")`,
+	} {
+		if !strings.Contains(binding, want) {
+			t.Errorf("missing %q in %s", want, before[router])
+		}
+	}
+
+	// Address has no column. Position is now an integer on the model only.
+	authWrite(t, dir, "db/schema.json", `{"$tram":2,"bookmarks":[
+		{"name":"id","type":"integer","primary_key":true},
+		{"name":"position","type":"integer"},
+		{"name":"reader_id","type":"text"}
+	]}`)
+	if err := Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	after := seedSnapshot(t, dir)
+	if !strings.Contains(after["app/models/bookmark_gen.go"], "type BookmarkParams struct") ||
+		!strings.Contains(after[controllerAliases], "type BookmarkParams = appcontrollers.BookmarkParams") {
+		t.Error("expected separate model and controller params")
+	}
+	for _, file := range []string{router, controllerAliases, "routes/paths_gen.go"} {
+		if after[file] != before[file] {
+			t.Errorf("adding a table changed %s:\n%s", file, after[file])
+		}
+	}
+
+	// The same resource without Form still requires writable model fields.
+	for _, field := range []string{"address", "id"} {
+		writeSegmentRoutes(t, dir, `{Name:"bookmarks", Only:route.Index|route.Create, Permit:[]string{"`+field+`"}},`)
+		want := `bookmarks.Permit: "` + field + `" is not a writable column`
+		if err := Run(t.Context(), dir); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("expected model Create to reject %q, got %v", field, err)
+		}
+	}
+}
+
 func TestLinkedSetup(t *testing.T) {
 	for _, name := range []string{"db/setup", "db/setup/setup.go"} {
 		t.Run(name, func(t *testing.T) {

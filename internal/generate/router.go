@@ -153,16 +153,13 @@ func controllerVar(r route.Resource) string {
 // A new column must never expand the request allowlist on its own.
 func permittedFields(in input, r route.Resource) ([]schema.Column, error) {
 	var fields []schema.Column
-	columns, ok := in.Tables[r.Name]
 	if r.Form {
-		if ok {
-			return nil, fmt.Errorf("config/routes.go: %s has a table, remove Form or choose a different form name", r.Name)
-		}
 		for _, name := range r.Permit {
 			fields = append(fields, schema.Column{Name: name, Type: "text"})
 		}
 		return fields, nil
 	}
+	columns, ok := in.Tables[r.Name]
 	if !ok {
 		return nil, fmt.Errorf("config/routes.go: %s.Create needs a table in db/schema.json", r.Name)
 	}
