@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,14 +17,19 @@ import (
 	"github.com/tramhq/tram/live"
 )
 
-type markerSource struct {
+// Each check sees one complete response, even if it stalls while the test
+// prepares the next tick.
+type markerSource struct{ atomic.Pointer[markerResponse] }
+
+type markerResponse struct {
 	marker  string
 	fail    bool
 	stall   chan context.Context
 	release chan struct{}
 }
 
-func (m *markerSource) Check(ctx context.Context, _ *db.Database, ids []int64) (map[int64]string, error) {
+func (source *markerSource) Check(ctx context.Context, _ *db.Database, ids []int64) (map[int64]string, error) {
+	m := source.Load()
 	if m.stall != nil {
 		m.stall <- ctx
 		<-ctx.Done()
@@ -51,7 +57,9 @@ func TestWatchGroup(t *testing.T) {
 			t.Fatal("crossed middleware scopes")
 		}
 
-		replies, file := &markerSource{marker: "0"}, &markerSource{marker: "absent"}
+		replies, file := new(markerSource), new(markerSource)
+		replies.Store(&markerResponse{marker: "0"})
+		file.Store(&markerResponse{marker: "absent"})
 		record := func(version string, opening chan *publicResult) {
 			var read watch.Read
 			read.Record(replies, 1, version)
@@ -73,13 +81,13 @@ func TestWatchGroup(t *testing.T) {
 		if same != g {
 			t.Fatal("did not share a group")
 		}
-		replies.marker = "1"
-		file.fail = true
+		replies.Store(&markerResponse{marker: "1"})
+		file.Store(&markerResponse{fail: true})
 		tick()
 		if len(peer) != 0 {
 			t.Fatal("accepted a partial check")
 		}
-		file.fail = false
+		file.Store(&markerResponse{marker: "absent"})
 		tick()
 		if len(peer) != 1 || len(joining) != 1 || len(off) != 0 {
 			t.Fatal("recovery missed or crossed groups")
@@ -92,7 +100,7 @@ func TestWatchGroup(t *testing.T) {
 		// The opening sampled the same first write. Its follow-up can
 		// discover a second write and must reach the established peer.
 		record("1", joining)
-		replies.marker = "2"
+		replies.Store(&markerResponse{marker: "2"})
 		if len(peer) != 1 || len(joining) != 1 || <-peer != <-joining {
 			t.Fatal("opening stole the next refresh")
 		}
@@ -110,10 +118,11 @@ func TestWatchGroup(t *testing.T) {
 			t.Fatal("lost retry after unordered sample")
 		}
 		disconnect()
-		file.stall = make(chan context.Context, 1)
-		file.release = make(chan struct{})
+		stall := make(chan context.Context, 1)
+		release := make(chan struct{})
+		file.Store(&markerResponse{stall: stall, release: release})
 		tick()
-		check := <-file.stall
+		check := <-stall
 		if check.Err() != nil {
 			t.Fatal("check expired before disconnect")
 		}
@@ -133,7 +142,7 @@ func TestWatchGroup(t *testing.T) {
 		} else {
 			t.Error("reader waited while holding the router lock")
 		}
-		close(file.release)
+		close(release)
 		<-left
 	})
 }

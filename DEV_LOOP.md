@@ -2540,3 +2540,4 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Find the installed command](README.md#quick-start) | 515 / 527 | 585 / 613 | 542 / 568 | 614 / 629 | 460 / 476 | 447 / 480 | 3.709 s |
 | [Read an upload on a second copy](REFERENCE.md#read-an-upload-through-a-second-copy) | 512 / 533 | 584 / 616 | 547 / 562 | 602 / 609 | 434 / 438 | 445 / 464 | 3.665 s |
 | [Keep a discussion current on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers) | 525 / 544 | 630 / 659 | 560 / 574 | 603 / 608 | 441 / 448 | 455 / 462 | 3.786 s |
+| [Synchronize the test responses](app/watch_test.go) | 518 / 527 | 591 / 607 | 548 / 562 | 623 / 643 | 431 / 447 | 452 / 457 | 6.962 s |
