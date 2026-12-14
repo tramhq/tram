@@ -2562,6 +2562,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Invoice trial on `1b967cd0`](DECISIONS.md#have-mysql-number-the-next-invoice) | 526 / 541 | 615 / 630 | 553 / 571 | 623 / 646 | 448 / 468 | 453 / 472 | 3.758 s |
 | [Save a Rails invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) | 513 / 531 | 605 / 620 | 542 / 567 | 611 / 628 | 452 / 463 | 435 / 462 | 3.841 s |
 | [Repair a test during a build](REFERENCE.md#save-and-refresh) | 548 / 558 | 600 / 657 | 562 / 574 | 643 / 648 | 449 / 450 | 473 / 480 | 3.783 s |
+| [Check before the next migration](DECISIONS.md#d170-stop-before-the-next-migration) | 534 / 536 | 607 / 631 | 556 / 568 | 626 / 650 | 443 / 449 | 442 / 456 | 3.764 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 

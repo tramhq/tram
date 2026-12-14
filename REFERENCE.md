@@ -509,7 +509,9 @@ Use `go tool tram db:status --help` for connection and build details. [D111](DEC
 
 Keep `tram_migrations` under Tram’s control. Run one migrator at a time and leave recorded versions in place. Tram refuses custom triggers and rules on that table, even an audit trigger or a disabled one. Triggers on application tables can stay.
 
-If this check fails or Tram reports that history changed unexpectedly, pause deployment. Earlier migrations may have committed. Compare the actual tables, columns, indexes and recorded versions with a trusted backup and the app’s migrations. A past migration may have changed a table without leaving a record, or another change may have recorded work that never ran. Removing a trigger alone cannot repair that. Rehearse recovery on a copy, preserve later writes and verify the schema and history together before retrying. See [D126](DECISIONS.md#d126-use-the-checked-migration-history) for the failure and the cost on a long-lived app.
+[Tram checks the number of recorded versions](DECISIONS.md#d170-stop-before-the-next-migration) before running a pending app migration. If one disappears during an earlier step, that step can still commit. Replacing a version can leave the count unchanged. A second runner can write after the check.
+
+If Tram rejects the history table or reports that history changed unexpectedly, pause deployment. Earlier migrations may have committed. Compare the actual tables, columns, indexes and recorded versions with a trusted backup and the app’s migrations. A past migration may have changed a table without leaving a record, or another change may have recorded work that never ran. Removing a trigger alone cannot repair that. Rehearse recovery on a copy, preserve later writes and verify the schema and history together before retrying. See [D126](DECISIONS.md#d126-use-the-checked-migration-history) for the failure and the cost on a long-lived app.
 
 ### When a build lacks an applied migration
 

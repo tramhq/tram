@@ -158,12 +158,19 @@ func validateSteps(steps []migration) error {
 	return nil
 }
 
-func applySteps(ctx context.Context, database *Database, steps []migration, applied map[string]bool, checkModels bool) error {
+func applySteps(ctx context.Context, database *Database, steps []migration, applied map[string]bool, checkApp bool) error {
 	if err := validateSteps(steps); err != nil {
 		return err
 	}
 	if _, err := database.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS tram_migrations (version TEXT PRIMARY KEY)"); err != nil {
 		return err
+	}
+	// Include framework versions, even though only app steps run here.
+	var expected int
+	for _, present := range applied {
+		if present {
+			expected++
+		}
 	}
 	// Skip only versions seen during preflight. Each pending version still
 	// checks its own transaction before running, as does every step in Apply.
@@ -171,21 +178,34 @@ func applySteps(ctx context.Context, database *Database, steps []migration, appl
 		if applied[step.version] {
 			continue
 		}
-		if err := step.run(ctx, database, checkModels); err != nil {
+		if err := step.run(ctx, database, checkApp, expected); err != nil {
 			return fmt.Errorf("migration %s: %w", step.version, err)
 		}
+		expected++
 	}
 	return nil
 }
 
-func (step migration) run(ctx context.Context, database *Database, checkModels bool) error {
+func (step migration) run(ctx context.Context, database *Database, checkApp bool, expected int) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	const lookup = "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version = $1)"
 	var done bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version = $1)", step.version).Scan(&done); err != nil || done {
+	if checkApp {
+		const withCount = lookup + ", (SELECT count(*) FROM tram_migrations)"
+		var recorded int
+		if err := tx.QueryRowContext(ctx, withCount, step.version).Scan(&done, &recorded); err != nil || done {
+			return err
+		}
+		// Stop before the callback if history visibly grew or shrank.
+		// A replacement or later change still needs the final verification.
+		if recorded != expected {
+			return changedHistory
+		}
+	} else if err := tx.QueryRowContext(ctx, lookup, step.version).Scan(&done); err != nil || done {
 		return err
 	}
 	m := &Migrator{ctx: ctx, tx: tx, postgres: database.postgres, changed: make(map[string][]string)}
@@ -200,7 +220,7 @@ func (step migration) run(ctx context.Context, database *Database, checkModels b
 		if err != nil {
 			return err
 		}
-		if checkModels {
+		if checkApp {
 			if err := m.checkFields(tables); err != nil {
 				return fmt.Errorf("%w. Correct this migration and retry", err)
 			}
