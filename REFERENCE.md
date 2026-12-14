@@ -1692,6 +1692,27 @@ Change “Add comment” five times in `app/views/comments/list.html`. The timer
 
 Expect a nonzero exit if **any** Linux save takes a second or longer, even when all 228 creation tests pass. The [first run](DEV_LOOP.md#editing-related-resources) missed 20 of 60 saves. After [reusing the router](DEV_LOOP.md#saving-with-controller-aliases) and [keeping each form with its page](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 passed. [Including the test repair](DEV_LOOP.md#fixing-one-test-in-a-large-app), all 64 passed. Focused test times are separate. This exercise measures development on one machine. It says nothing about how many readers the deployed app can serve.
 
+### Change a date and a validation rule
+
+```sh
+go run ./internal/check modelgrowth
+```
+
+Run this optional Linux check separately from other builds. It grows the [same four SQLite apps](#edit-a-post-with-three-child-collections). Expect a failure today. [Both edits took over a second](DEV_LOOP.md#timing-two-model-edits) at 64 and 128 resources. The command continues through all sizes and fails on any slow save.
+
+At each size [the check](internal/check/modelgrowth.go) starts the app and saves “Go” with the body “First walk”. It makes two changes in the temporary app’s `app/models/post.go`.
+
+1. In `Post.Published` it changes the format to `"Published at 2006-01-02 15:04:05 UTC"`. The timer runs from the write until `GET /posts` shows the saved timestamp to the second. The detail page must match.
+2. In `PostParams.Validate` it adds a rule before the body check.
+
+```go
+if len([]rune(strings.TrimSpace(p.Title))) < 3 {
+	return db.Invalid("Use at least three characters for the title.")
+}
+```
+
+The check posts “Go” and an empty body directly to `/posts` over HTTP. Both versions reject it with 422, so that request is safe to repeat. The timer runs from the write until the form shows the new title error. With a filled body the old server would save another post. The check sends that request only once after the new message appears. It expects the same title error, then saves “Run” and verifies that the table holds just the two accepted posts.
+
 ### Keep serving guests during a backfill
 
 Run `go run ./internal/check backfill` from the repository root. Allow about two minutes per database after building. [Add a disposable PostgreSQL database](#checks) to compare it with SQLite. The receiver uses loopback. Nothing goes to a real inbox.

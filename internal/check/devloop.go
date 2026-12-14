@@ -188,6 +188,10 @@ func (target edit) report(totals []time.Duration) error {
 	ordered := slices.Clone(totals)
 	slices.Sort(ordered)
 	fmt.Printf("median %v, worst %v\n", ordered[len(ordered)/2].Round(time.Millisecond), ordered[len(ordered)-1].Round(time.Millisecond))
+	return target.checkBudget(totals)
+}
+
+func (target edit) checkBudget(totals []time.Duration) error {
 	// D29 keeps every measurement and HTTP assertion mandatory on every OS.
 	if runtime.GOOS != "linux" {
 		fmt.Printf("%s timings are informational. The one-second budget applies on Linux.\n", runtime.GOOS)

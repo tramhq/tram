@@ -2564,6 +2564,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Repair a test during a build](REFERENCE.md#save-and-refresh) | 548 / 558 | 600 / 657 | 562 / 574 | 643 / 648 | 449 / 450 | 473 / 480 | 3.783 s |
 | [Check before the next migration](DECISIONS.md#d170-stop-before-the-next-migration) | 534 / 536 | 607 / 631 | 556 / 568 | 626 / 650 | 443 / 449 | 442 / 456 | 3.764 s |
 | [Compare two installations](REFERENCE.md#compare-two-installations) | 514 / 530 | 598 / 617 | 551 / 554 | 615 / 649 | 424 / 436 | 448 / 468 | 3.711 s |
+| [Change a model](REFERENCE.md#change-a-date-and-a-validation-rule) | 524 / 538 | 617 / 634 | 563 / 576 | 623 / 634 | 430 / 442 | 449 / 459 | 3.883 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2696,3 +2697,46 @@ WSL2, Go 1.27.5, SQLite, cgo off, watcher from `d041548`. Separate copies of the
 | Without graph | 30 | 19 | 2,223 | 11 | 5 | 2,289 |
 
 The two traces showed 131 app packages compiling. Only the model package changed its output. All 128 resource views rebuilt, including `app/views/bookmark01s`, which uses a different post type. The first build action to link took 1,894 and 1,874 ms. Linking took another 310 and 313 ms. The controller, index and comment button edits took 869, 826 and 871 ms in a separate trial. They recompiled two or three packages each. These runs cannot explain the [earlier view miss](#fixing-one-test-in-a-large-app).
+
+### Timing two model edits
+
+[Run both edits](REFERENCE.md#change-a-date-and-a-validation-rule) on the same warm server at each size. WSL2, Go 1.27.5, SQLite, cgo off. No action graph. Start before the write and stop at the changed article date or new form error. Times in ms, rounded separately. Each run used fresh apps. Only a historical timing note changed between runs.
+
+| Resources | Date | Validation | Repeat date | Repeat validation |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 558 | 597 | 571 | 622 |
+| 32 | 922 | 950 | 905 | 945 |
+| 64 | 1,332 | 1,402 | 1,358 | 1,379 |
+| 128 | 2,235 | 2,352 | 2,257 | 2,378 |
+
+All eight slow saves spent over a second in the build alone. At 64 resources the builds took 1,287 and 1,345 ms and at 128 they took 2,168 and 2,274 ms. On repeat those pairs were 1,301 and 1,328 ms, then 2,180 and 2,310 ms. All 228 creation tests passed in each run. Both commands exited with failure at the deadline check. This finds two failing sizes on one machine. It does not establish a safe resource count.
+
+### Which packages rebuilt?
+
+Two private trials on copies of the same 128-resource app. Same WSL2 and SQLite setup. Each started with a warm page. All edits reached HTTP. Only the publishing package’s date edit in this table met the one-second limit.
+
+| Arrangement | Edit | To generation | Generate | Build | Startup | After swap | Total ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Generated type aliases | Date | 31 | 21 | 1,463 | 11 | 2 | 1,528 |
+| Unchanged repeat | Date | 31 | 20 | 1,504 | 12 | 5 | 1,572 |
+| Without graph | Date | 46 | 19 | 1,443 | 11 | 6 | 1,524 |
+| Publishing package | Date | 33 | 21 | 877 | 12 | 3 | 946 |
+| Publishing package | Validation | 45 | 20 | 1,253 | 12 | 7 | 1,337 |
+| Unchanged repeat | Validation | 33 | 21 | 1,237 | 11 | 7 | 1,310 |
+
+With aliases, direct imports of the model package fell from 130 to 35. Both traces showed 36 packages compiling. The model, controller and link actions in order took 481, 294 and 297 ms, then 495, 298 and 328 ms. Moving the family instead left only nine packages compiling on a rule change. The router alone took 303 and 313 ms.
+
+**Try blank lines.** In the moved app, insert three empty lines before `Published` to move it from line 19 to 22 as the validation edit did. Compare stripped builds in the same directory using [Go’s content IDs](https://go.dev/src/cmd/go/internal/work/buildid.go). The same eight packages changed output as for the actual rule. The router build ID matched the one from the rule change. Three empty lines after the method changed none. Two versions of the rule with identical byte counts differed too. The one leaving `Published` on line 19 changed only the model package’s output. This is one Go version. No one should have to preserve line numbers to get a quick refresh.
+
+### Reading the lead from another edition
+
+Move the four publishing controllers and their tests too. Let the root router call one generated function per resource in order. On a fresh copy for each edit, collect the same Go build graph. The date and validation edits passed once. The validation edit left 9 ms to spare.
+
+| Who uses publishing? | Edit | To generation | Generate | Build | Startup | After swap | Total ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Publishing only | Date | 43 | 21 | 599 | 11 | 4 | 678 |
+| Publishing only | Validation | 45 | 20 | 907 | 11 | 7 | 991 |
+| Also a regional controller | Validation | 24 | 21 | 1,078 | 11 | 3 | 1,137 |
+| Unchanged repeat | Validation | 31 | 22 | 1,100 | 11 | 4 | 1,168 |
+
+When the regional controller read the lead story to compare titles, Go compiled the large controller package again in 272 and 279 ms. The root router still took 237 and 241 ms for a redirect and 129 calls including Pages. The 124 other resource views stayed cached. The tested comparison rejected a duplicate, allowed a different title and worked with no lead story. [D172](DECISIONS.md#d172-change-one-model-in-a-large-app) describes the cost of moving the app and moving back.

@@ -43,7 +43,7 @@ func run() error {
 		return errors.New("set TRAM_TEST_POSTGRES_URL to a dedicated PostgreSQL test database to run copies")
 	}
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && slices.ContainsFunc(names, func(name string) bool {
-		return name != "container" && name != "growth" && name != "related"
+		return name != "container" && name != "growth" && name != "related" && name != "modelgrowth"
 	}) {
 		fmt.Println("SQLite only. Set TRAM_TEST_POSTGRES_URL to also check PostgreSQL.")
 	}
@@ -78,8 +78,10 @@ func run() error {
 			err = benchmark(ctx)
 		case "growth":
 			err = growth(ctx)
-		case "related":
-			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, growRelated)
+		case "related", "modelgrowth":
+			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, func(ctx context.Context, parent, tram string, n int) error {
+				return growRelated(ctx, parent, tram, n, name == "modelgrowth")
+			})
 		case "queued":
 			err = inBlog(ctx, pressure("TestQueuedReplies"))
 		case "restoreaccount":
