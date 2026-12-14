@@ -43,8 +43,12 @@ func MigrationStatus(ctx context.Context) ([]MigrationVersion, error) {
 	if name == "" {
 		name = defaultDatabase
 	}
-	if !postgresURL(name) {
-		if name == ":memory:" || strings.Contains(name, "?") || strings.Contains(name, "://") {
+	driver, err := databaseDriver(name)
+	if err != nil {
+		return nil, err
+	}
+	if driver == "sqlite" {
+		if name == ":memory:" || strings.Contains(name, "?") {
 			return nil, errors.New("expected an existing SQLite filename or PostgreSQL URL")
 		}
 		if err := checkMigrationPaths("", name); err != nil {

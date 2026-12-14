@@ -2474,6 +2474,8 @@ From an empty directory to a saved browser reply took 3.819 seconds with the mat
 | Before adding the optional checks | 540 / 550 | 605 / 620 | 564 / 583 | 622 / 640 | 455 / 465 | 458 / 471 | 3.879 s |
 | [Migration and reply](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply) | 558 / 621 | 619 / 638 | 566 / 569 | 624 / 641 | 460 / 468 | 447 / 470 | 4.329 s |
 | [Rails handoff](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) | 536 / 540 | 611 / 629 | 566 / 577 | 683 / 823 | 450 / 453 | 455 / 465 | 3.844 s |
+| Rechecked after moving the guides | 535 / 536 | 605 / 619 | 557 / 570 | 617 / 637 | 460 / 478 | 452 / 458 | 3.836 s |
+| [Unsupported URLs](REFERENCE.md#check-a-database-url) | 525 / 538 | 607 / 612 | 563 / 584 | 620 / 637 | 457 / 472 | 452 / 473 | 3.859 s |
 
 ## Queueing a digest on publication
 

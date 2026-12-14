@@ -24,9 +24,12 @@ func OpenReader(ctx context.Context, name string) (*Database, error) {
 	if strings.TrimSpace(name) == "" || strings.ContainsRune(name, 0) {
 		return nil, errors.New("provide an existing SQLite filename or PostgreSQL URL")
 	}
-	postgres := postgresURL(name)
+	driver, err := databaseDriver(name)
+	if err != nil {
+		return nil, err
+	}
+	postgres := driver == "postgres"
 	var pool *sql.DB
-	var err error
 	if postgres {
 		pool, err = postgresReader(name)
 	} else {
@@ -52,7 +55,7 @@ func OpenReader(ctx context.Context, name string) (*Database, error) {
 var errSQLiteReader = errors.New("cannot open SQLite reader. Check the file exists and is readable")
 
 func sqliteReader(name string) (*sql.DB, error) {
-	if name == ":memory:" || strings.HasPrefix(name, "file:") || strings.Contains(name, "://") {
+	if name == ":memory:" || strings.HasPrefix(name, "file:") {
 		return nil, errors.New("provide a SQLite filename, not a connection URI")
 	}
 	// Let the OS check traversal permissions before resolving .. away.
