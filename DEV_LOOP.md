@@ -2273,6 +2273,15 @@ From an empty directory to a saved browser reply took 3.722 seconds with the mat
 
 From an empty directory to a saved browser reply took 3.747 seconds with the matching CLI already installed.
 
+**Before adding a second copy.** The [one-worker burst](REFERENCE.md#time-one-reply-behind-a-burst) verified 102 messages and 306 guest requests on each database. From release to Quiet’s message the receiver measured 2.711 s on SQLite and 2.353 s on PostgreSQL 18.7. Both missed the experimental 1.5 s target. The queues emptied in 2.715 and 2.355 s respectively. Each guest request took less than 500 ms.
+
+On the same WSL2 setup, all 30 SQLite edits passed on the first run. The first browser reply took 3.989 s with the CLI installed. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 539 / 568 | 609 / 612 | 572 / 586 | 698 / 782 |
+| New app | — | — | 451 / 461 | 458 / 474 |
+
 ## Checking an interrupted title correction
 
 [Pause one editor while the other writes](DECISIONS.md#d140-keep-the-revision-that-supplied-the-old-title). Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
