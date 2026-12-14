@@ -2554,6 +2554,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Run from the app root](DECISIONS.md#d163-run-app-commands-from-the-module-root) | 510 / 518 | 594 / 601 | 548 / 559 | 635 / 637 | 440 / 450 | 457 / 474 | 3.787 s |
 | [Log a canceled request](DECISIONS.md#d164-distinguish-a-canceled-request-from-a-controller-failure) | 529 / 566 | 598 / 604 | 537 / 560 | 621 / 628 | 429 / 448 | 449 / 468 | 3.746 s |
 | [Queue a job for one record](REFERENCE.md#queue-work-for-one-post) | 519 / 539 | 618 / 621 | 551 / 559 | 619 / 621 | 435 / 443 | 454 / 471 | 3.748 s |
+| [Start another worker](REFERENCE.md#start-another-copy-during-a-job) | 517 / 549 | 608 / 618 | 543 / 568 | 611 / 615 | 426 / 448 | 454 / 466 | 3.826 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
