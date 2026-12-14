@@ -2529,6 +2529,12 @@ A new maintainer used [one query](internal/check/testdata/mysql/invoices_test.go
 
 [Replay three comparisons](internal/check/testdata/mysql/#count-open-invoices). Consider `utf8mb4_0900_bin` for new columns where the application needs exact status values. The tested values also matched with `TEXT` in a separate trial. Before choosing defaults for other fields, test search, sort and unique keys separately. Keep the original application’s comparisons on a handoff. Changing those rules can change which row a lookup finds.
 
+### Let an editor publish while the queue is busy
+
+[Run two claims and two publications](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). On MySQL 8.4.13, two workers that used [`SKIP LOCKED`](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html) took different jobs. An unrelated editor still couldn’t publish. The insert needed the [gap](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking.html) before the first digest in the name index. Only the notice that sorted before it timed out. Roll back the whole publication on a queue failure. Waiting for the editor to reload cannot recover a post committed without its notice.
+
+The [exercise](internal/check/testdata/mysql/jobs_test.go) forces one possible plan to make that failure reproducible. MySQL also chose a different index for two ready jobs. Locking known existing IDs let both inserts through. In a separate trial a lookup of a missing ID at the end of the table could block a new insert if the worker reused that transaction. Try a fresh transaction after a miss. Still test competing workers for the same candidate, an empty queue, retries and old registrations before choosing how to [claim real work](jobs/worker.go). Lowering isolation for a worker would also change the application code running in that transaction.
+
 ## D148. Accept a job without a recurring schedule
 
 **Extends [D58](#d58-run-the-editors-digest-on-a-schedule), [D91](#d91-publish-the-reviewed-revision-once) and [D124](#d124-retire-a-schedule-after-the-last-accepted-run).** Publishing a reviewed draft can request an activity digest in the same transaction. The reader of [the action](blog/app/controllers/publications.go) can see where the request originates and what happens if the queue refuses. Leave the daily digest as the default. [Choose publication at startup](REFERENCE.md#queue-a-digest-when-a-draft-is-published).
