@@ -956,6 +956,30 @@ go test -count=1 -v ./jobs -run '^TestJobsAcrossVersions$' -job-backlog
 
 The [exercise](jobs/backlog_test.go) leaves 25,000 runs for a removed job and 25,000 for a changed schedule. Look for a lookup by job name on both the first claim and the idle poll. The current worker must finish four eligible runs and leave the older work untouched. The previous worker must resume with IDs 1 and 2. [D125](DECISIONS.md#d125-leave-another-versions-jobs-in-place) compares the plans and the cost on a small queue.
 
+### Check a job left by the previous version
+
+From the repository root run on SQLite and again with a [disposable PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v ./jobs -run '^TestPendingPrintLabel$'
+```
+
+[The old app](jobs/id_upgrade_test.go) queues a label for print 7. The replacement renames the Go type, drains the print job and accepts folios under a different name. The test steps through the workers one poll at a time. In an app the registrations would change like this.
+
+```go
+// Before
+return jobs.Serve(ctx, addr, database, handler, original.OnDemand())
+
+// Stop print producers and let their transactions finish before switching.
+return jobs.Serve(ctx, addr, database, handler, printLabel.Drain(), folioLabel.OnDemand())
+```
+
+Expect *Moon* for the print. The test switches back too early. The old worker leaves one folio pending. Keep the folio handler until it finishes *Tides* and the drain counts zero.
+
+**Try a change that should fail.** In a disposable checkout, edit only the `printLabel` definition. Keep `"make_label"`. Change `id ImpressionID` to `id FolioID` and `FROM prints` to `FROM folios`. Run the test again. Expect `printed labels = ["Tides"], want ["Moon"]`, even though the drain counted zero. Change the type back and leave the lookup wrong. It still fails.
+
+In your app, keep a test with the earlier name, a colliding ID and the expected effect. [PerformEnqueued](apptest/jobs.go) runs the handler you pass in. Use the one registered with the worker and check the resulting record or email. Also leave a real run for the new build. [D192](DECISIONS.md#d192-keep-the-promise-made-to-a-queued-job) shows what an empty queue can hide.
+
 ### Start another copy during a job
 
 Run from the repo root once on SQLite and once with [a disposable PostgreSQL database](#checks).
