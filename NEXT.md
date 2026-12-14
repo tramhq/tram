@@ -6,28 +6,22 @@
 | --- | --- |
 | New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a [pinned CLI](REFERENCE.md#run-a-command-from-a-subdirectory), [wait for an invoice](REFERENCE.md#wait-for-an-invoice-to-appear), [show a count](REFERENCE.md#show-how-many-comments-are-on-this-page), [repair a test while the app runs](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Find an old order](REFERENCE.md#look-up-an-old-order), [count calls](REFERENCE.md#count-sql-calls-on-a-page) and [check work per page](REFERENCE.md#check-a-private-list-as-other-accounts-grow) on a saved list, [keep it open across two tabs](REFERENCE.md#keep-a-saved-list-open), [compare two installations](REFERENCE.md#compare-two-installations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
-| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. [Compare the idle cost](DEV_LOOP.md#leaving-a-large-app-open) between saves. [Edit the shared form](REFERENCE.md#edit-a-post-with-three-child-collections) and [measure a test repair](DEV_LOOP.md#fixing-one-test-in-a-large-app). All 64 saves passed. In separate 128-resource trials a repair and a later view edit each exceeded one second. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
+| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. [Compare the idle cost](DEV_LOOP.md#leaving-a-large-app-open) between saves. [Edit the shared form](REFERENCE.md#edit-a-post-with-three-child-collections) and [measure a test repair](DEV_LOOP.md#fixing-one-test-in-a-large-app). All 64 saves passed. Separate 128-resource trials missed a repair and a view edit. [Two model changes](REFERENCE.md#change-a-date-and-a-validation-rule) missed at 64 and 128. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Read a cancellation](REFERENCE.md#read-a-cancellation-in-the-server-log) and [upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs). [Queue work for one post](REFERENCE.md#queue-work-for-one-post), [start a second worker](REFERENCE.md#start-another-copy-during-a-job) and [read while replies wait](REFERENCE.md#read-a-story-while-replies-wait). After a restore, [retry a reply](REFERENCE.md#retry-an-accepted-reply-after-a-restore) and [save a second story](REFERENCE.md#save-a-second-story-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [keep an invoice link](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit), [save the next invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Edit one model as the app grows](#try-next). |
+| Next | [Change a model another edition uses](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-With a [matching CLI](REFERENCE.md#start-from-an-empty-directory) in an empty directory, run
+Can an editor [change a publishing rule](REFERENCE.md#change-a-date-and-a-validation-rule) in under a second when a regional edition also reads the lead story? Establish the baseline first from the repository root.
 
 ```sh
-tram new diary
-cd diary
-go tool tram generate scaffold Post title:string body:text
-go tool tram db:migrate
-go tool tram dev
+go run ./internal/check modelgrowth
 ```
 
-Create a post. In `app/models/post.go`, change the format in `Post.Published` to `"Published at 2006-01-02 15:04:05 UTC"`. Refresh `/posts`. Expect the new date and the original post in under a second.
-
-In the [128-resource app](REFERENCE.md#edit-a-post-with-three-child-collections), that one change took [over two seconds](DEV_LOOP.md#changing-one-model) and rebuilt every resource view. Try a validation change too. Can Go skip the unrelated work while keeping ordinary model methods and the next scaffold easy?
+On our machine all 228 creation tests passed and both edits missed at 64 and 128 resources. [Moving one family](DECISIONS.md#d172-change-one-model-in-a-large-app) helped until the second controller needed the post. Have the Post01 controller compare a proposed title to the lead story. Time the same two edits with that read in place. Reject a shortcut that changes route order, breaks the next Citation scaffold or makes a new maintainer guess where the action lives.
 
 ## Which app goes where
 
