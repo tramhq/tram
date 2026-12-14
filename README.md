@@ -22,12 +22,12 @@
 * **Code generation replaces runtime magic.** Open a generated Go file to see how a request reaches its action.
 * **One static binary.** The server, assets, workers and scheduler ship together without Node.js or cgo.
 * **SQLite first, PostgreSQL native.** SQLite needs no setup. We test both engines.
-* **Sub-second Linux reloads.** In [our checks](REFERENCE.md#checks), every timed save must reach the HTTP response in under a second.
+* **Fast feedback.** Our [Linux checks](REFERENCE.md#checks) require every timed save to reach the HTTP response in under a second. See [where large apps still miss](DEV_LOOP.md#changing-one-model).
 * **Recovery tools work during a broken build.** List routes, migrate and regenerate even when a controller won’t compile.
 
 ## Quick Start
 
-Start in an empty directory with `DATABASE_URL` unset, so Tram uses a local SQLite file.
+Start in an empty directory outside a Go workspace. For local SQLite, unset `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` in this shell.
 
 ```sh
 go run github.com/tramhq/tram/cmd/tram@latest new blog
@@ -41,9 +41,9 @@ go tool tram dev
 
 Open [http://127.0.0.1:3000/posts](http://127.0.0.1:3000/posts) when Tram prints the address. The first page waits for the initial build. Add a post and reply to it. The comment appears in place. Then edit a view or controller, save and refresh.
 
-The first line needs no installation. **To keep a `tram` command**, run `go install github.com/tramhq/tram/cmd/tram@latest` once and start with `tram new blog` instead. Inside an app, use `go tool tram`. It runs the version pinned in that app’s `go.mod`.
+The first line needs no installation. **To keep a `tram` command**, run `go install github.com/tramhq/tram/cmd/tram@latest` once and start with `tram new blog` instead. Inside an app, use `go tool tram`. It runs the version pinned in that app’s `go.mod`. Try `go tool tram --help` for its commands.
 
-The scaffolded forms are public. [Add sign-in](REFERENCE.md#add-sign-in-to-your-app) before you store anything real.
+Use sample data. Scaffolded forms stay public after you [add sign-in](REFERENCE.md#add-sign-in-to-your-app). Check access in each action that should be private.
 
 <details><summary>Something not working?</summary>
 
@@ -58,7 +58,7 @@ The scaffolded forms are public. [Add sign-in](REFERENCE.md#add-sign-in-to-your-
 
 ## What an app looks like
 
-The Quick Start leaves you with this. You own the source files. Tram writes `db/schema.json` and every `*_gen.go`. Commit them together.
+The Quick Start leaves you with this app. Commit your source files together with the `db/schema.json` and `*_gen.go` files Tram generated.
 
 ```text
 blog/
@@ -137,7 +137,7 @@ func TestCreateComment(t *testing.T) {
 
 `go tool tram dev` regenerates as you save. [Outside it](REFERENCE.md#regenerate-the-app), run `go tool tram generate` after changing routes or views and `go tool tram db:migrate` after adding a migration.
 
-This repository also keeps a larger [reference blog](blog/). It is the same kind of app with sign-in, drafts, uploads, mail, background jobs and live updates, and we test it on every commit. Read it when you want to see a feature in a full app.
+This repository also keeps a larger [reference blog](blog/). It is the same kind of app with sign-in, drafts, uploads, mail, background jobs and live updates, and we [test it](.github/workflows/reference.yml) on pull requests and pushes to `main`. Read it when you want to see a feature in a full app.
 
 ## What’s in the box
 
@@ -160,7 +160,7 @@ If you know Rails, this is the map.
 
 ## Moving from Rails
 
-You can move one feature at a time without migrating the database or taking Rails offline. A reader is a Tram app that serves pages from the database Rails already owns. Rails keeps every write, and you can hand a route back to it.
+On SQLite or PostgreSQL, you can move one feature at a time without migrating the database or taking Rails offline. A reader is a Tram app that serves pages from the database Rails already owns. Rails keeps every write, and you can hand a route back to it.
 
 ```sh
 go run github.com/tramhq/tram/cmd/tram@latest new --reader library
@@ -172,7 +172,7 @@ The reader opens SQLite read-only. On PostgreSQL, give it a role with only the r
 
 | Source | What you’ll find |
 | --- | --- |
-| Inside your app | `go tool tram --help`, the app’s own `README.md` and `go doc github.com/tramhq/tram/db` all match the Tram version the app pins. Swap `db` for another package name. |
+| Inside your app | Run `go tool tram --help` and `go doc github.com/tramhq/tram/db` for the selected version. Your app’s `README.md` starts with a guide you can edit. |
 | [REFERENCE.md](REFERENCE.md) | Step-by-step guides for sign-in, migrations, testing, mail and jobs, upgrades, backups and deployment |
 | [blog/](blog/) | The reference blog, and [how to run it from a checkout](REFERENCE.md#run-the-reference-blog) |
 | [NEXT.md](NEXT.md) | Current roadmap and release goals |
