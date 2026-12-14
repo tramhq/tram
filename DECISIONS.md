@@ -2542,7 +2542,7 @@ Rebuild to adopt the change. No schema, generator or journal-mode change. An old
 
 ## D147. Keep MySQL in production
 
-**Proposed path.** A team starting a blog or moving one Rails feature should be able to stay on MySQL indefinitely. [Invariant 6](VISION.md#5-architectural-invariants) sets that destination. Today Tram supports SQLite and PostgreSQL. Keep both on every change. MySQL adds no V1 requirement.
+**Proposed path.** A team starting a blog or moving one Rails feature should be able to stay on MySQL indefinitely. [Invariant 6](VISION.md#5-architectural-invariants) sets that destination. Today Tram supports SQLite and PostgreSQL. Keep both on every change. MySQL adds no V1 requirement. [Check which writes invalidate a reply](#d178-read-replies-after-a-commenter-leaves) before sharing a cache.
 
 **Start with two applications.** These trials used synthetic data on MySQL 8.4.13 with InnoDB. They used a separate Go program with `CGO_ENABLED=0` and [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql/tree/v1.11.0). Tram does not yet connect to MySQL.
 
@@ -3112,3 +3112,11 @@ At 257 each reader wanted the entry just evicted. Dropping an arbitrary key from
 In the trial the stripped blog grew by 52 KiB. The CLI could still repair stale code. The app build needed [`go mod tidy`](REFERENCE.md#upgrade-an-installed-app). Swapping back and tidying restored the old tree. Check [releases](https://github.com/hashicorp/golang-lru/releases), [advisories](https://github.com/hashicorp/golang-lru/security) and [distribution terms](https://github.com/hashicorp/golang-lru/blob/v2.0.7/LICENSE) when shipping.
 
 **Keep the [SQL slots](#avoid-rewriting-a-live-cache-entry).** As in [Solid Cache](https://github.com/rails/solid_cache#implementation), avoid writing on a hit. Trying two slots per entry cut eight alternating cache writes to two. But the old writer could duplicate a live entry, extending its visible lifetime by a minute in a direct test. Evicting one copy exposed an earlier value. We saw no wrong versioned blog response. See sections 5, 6 and 13.
+
+## D178. Read replies after a commenter leaves
+
+**Confirmed in the [MySQL handoff](internal/check/testdata/mysql/#read-replies-after-a-commenter-leaves).** Keep Rails in charge of its schema [during adoption](#d147-keep-mysql-in-production). For each request read the public view directly from the primary, outside any earlier [snapshot](https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html). Give up cache hits and revision-based updates until the writer can account for every relevant change. In a separate trial two Go readers with a simulated cache still displayed a deleted reply. An uncached read saw it gone at the same revision. A repeatable-read transaction kept the old text even without a cache.
+
+**Why did [tracking comments](#d67-share-public-replies-across-readers) miss a deletion on MySQL?** On MySQL 8.4.13, [foreign key actions](https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html) bypassed the comment triggers. So did [truncation](https://dev.mysql.com/doc/refman/8.4/en/truncate-table.html) in a separate trial. [Active Record](https://api.rubyonrails.org/classes/ActiveRecord/ConnectionAdapters/SchemaStatements.html#method-i-add_foreign_key) can request the delete rule when creating the key. Only the owner saw that rule in the [catalog](https://dev.mysql.com/doc/refman/8.4/en/information-schema-introduction.html) in the two-role check. A driver or schema inspector looking through the reader’s connection cannot certify that a table is safe to cache.
+
+**If the owner controls every writer**, a restrictive foreign key forced the application to handle the comments first. An explicit `delete_all` or `update_all` in the same transaction advanced the affected revision on commit. Rollback restored it. The test administrator [installed the triggers](https://dev.mysql.com/doc/refman/8.4/en/create-trigger.html). A database-level grant alone failed with binary logging enabled in a separate trial. No claim here about simultaneous writers, replicas or Aurora MySQL. See sections 5, 9 and 13.
