@@ -87,7 +87,7 @@ From the repository root, with the same Linux prerequisites as the chapter repla
 python3 internal/check/testdata/rails/edit.py
 ```
 
-For the smaller Go check run `go -C blog test -count=1 ./testdata/rails_editor`. The [regular test command](../../../../README.md#checks) runs it once per configured database. It uses a second correction in Go to interrupt the first. Use the full comparison above to check the Rails writer and its callbacks.
+For the smaller Go check run `go -C blog test -count=1 ./testdata/rails_editor`. The [regular test command](../../../../REFERENCE.md#checks) runs it once per configured database. It uses a second correction in Go to interrupt the first. Use the full comparison above to check the Rails writer and its callbacks.
 
 This optional [test](edit.py) uses its own SQLite file and an isolated PostgreSQL 17 container. It downloads the locked Rails bundle and any missing images and Go modules. It ignores existing database settings. Run the script with disposable data only. The [Go editor](../../../../blog/testdata/rails_editor/main.go) can **write** to the database it receives. Keep it out of deployments. It trusts the actor supplied by the script and has no login or web endpoint.
 

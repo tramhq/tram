@@ -1,0 +1,1396 @@
+# Tram Reference
+
+[← Back to Tram README](README.md)
+
+[Test from source](#test-the-blog-from-source) · [Empty directory](#start-from-an-empty-directory) · [Upgrades & backups](#upgrade-an-installed-app) · [Sign-in](#add-sign-in-to-your-app) · [Rails](#moving-one-rails-feature) · [Migrations](#choose-a-migration-target) · [Reference blog](#run-the-reference-blog) · [Mail & jobs](#preview-a-notification) · [Testing](#test-with-named-records) · [Regeneration & views](#regenerate-the-app) · [Deploy](#deploy-one-file) · [Checks](#checks)
+
+## Test the blog from source
+
+Use a current Go 1.26 or 1.27 patch on Linux, including WSL2. From the repository root, try the blog without installing a CLI, creating an account or running a database server. Go may download public dependencies on the first run.
+
+```sh
+(
+  unset DATABASE_URL TRAM_TEST_POSTGRES_URL
+  export GOWORK=off
+  go -C blog tool tram generate --check &&
+  go -C blog tool tram test
+)
+```
+
+After any download messages, Tram’s [generation check](#check-a-change-before-testing-it) is silent on success. If it finds stale files, the snippet stops before tests can regenerate them. Look for `ok` beside `example.com/blog/app/controllers`. On isolated SQLite databases, [the comment tests](blog/app/controllers/comments_test.go) verify that a reply goes to the right post, appears as escaped HTML and queues a notification.
+
+The framework and blog are separate Go modules. Running `go test ./...` at the repository root skips the blog. See [checks](#checks) for both modules, PostgreSQL and browser tests.
+
+The [reference blog](blog/) uses typed HTML views, generated models and model validation. Sign in to [save a post for later](#save-a-post-for-later), [save a private draft](#resume-a-private-draft), [publish the reviewed copy](#publish-the-saved-draft) or [attach a file](#attach-a-file-to-a-post). Anyone can read it, download the file and [see new replies live](#watch-replies-arrive) on the post or discussion page. The [empty-directory benchmark](internal/check/benchmark.go) builds its own blog and exercises the same development loop.
+
+Starting from Rails? [Build a reader without migrating](#start-a-reader), [try a reversible chapter read](#moving-one-rails-feature) on SQLite and PostgreSQL, or [follow a Writebook link](#follow-one-writebook-link) through a switch and back. Rails keeps writing to the original database.
+
+## Start from an empty directory
+
+Use a current Go 1.26 or 1.27 patch on Linux, including WSL2. Start in an empty directory outside a Go workspace. Leave `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` unset to use local SQLite. The first command downloads Tram and creates an app. No checkout or separate CLI installation is needed.
+
+```sh
+go run github.com/tramhq/tram/cmd/tram@latest new blog
+cd blog
+go tool tram generate scaffold Post title:string body:text
+go tool tram generate scaffold Comment post:references body:text
+go tool tram db:migrate
+go tool tram test
+go tool tram dev
+```
+
+Open [the posts page](http://127.0.0.1:3000/posts) as soon as Tram prints the address. The [first visit](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) waits up to 30 seconds for the initial build. If you see a waiting message, check the terminal, correct any errors and refresh after `tram dev: app ready`.
+
+Add a post, then use the form below **Comments**. The reply appears in place. Refresh to confirm it was saved. Stop the server with Ctrl+C. The generated forms are public. Use sample data. Before changing the database path, [check where the schema dump goes](#choose-a-migration-target).
+
+If Go says `no such tool "tram"` inside the new app, run `go env GOWORK`. If it points to a parent `go.work`, run `export GOWORK=off` for this shell and retry the failed command. You can keep the app you created.
+
+**Which version did I get?** Run `go list -m github.com/tramhq/tram` inside the app. The new `go.mod` pins Tram. Use `go tool tram` there, even if another CLI is on your path. See [upgrading an installed app](#upgrade-an-installed-app).
+
+Tram has no release tag yet. [Go selects a pseudo-version](https://go.dev/ref/mod#version-queries) for `@latest`. A module proxy can lag behind GitHub. To reproduce a particular commit, replace `latest` in the first command with its full public commit ID.
+
+**To keep the CLI**, run `go install github.com/tramhq/tram/cmd/tram@latest` with your Go binary directory on `PATH`. Use `tram new blog` in place of the first command. For framework development, install with `go install ./cmd/tram` from the repo root instead. Apps created by that local build use a `replace` in `go.mod` pointing to the checkout. Keep it in place.
+
+New apps include a [short README](blog/README.md) for the next maintainer. It points to the app’s own files, tests and the installed package guides. Regeneration leaves your edits to that README, `.gitignore` and `.gitattributes` alone. If you maintain an older app, add `/var/storage/` to `.gitignore` before saving local uploads there.
+
+The starter [files](internal/project/starter/) and [scaffold templates](internal/generate/seed/) become yours to edit. Use singular names like `Article` and snake_case fields. Tram appends `s` to make collections. The scaffold supports required `string`, `text` and [`integer`](#store-a-whole-number) fields plus one `references` field to an existing top-level scaffold. It generates an index, a form, a create action and a show page for each top-level resource. A nested resource adds a discussion to its parent. Both resources can be scaffolded before the first migration.
+
+Scaffolding builds and initializes `db/migrate` and its imports to [order the new migration](#check-merged-migrations). Use trusted code that only registers migrations at startup. No database connection is needed.
+
+The CLI prints the files it changed. Review the added route, permitted fields, model validations and any edits to the parent show action and view. If a hand-written action or view no longer has its scaffold call or signature, Tram stops before writing. The project can be missing models after a scaffold. Run `go tool tram db:migrate` to generate them.
+
+To update forms seeded by an older CLI, add `autocomplete="off"` to the form in its HTML and call `ctx.NoStore()` before rendering the page that contains it. Include parent pages, separate lists and validation responses. These two changes [address different ways Back can restore unsent text in Chrome](DECISIONS.md#when-back-restores-the-whole-page). Save your work before leaving a page and close other tabs on a shared browser. Regeneration never replaces your controllers or form templates.
+
+### Scaffold an invoice
+
+Start in another [empty directory](#start-from-an-empty-directory). A reference needs a parent with its own page. It can still be waiting for its first migration.
+
+```sh
+go run github.com/tramhq/tram/cmd/tram@latest new billing_app
+cd billing_app
+go tool tram generate scaffold Account name:string
+go tool tram generate scaffold Invoice account:references amount_cents:integer status:string
+go tool tram db:migrate
+go tool tram test
+go tool tram dev
+```
+
+Open [Accounts](http://127.0.0.1:3000/accounts), create an account and add an invoice on its page. Enter `1250` cents and type `draft` for the status. The amount is required and can be zero or negative. The status is required too. This scaffold does not supply a default or restrict the allowed statuses.
+
+Try `+0009007199254740993` cents with only spaces for status. After **Status is required.** the form should still contain the exact digits and leading plus sign. Fix just the status. The invoice should appear once with the value `9007199254740993`. The same form works on the account page and its separate list of invoices.
+
+The scaffold creates a Go struct beside the HTML for editable input. Required integer fields use the spelling sent by the browser when displaying a validation error. Review that list if you change which fields are allowed. Keep credentials and private values out of public scaffolds. Generate authentication separately.
+
+The [workflow test](internal/project/invoice_test.go) creates the two resources and checks account isolation and exact amounts. See [D80](DECISIONS.md#d80-scaffold-an-invoice-with-an-amount-in-cents) for the upgrade and browser trial. This example has public actions. Before using real data, [add sign-in](#add-sign-in-to-your-app) and check the signed-in user's access to the requested account in each action.
+
+### Check an index for one customer
+
+In a [new shop](#start-from-an-empty-directory), try these two resources.
+
+```sh
+go tool tram generate scaffold Customer name:string
+go tool tram generate scaffold Order customer:references description:string
+go tool tram db:migrate
+go tool tram test
+```
+
+Open the orders migration in `db/migrate`. After creating the table it calls `m.AddIndex("orders", "customer_id", "id")`. Follow `customer.Orders().Last(ctx)` and `All(ctx)` in `app/models/order_gen.go`. Both can use this index. [Compare plans for 50,000 orders](DECISIONS.md#try-a-customer-with-one-old-order). One customer can still have a long list.
+
+For an existing shop, inspect the database first. An index with the same leading columns may already serve both queries. If needed, add a new version like [the blog’s reply index](blog/db/migrate/2026121302_index_comments_by_post.go). For a name collision or a name longer than 63 bytes see `go doc github.com/tramhq/tram/db.Migrator.AddIndexAs`. Keep earlier versions intact. [Rehearse on a backup](#upgrade-an-installed-app), allow space for the index and stop writers before building it. The previous app can use the new index. [An older migrator](#when-a-build-lacks-an-applied-migration) stops at an unknown version.
+
+Run `go tool tram db:migrate`, `go tool tram generate --check` and `go tool tram test`. Regeneration alone cannot add an index. Check the actual keys in the database. In a framework checkout run [the generated shop test](internal/project/scaffold_test.go) with `go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'` on both [test databases](#checks).
+
+### Find a scaffold that Go skipped
+
+In a new app try `go tool tram generate scaffold BookingWindow title:string`. The URL is `/booking_windows`. The controller is `app/controllers/booking-windows.go`. Go treats a final `_windows.go` as a build constraint, so Tram uses a hyphen there. Ordinary names like `app/models/booking_window.go` stay the same. [The starter test](cmd/tram/main_test.go) adds a nested resource and checks both builds.
+
+For an earlier scaffold, run these commands before applying migrations.
+
+```sh
+go tool tram routes
+go list -f '{{.Dir}} {{.GoFiles}} {{.TestGoFiles}} {{.XTestGoFiles}} {{.IgnoredGoFiles}}' ./app/models ./app/controllers ./db/migrate
+```
+
+Check the declarations and your edits before renaming anything. For BookingWindow, change `booking_windows.go` and `booking_windows_test.go` in the controller directory to `booking-windows.go` and `booking-windows_test.go`. Change the migration’s file suffix from `_create_booking_windows.go` to `_create_booking-windows.go`. Leave the registered version inside untouched. For PracticeTest, look for editable validation in `practice_test.go` and carry it into `practice-test.go`. Keep actual tests in the test file. Check ownership before touching any `_gen.go` file.
+
+Check `go tool tram db:status` on a development copy, run `go tool tram db:migrate` and `go tool tram test`, then open the collection. An old router can still build and give you a 404. [D120](DECISIONS.md#d120-keep-scaffold-files-in-the-go-build) covers the naming rules and their limits.
+
+## Upgrade an installed app
+
+Stop every `tram dev` process watching this checkout before upgrading or switching back. An old watcher can regenerate models with the wrong tool. After testing, restart with `go tool tram dev`.
+
+Use this path for a versioned dependency. Check `go.mod` first. If it points to a local Tram checkout with `replace`, that checkout still controls the build.
+
+[Back up the database and uploads together](#verify-a-backup). Work on a development copy. Set `TRAM_VERSION` to an available version or commit, then run these commands from the app.
+
+```sh
+go get "github.com/tramhq/tram@${TRAM_VERSION:?set TRAM_VERSION}"
+go mod tidy
+```
+
+Choose the regeneration step by who owns the schema.
+
+* **Tram owns the schema.** Check `DATABASE_URL` points at your development copy. On an existing database, [check the migration history](#inspect-migrations-before-applying-them) if the pinned version offers `db:status`. Review pending work before running `go tool tram db:migrate`.
+* **This app only reads another app’s tables.** Leave `DATABASE_URL` and any source connection settings unset. Run `go tool tram generate`. It uses the checked-in schema and does not contact the source.
+
+If your app already defines `NewBrowser` on its test session, rename that helper and its callers. The [generated method](#keep-two-people-signed-in) now has that name. Regeneration leaves both declarations intact. The compiler points to both files. See [the upgrade example](DECISIONS.md#d114-keep-two-people-signed-in-to-one-test-app).
+
+Finish the upgrade and run the app tests.
+
+```sh
+go mod tidy
+go tool tram test
+```
+
+The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
+
+### Upgrade the generated router
+
+The [router](blog/internal/router/router_gen.go) now names controller types through [one more generated file](blog/internal/router/internal/controllers/aliases_gen.go). Keep editing actions in `app/controllers`. The directory `internal/router/internal/controllers` belongs to the router.
+
+For an existing app, review this [starter attribute](internal/project/starter/.gitattributes) before checking out the new file on a system that converts line endings.
+
+```gitattributes
+internal/router/internal/controllers/aliases_gen.go text eol=lf
+```
+
+Stop old watchers. Follow the [upgrade steps](#upgrade-an-installed-app), then run `go tool tram generate --check`. For this change alone, expect one new file and one changed import in `internal/router/router_gen.go`. Check both in. If a handwritten file occupies the path, preserve it and move the helper and its callers before regenerating.
+
+To roll back, restore the previous app and pinned tool together, including the absence of the new generated file. Changing only the tool can leave aliases behind. An older `generate --check` can then pass while `go tool tram test` fails after you retire a controller. See [the upgrade trial](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes).
+
+### Upgrade generated models
+
+A guest should see the title they submitted whichever branch added a column first. After [regeneration](#upgrade-an-installed-app), a model lists `id` first, then columns by name. A database’s physical column order can differ. Review compiler errors in your own code.
+
+A new nonempty `db/schema.json` includes `"$tram": 2`. If an older tool reports that it cannot read a number as a column list, keep the marker. Stop the watcher and regenerate with the app’s pinned tool. To switch back, restore the previous tool, schema dump and generated files together. Check any records written while versions were mixed.
+
+* For a positional literal, look up the old field meanings before changing it. Write `models.PostParams{Title: "June issue", Body: "Plant now"}`. A blank field in the generated type makes the compiler flag old positional calls. Leave it out.
+* In a hand-written query inside `app/models`, use the new pair together. For example, replace `scanDraft` and `draftColumns` with [`readDraftProjection` and `draftProjection`](blog/app/models/draft.go). Avoid `SELECT *` and `RETURNING *`. For a subset, name the columns and scan in exactly that order.
+* Test with distinct values. Read them back by column name from the table. Compare the upgrade with an [empty install](#check-merged-migrations). If you compare JSON bytes or printed structs, review those too. Check earlier data independently. Neither generation nor migration can recognize two text values that were already swapped.
+
+[The change](DECISIONS.md#d131-keep-field-meanings-across-branches) leaves stored rows in place. For rollback keep the previous app, pinned tool, dump and generated sources together. Check database compatibility separately.
+
+### Keep a guest reply during maintenance
+
+A guest may be typing when you take the journal down. Stop the [standalone blog](#deploy-one-file) and its other writers. Let accepted requests finish. Run the same binary on the old listener, using its usual address.
+
+```sh
+ADDR=127.0.0.1:3000 ./blog maintenance
+```
+
+This mode needs no database, uploads or workers. It returns 503. If you use a proxy, pass through the 503 body and content type. A guest who tries to reply from an open post or discussion sees **Your reply was not saved. Copy it before leaving this page.** With Turbo the original field stays editable. Without Turbo the normal guest form returns a read-only copy of the submitted text. The copy requires a single valid body field and a URL-encoded form of at most 1 MiB. Other forms get a plain notice. Copy long drafts and private edits before submitting. Going Back may lose the draft.
+
+Stop maintenance before restarting the journal. Open a fresh tab, check the story and look for an already saved reply before posting once. A request accepted just before shutdown might already have committed. [Try the browser check](internal/check/browser_maintenance.go) on Linux with `go run ./internal/check browser` from the repository root. See [D129](DECISIONS.md#d129-keep-an-unsent-reply-during-maintenance) for the limits of the check.
+
+### Verify a backup
+
+For the local blog, stop the server, workers and any other writers. Close all database connections cleanly. Keep the SQLite database and any of its [journal files](https://sqlite.org/howtocorrupt.html) together. Save the local uploads from `var/storage` at the same time. If the app uses different paths, a bucket or PostgreSQL, take a matching backup of the configured stores.
+
+Restore into a separate, empty location. Before connecting the app, isolate outgoing mail and background work from production. Verify a recent post and reply by URL and compare an attachment's bytes with the original. A database integrity check alone [missed 1,301 lost rows](DECISIONS.md#check-the-restore-before-changing-sqlite).
+
+For a running SQLite database, use a [SQLite backup method](https://sqlite.org/backup.html) such as `VACUUM INTO` with a fresh destination. Copying only a live `.sqlite3` file can lose committed data. A database snapshot does not include uploaded files.
+
+#### When the backup is older than the live site
+
+Rehearse on an isolated host with no public traffic or delivery. Keep the old address [in maintenance](#keep-a-guest-reply-during-maintenance) or offline. Do not redirect it to an earlier snapshot. Record numbers, discussion revisions, account state and pending jobs can go backwards. A new process alone cannot tell which operations were accepted after the backup.
+
+On disposable data, take a stopped backup including a discussion. Restart, add a second story and leave a guest reply unsent. Stop writers again. Serve the checked backup on a different host. On Linux loopback try `127.0.0.1` for the original and `127.0.0.2` for the copy. Check an old tab and a fresh tab. No reply or notification should move automatically. Check the story before manually copying a reply.
+
+Reconcile changes since the backup before resuming service at the original address. Include issued links and sequence values, access, sessions, uploads, accepted writes and work that may already have been delivered. If you cannot establish continuity, keep the sites separate. Changing the address alone cannot recover lost work.
+
+#### Match each attachment to its post
+
+The [reference blog binary](#deploy-one-file) can check every recorded upload while the server and workers are stopped. From the original deployment directory on Linux, capture a fingerprint of the known good data. This example uses the default SQLite filename and local storage. Keep the binary and the result somewhere safe outside the backup.
+
+```sh
+expected=$(env -i DATABASE_URL="$PWD/tram.sqlite3" BLOG_STORAGE_ROOT="$PWD/var/storage" \
+  ./blog attachments:check --digest) && printf '%s\n' "$expected"
+```
+
+Stop on any error. Keep writers stopped until the backup finishes. Restore the database and files together in a separate directory. Set `RESTORE_DIR` to its absolute path. Check that **both paths point to the restore**. A check that still reads the original files can pass even if the copies are missing.
+
+From the original directory, use the same binary and the trusted `expected` value. In a new shell, set `expected` to the 64-character fingerprint you saved from the original deployment. Never generate the expected value from the copy you are checking.
+
+```sh
+env -i DATABASE_URL="${RESTORE_DIR:?set RESTORE_DIR}/tram.sqlite3" \
+  BLOG_STORAGE_ROOT="$RESTORE_DIR/var/storage" \
+  ./blog attachments:check --expect "${expected:?use the original digest}"
+```
+
+Expect a count of verified files and zero failures. An empty set reports that no files were checked. Without the fingerprint, `attachments:check` still catches a missing or changed file and a missing post. A file attached to a different post, a changed name or a lost association can pass that check. [Comparing fingerprints](DECISIONS.md#d94-check-recorded-attachments-against-a-stopped-backup) catches those changes. Keep a failed restore offline. Recover a matching pair of backups and check again.
+
+The command requires an explicit database and store. SQLite can create journal side files, so work in a writable directory. For PostgreSQL supply the reader URL in `DATABASE_URL`. For [a bucket](#use-a-private-s3-bucket) supply the storage settings for that copy instead of `BLOG_STORAGE_ROOT`. Each run reads every linked object. The command does not look for orphan files or check other data such as replies. Continue to verify links, access and post contents separately.
+
+**In your own app.** The command belongs to the reference blog. If your app uses the [post attachment example](storage/doc.go), build a checker in a separate development copy. If the pinned version predates `storage.CheckAttachments`, use a version that includes it in that copy. With app writers stopped, open the database with `db.OpenReader`. Pass the directory containing the files as `root`.
+
+```go
+report, err := storage.CheckAttachments(ctx, database, storage.Local{Root: root}, models.Post{}.Attachment())
+```
+
+Stop on any error. Compare `report.Digest` from the original and restored copies using the same checker binary. This checks a table with one attachment field. Run `go doc github.com/tramhq/tram/storage.CheckAttachments` in the development copy for the full contract.
+
+## Add sign-in to your app
+
+From a `tram new` app, stop the development server and run the following once. You can add sign-in before or after scaffolding your first resource.
+
+```sh
+go tool tram generate auth
+go get ./cmd/migrate
+go tool tram db:migrate
+go tool tram test
+go run . account:add --dev
+go tool tram dev
+```
+
+Review the files printed by the first command. The second command resolves new dependencies using the migration program alone, so the rest of the app can still be waiting for generated types. Enter an email address and a password of at least 15 characters at the prompts. Visit [the sign-in page](http://127.0.0.1:3000/sessions). Return there to sign out. Try [password recovery](#reset-a-forgotten-password). Customize the generated forms, mail and [tests](blog/app/controllers/sessions_test.go) in your app. For a deployed account use `account:add` without `--dev` and [configure mail](#deliver-queued-mail).
+
+In the billing example, `account:add` creates a sign-in identity. **New account** creates a public billing record. Signing in takes you back to the public list. Open `/sessions` to check your identity or sign out. Your app decides which billing accounts a login may access.
+
+**Existing actions stay public.** Only your app can decide what requires an account. From inside the app, run `go doc github.com/tramhq/tram/auth` to see how to protect a scaffolded form. A guest gets an empty session from `auth.Current(ctx)`. Pass `session.FormToken` to the view. Check `auth.Require(ctx)` at the start of the write, even when the view hides the form. [The blog](#who-can-publish) adds a sign-in link, checks the session in its create action and takes the author ID from the session. Its equivalent command is `author:add`.
+
+If you have edited startup code, the generator stops before writing. Run `go tool tram generate auth --keep-custom-startup` to get the app files and examples for the startup files you own. Merge those examples by hand before running `go get ./cmd/migrate`. Keep your hooks and schedules. Check both migration paths, the test setup, account creation and the job server. Ordinary filename and route conflicts still stop generation.
+
+## Moving one Rails feature
+
+A reader bookmarked `/books/coast/chapters/ferry.html` years ago. An editor still changes the chapter in Rails. Can a Tram binary serve that link, respect a withdrawal and hand the route back without restoring a backup?
+
+On Linux with Go, Python 3.9+ and local Docker, try the [optional comparison](internal/check/testdata/rails/). The first command uses SQLite. The second starts an isolated PostgreSQL server. The Rails comparisons run Ruby inside Docker. This one downloads a pinned image and public gems.
+
+```sh
+python3 internal/check/testdata/rails/replay.py
+python3 internal/check/testdata/rails/replay.py --postgres
+```
+
+The [Rails controller](internal/check/testdata/rails/library.rb) defines the starting behavior. The [reader](internal/check/testdata/rails/reader/main.go) has [routes for chapters and books](internal/check/testdata/rails/reader/config/routes.go), a [chapter controller](internal/check/testdata/rails/reader/app/controllers/chapters.go), a [scoped read](internal/check/testdata/rails/reader/app/models/chapter.go) and [a typed HTML view](internal/check/testdata/rails/reader/app/views/chapters/show.html). The check visits the same 24 links before, during and after the switch. It follows links to books served by Rails during the switch. An editor changes, withdraws and republishes a chapter. The test switches back while both apps are live, stops Tram and checks the links again. It also proves it can detect one forgotten routing rule and a draft exposed by a faulty query.
+
+Now the publisher keeps the chapter published but restricts it to members. The old reader still compiles. On disposable data it returns the private edition on all four bookmarks. [Follow the change in access](internal/check/testdata/rails/README.md#when-rails-changes-who-can-read-a-chapter) to see when to hand the route back. With the updated reader, a guest gets 404 and Rails still serves the page to a member. Requests with cookies or an Authorization header stay with Rails.
+
+Now [remove the temporary switch](internal/check/testdata/rails/README.md#read-the-next-chapter-after-rails-stops). After Rails and the switch stop, guests open the same bookmarks and follow the book links at the original address. Try `/books/hills/chapters/ferry.html/`. Follow **Next chapter** to Summit. The link skips anything a guest cannot read. The reader still needs the publisher’s schema. Sign-in, editing and migrations stay with the publisher.
+
+The local [reader](#keep-an-existing-link) opens SQLite read-only or uses a PostgreSQL role with permission to read only books and chapters. Rails owns every write. On invented data, [a request assigned before the switch](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way) got a 502 even as new visits succeeded. Wait for assigned requests to finish before stopping the old reader. This chapter check uses synthetic requests. The separate title check below hands off one write.
+
+[Build and test the reader before connecting to Rails](internal/check/testdata/rails/README.md#build-the-reader-without-access-to-rails). [Choose a separate migration target](#choose-a-migration-target) for new tables. [D61](DECISIONS.md#d61-compare-a-moved-read-with-the-old-rails-behavior) records the first trial. [D69](DECISIONS.md#d69-give-an-existing-bookmark-a-typed-route) covers the move to generated routing.
+
+### Hand one correction back to Rails
+
+On Linux with local Docker, [replay a title edit](internal/check/testdata/rails/README.md#give-a-title-correction-back-to-rails) on invented Rails data in both databases.
+
+```sh
+python3 internal/check/testdata/rails/edit.py
+```
+
+Rails corrects a title. A [small Go command](blog/testdata/rails_editor/main.go) makes the next correction using the same `lock_version`. Each edit must also appear in the [history Rails keeps](internal/check/testdata/rails/editor/posts.rb). Force that entry to fail and verify the old title and revision are intact. Retry the same correction. Rails rejects an old form, reloads the new title and accepts another edit. The blog’s [January archive](#read-an-existing-database) keeps linking to that post on Rails.
+
+Pause one editor after reading the post. Let the other save, then finish the first request. Look for `Both writers rejected interrupted edits without changing history` on both databases. [Try the next revision too](DECISIONS.md#d140-keep-the-revision-that-supplied-the-old-title). A matching revision on the final write alone let one editor overwrite a title it had never seen.
+
+The regular checks run [the Go side](blog/testdata/rails_editor/main_test.go) against another Go writer. Run this comparison when either editor changes to try the actual Rails callbacks too.
+
+Finish outstanding writes before switching. The command trusts the local test harness and can write to its target. Keep it out of your app. See [D108](DECISIONS.md#d108-keep-the-title-and-its-history-together) for the failed write and a title that stays with Rails.
+
+### Follow one Writebook link
+
+The [Rails reference collection](https://rubyonrails.org/docs/reference-apps) includes Writebook. In this [second comparison](internal/check/testdata/writebook/), run the published Rails app with disposable books on SQLite. Move a guest’s Markdown link to a separate Tram reader. An editor changes the page, renames the book, withdraws it and brings it back in Rails. The original address has to keep working in both directions.
+
+```sh
+python3 internal/check/testdata/writebook/replay.py
+```
+
+Use Linux x86-64 with Go, Python 3.12 and a local Linux Docker engine running under your own account. See the [download list and limits](internal/check/testdata/writebook/). The [reader](internal/check/testdata/writebook/reader/config/routes.go) handles only the agreed public reads. Rails keeps the error page, all account handling and all writes. Rename a page to **Café** and Rails takes back its Markdown links too. A rename back to an ASCII title returns the same links to Tram. The check compares the exact Markdown and selected HTTP headers. It sends the last page tag back on a repeat visit. An unchanged page needs an empty 304, an edit needs new text, and a withdrawal needs a 404 even with a previously valid tag.
+
+### Start a reader
+
+Use this when the original application owns the database. From an empty directory outside a Go workspace, create a separate app and run its tests before connecting to any source.
+
+```sh
+go run github.com/tramhq/tram/cmd/tram@latest new --reader library
+cd library
+go tool tram routes
+go tool tram generate --check
+go tool tram test
+```
+
+If the usage line still says `tram new NAME`, the downloaded tool predates the reader. In the first command, replace `latest` with `a55f8844d89beb48c2dd82f460695e95a72912ea` to run [the version checked here](https://github.com/tramhq/tram/commit/a55f8844d89beb48c2dd82f460695e95a72912ea). A later commit with the same option also works.
+
+The [generated guide](internal/project/starter/reader/README.md.tmpl) walks through a public title at `/posts/7`. Declare `{Name: "posts", Only: route.Show}`, write a test with `apptest.NewReader(t)` and query the old table in `PostsController.Show(ctx, id)`. The test changes a public post to a draft. The same request must now get 404. Inspect the old app’s actual publication rules first. The guide assumes a boolean column. This blog keeps [private drafts](blog/app/models/draft.go) in a separate table. For a copy of the blog, query public `posts` only.
+
+Leave `db/schema.json` as `{}`. Neither the CLI nor the app needs a migration to read the source. The reader has no `cmd/migrate` and its binary rejects `migrate`. Scaffold and auth generation also check for the `cmd/migrate` directory. If a customized app owns its tables and dropped that directory, restore it before using those commands.
+
+After checking a disposable copy, try `SOURCE_DATABASE_URL=/path/to/existing-copy.sqlite3 go tool tram dev`. The welcome page at `/pages` only proves startup. Check a known public row, a private one and a withdrawal. The binary also requires `SOURCE_DATABASE_URL` and ignores `DATABASE_URL`. [Inspect the starter](internal/project/starter/reader/main.go.tmpl) and [the choices behind it](DECISIONS.md#d101-start-a-reader-without-a-migration-program).
+
+### Read an existing database
+
+Use [`db.OpenReader`](db/reader.go) with a source chosen by your app. Keep the schema and writes with the app that owns the data. In the [chapter reader](internal/check/testdata/rails/reader/main.go) that means a separate `LIBRARY_DB`.
+
+```go
+library, err := db.OpenReader(ctx, os.Getenv("LIBRARY_DB"))
+if err != nil {
+    return err
+}
+defer library.Close()
+```
+
+A missing source fails. [Test the read on a disposable schema](#test-a-read-from-another-app). Supply a literal SQLite filename or a PostgreSQL URL naming the database. SQLite opens an existing file read-only. It may need [supporting files](https://www.sqlite.org/wal.html#read_only_databases) in the directory. On PostgreSQL, give the account only the reads it needs. Each new connection defaults to read-only transactions, but SQL can change that setting. Enforce visibility in the [query](internal/check/testdata/rails/reader/app/models/chapter.go). A database grant to read a table can include unpublished rows.
+
+To try the [blog command](blog/internal/archive/export.go), pick a UTC month with a post in a local blog. From the repository root, adjust the date and filename as needed.
+
+```sh
+CGO_ENABLED=0 go -C blog build -o blog .
+DATABASE_URL=blog/tram.sqlite3 ./blog/blog archive 2024-02
+```
+
+The command prints the whole month with links back to the site. For up to 20 valid posts its HTML matches `/archive/2024/02`. The [web page](#open-a-busy-monthly-archive) has an older link when there are more. It starts no server or workers and runs no migrations. It fails for an empty month. Use it only for a source where **every matching post is public** and `posts(id, title, created_at)` has the blog's meaning and types. It cannot infer another publication's rules. Use unique signed 64-bit IDs and check that the site serves `/posts/{id}` before using these links. The reference blog’s own detail routes require positive IDs. [D77](DECISIONS.md#d77-open-an-existing-database-for-one-read) explains the checks.
+
+The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/monthly/month.go) reads nearby dates to handle offsets. A date, read or render error leaves standard output empty. A failed write can leave a partial file.
+
+### Open a busy monthly archive
+
+Click a publication date in the post list. With 21 stories in that UTC month, expect 20 links in descending ID order and **Older posts**. Open the first page in a second tab. Publish another story and follow the older link from the original tab. It should still lead to the 21st story. An empty page gives 404. A repeated or malformed `before` gives 400. Reordering IDs, changing publication dates or removing posts can change what you find between visits.
+
+Run the [page tests](blog/app/controllers/archives_test.go) and [compare two page reads](blog/app/models/monthly/month_test.go) on SQLite. Repeat with `TRAM_TEST_POSTGRES_URL` pointing to a [dedicated test database](#checks).
+
+```sh
+go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchive'
+go -C blog test -count=1 ./app/models/monthly -run '^TestArchiveRead$' -v -archive-skew
+```
+
+The second command adds 25,000 stories on March 1 and 375,000 in April behind a 42-story February. PostgreSQL returns up to 21 summaries. SQLite checks dates one at a time, stops after finding a 21st match and reads up to 20 summaries. Replaying the first SQLite query in full shows how many candidate dates it can return. Check both plans. [A short page can still take a long scan](DECISIONS.md#d137-page-the-website-and-export-the-whole-month).
+
+### Select the right SQLite file
+
+Use an ordinary filename in an existing directory. Check the resolved path and a known record on a disposable copy first. For a new database, only the final file can be missing. The [reader](db/reader.go) requires an existing regular file. The writer can create a file. Both reject a dangling final link and nonregular files.
+
+On Linux, a directory link changes the meaning of `..`. For example, if `current` points to `releases/one`, `current/../news.sqlite3` names the file in `releases`. Reducing that path to `news.sqlite3` first could open an entirely different database. Prefer a simple absolute filename and keep it stable while the app is running. Restart a reader after switching a link. Older apps need a rebuild with [this path check](DECISIONS.md#d110-open-the-selected-sqlite-file).
+
+### Choose a migration target
+
+Use an empty SQLite file or a dedicated PostgreSQL schema for a new app. Check `DATABASE_URL` before running `go tool tram db:migrate` or the deployed binary’s `migrate` command. Both [check the target](DECISIONS.md#protect-the-existing-database-on-first-migration) before creating any tables. A database with existing application tables and no recorded Tram migrations stops the command. Even a table that would fit the generated models belongs to the old app until you decide how to move it.
+
+* **Trying Tram on an existing Rails app?** [Open a separate reader](#read-an-existing-database) with read-only access. Keep Rails responsible for the schema. The [chapter trial](#moving-one-rails-feature) does this without running Tram migrations there.
+* **Starting a new app?** Point `DATABASE_URL` at a fresh file or an empty schema. For PostgreSQL make sure the migration connection sees a single application schema, for example with `search_path=journal` in the URL. A second schema in the search path can supply tables missing from the first.
+* **Upgrading an existing Tram app?** Back up the database and uploads. If the history is missing, verify the target and restore the matching migration history from a known backup. Never create a marker or invent version rows to get past the check.
+
+Both commands [stop if the app lacks a recorded version](#when-a-build-lacks-an-applied-migration). A migration record cannot identify which app wrote it. Verify the target even when the check succeeds. This protects the framework’s migration commands. A custom script using a lower-level database connection is responsible for its own writes.
+
+Keep `db/schema.json` for the generated schema. If you call [`db.Migrate`](db/migrate.go) from Go, its second argument names **the file to replace**. `DATABASE_URL` selects the database. See the [generation command](blog/cmd/migrate/main.go) and the [deployed command](blog/main.go).
+
+```go
+return db.Migrate(ctx, "db/schema.json", setup.Systems...) // refresh the dump
+```
+
+The deployed command passes `""` for the dump. For SQLite, use a plain filename and keep the database, its `-wal`, `-shm` and `-journal` files and the dump separate from other data. Stop writers and run migrations in their own process. Keep paths stable. [The check](DECISIONS.md#keep-the-schema-dump-separate-from-the-database) recognizes standard SQLite files. Other files at the dump path can still be replaced.
+
+On a conflict, verify the database and restore any misplaced files from backup before continuing. Never delete a live journal. If only the dump is missing or stale, correct the paths and run `go tool tram db:migrate` again. The command can rebuild the dump after a version has committed.
+
+### Add a column without rebuilding the app
+
+In a development app with a scaffolded Post, suppose `db/schema.json` lists `posts` without `reading_minutes`. Use the exact table name.
+
+```sh
+go tool tram generate migration add posts reading_minutes:integer
+```
+
+Review the new Go file in `db/migrate/`. It calls `m.AddInteger("posts", "reading_minutes")`. You can edit it. Forms and permissions stay as they were. The command needs trusted code. It builds and initializes the migration package and its imports to find registered versions. These packages should only register migrations at startup. Tram needs no database connection and skips the rest of the app. Readers skip this command.
+
+The field is non-null. Existing rows and inserts that omit the value get zero for `integer`, false for `boolean` or an empty string for `string` and `text`. If the old rows need a different value, plan the change by hand. [Check the form separately](blog/README.md#let-authors-enter-optional-minutes).
+
+1. Review all pending migrations. On an existing database [inspect status](#inspect-migrations-before-applying-them) on a development copy. For a missing table, first check the spelling and whether the migration creating it has run.
+2. Check `DATABASE_URL`, run `go tool tram db:migrate` and review the schema and model changes. Run `go tool tram test` for a fresh install too.
+3. For a manual change, pick a version that sorts after all registered versions. The string in `db.Migration` determines order. Copying the [blog’s earlier version](blog/db/migrate/2026121105_add_reading_minutes.go) into a newer scaffold can pass an upgrade but fail on an empty database. See [the example and tradeoffs](DECISIONS.md#d119-add-a-column-after-the-migrations-the-app-registered).
+
+### Check merged migrations
+
+Use the app’s `go tool tram`. Both scaffold and column generation choose a version after every migration the app registers. The string in `db.Migration` controls that order even when a file moves.
+
+Before sharing a branch, compare any migrations that use the same version or change the same table. On an upgraded development copy, run `go tool tram db:status` and inspect the named columns and saved values. Run `go tool tram test` to exercise the migrations. It generates from the saved dump. To compare [a fresh install with an upgrade](DECISIONS.md#d130-keep-a-fresh-install-in-step-with-an-upgrade), run `go tool tram db:migrate` separately on the upgraded copy and an empty database. Save each `db/schema.json` and compare the generated models before switching back.
+
+An older `add_clicks_to_links_to_posts` version could mean adding `clicks` to `links_to_posts` or `clicks_to_links` to `posts`. Status only checks versions. If branches shared one, compare the actual tables in each environment before continuing. Keep both original files in version control and leave history rows untouched. Tram rejects two registrations with the same version. If databases disagree about which change ran, stop and reconcile each schema on a copy before choosing a shared forward migration. Adding a column unconditionally can fail where it already exists. Test each upgrade path and an empty install.
+
+### Inspect migrations before applying them
+
+From an app that owns its schema, point the app’s pinned tool at an **existing** database copy. In a migrated blog with the default SQLite file, run this from the blog directory.
+
+```sh
+DATABASE_URL=tram.sqlite3 go tool tram db:status
+```
+
+On a copy from just before the [post ID upgrade](#keep-older-links-valid-after-deletes), look for these adjacent versions.
+
+```text
+applied "2026121302_index_comments_by_post"
+pending "2026121303_keep_post_ids"
+```
+
+Pending versions are normal. The command lists the app’s registered migrations in order. If the app [lacks an applied version](#when-a-build-lacks-an-applied-migration), the history is invalid, or the database is missing, it stops with an error. Check the target and build before doing anything else. A successful check alone cannot tell you whether it is the right database.
+
+Keep the original comparison rules on the migration history when restoring a database. The tool and the migration command both refuse a history that treats `v` and `V` as the same version under a built-in SQLite collation or a nondeterministic PostgreSQL collation. A restored history must preserve every distinct version. Check the backup before continuing.
+
+Use trusted code. The command compiles and initializes [db/migrate](blog/db/migrate/) and its imports. It needs those packages to build, even when the controller is broken. It skips the app’s migration program, all migration steps, framework installers, schema dumps and code generation. Registrations made only by a custom `cmd/migrate` program will be absent. Readers with another app’s tables skip this command.
+
+Use `go tool tram db:status --help` for connection and build details. [D111](DECISIONS.md#d111-inspect-migration-status-in-a-broken-app) covers the tradeoffs and the independent check.
+
+Keep `tram_migrations` under Tram’s control. Run one migrator at a time and leave recorded versions in place. Tram refuses custom triggers and rules on that table, even an audit trigger or a disabled one. Triggers on application tables can stay.
+
+If this check fails or Tram reports that history changed unexpectedly, pause deployment. Earlier migrations may have committed. Compare the actual tables, columns, indexes and recorded versions with a trusted backup and the app’s migrations. A past migration may have changed a table without leaving a record, or another change may have recorded work that never ran. Removing a trigger alone cannot repair that. Rehearse recovery on a copy, preserve later writes and verify the schema and history together before retrying. See [D126](DECISIONS.md#d126-use-the-checked-migration-history) for the failure and the cost on a long-lived app.
+
+### When a build lacks an applied migration
+
+If you see `this build lacks an applied migration`, first verify the selected database and the version of the app. Stop other migration processes. The database records an application migration that this build did not register. Find the app revision that includes it. Check the [migration package](blog/db/migrate/) and its import in [the migration program](blog/cmd/migrate/main.go). Restore missing migrations from version control and rebuild. Never delete the database’s version row to force a retry.
+
+When switching back to an older binary, test it on a restored copy of the newer data first. If the two are compatible, start that binary without running its migration command. If an old CLI already regenerated from the newer database, save your edits and restore the old dump and generated files from their matching app revision. Check `go tool tram generate --check` and the app’s tests before starting it.
+
+The check runs inside [`db.Migrate`](db/migrate.go). Upgrade the framework pinned by the app and rebuild to get it. Installing a newer global CLI alone cannot change an older app binary. [D107](DECISIONS.md#d107-stop-an-older-build-before-it-migrates) covers the limits.
+
+### Keep older links valid after deletes
+
+A visitor follows a link to a deleted story. Another visitor still has its reply form open. If a new story gets the same ID, both visitors can reach the wrong one. A new record can also enter an old list with `id < before`.
+
+New [scaffolds](internal/generate/seed/migration.tmpl) use [`t.NoIDReuse()`](DECISIONS.md#d135-keep-a-saved-address-with-one-record). Use the same line on a new table you write by hand. In the repository, try `go test -count=1 ./internal/project -run '^TestScaffoldWorkflow$'`. The [generated shop](internal/project/scaffold_test.go) must return 404 for both a saved address and an old order form after the next customer is added.
+
+Check each existing table separately. Adding replies with a new scaffold leaves the parent table unchanged. For an existing Tram table, add a migration with its own version like [comments](blog/db/migrate/2026121301_keep_comment_ids.go) or [posts](blog/db/migrate/2026121303_keep_post_ids.go).
+
+```go
+db.Migration("2026121303_keep_post_ids", func(m *db.Migrator) error {
+    return m.NoIDReuse("posts")
+})
+```
+
+**Earlier deletes matter.** SQLite starts from the largest surviving ID. In a trial, deleting post 2 before migrating meant the next author still published at `/posts/2`. Deleting it after migrating gave the next story ID 3. [Check previously issued addresses](#when-the-backup-is-older-than-the-live-site) before relying on them.
+
+1. Stop writers. [Back up the database and stored files together](#verify-a-backup). Rehearse on a restored copy. [Inspect its status](#inspect-migrations-before-applying-them) before and after.
+2. On SQLite allow space for a copy, new indexes and the journal. Leave foreign keys on. During the rebuild SQLite checks references at commit. For a parent like posts, each incoming key must name `id` explicitly, use one ordinary `INTEGER` or `BIGINT` column and have `NO ACTION` on update. Deletes can use `NO ACTION` or `RESTRICT`. A self-reference or a delete that can change other rows stops the upgrade. For a refused schema, leave the original intact and review that relationship before proceeding.
+3. On PostgreSQL keep the default identity settings. If a larger sequence cache was intentional, review that choice before proceeding. After returning to `CACHE 1`, reconnect every writer to discard old reservations.
+4. Verify the original rows, indexes, trigger effects and [file contents](#match-each-attachment-to-its-post). On the copy only, delete an unreferenced post with the highest ID and publish another. The saved link and a reply meant for the old story should both get a 404.
+
+Try the [rollback and retry](db/parent_ids_test.go) with `go test -count=1 ./db -run 'Test(Upgrade|Unsafe)ParentIDs'` on SQLite. [Check a stale form](blog/app/controllers/posts_test.go) on both databases with `go -C blog test -count=1 ./app/controllers -run '^TestDeletedPostLink$'`. [Clear a discussion](blog/app/models/comment_test.go) with `go -C blog test -count=1 ./app/models -run '^TestClearDiscussion$'`.
+
+Measure a rebuild on SQLite with `go test -run '^$' -bench '^BenchmarkUpgradeParentIDs$' -benchtime=1x ./db`. The timed part includes the migration and commit for 1,000 and 10,000 posts with two replies and one bookmark each. The fixture uses just keys and checks the joins and counter after each run. Measure with your own row sizes, indexes and files before scheduling downtime.
+
+There are no new fields to regenerate. Explicit IDs, sequence resets and older backups can invalidate links. See [D121](DECISIONS.md#d121-keep-older-links-valid-on-an-existing-table) and [D136](DECISIONS.md#d136-upgrade-a-parent-with-replies-and-files) for evidence and limits.
+
+### Recover after a failed migration
+
+Tram applies one version at a time. A failed command can leave earlier versions in place. Check the version in the error and the target database before retrying.
+
+- **A new field was rejected.** For example, `t.String("title")` allows nulls. Use `t.String("title").Null(false)` for a required string. If the [field check](db/model_test.go) rejects a pending version, both migration commands roll back every statement in that version. Correct that migration and run `go tool tram db:migrate` again. For deployment, rebuild the binary before retrying `./server migrate`.
+- **Two tables reserve the same name.** For example, a top-level `post_params` collection clashes with the `PostParams` type generated for `posts`. Choose another name such as `post_options` in the pending version and retry. For custom system tables, start new names with an underscore. An existing installer’s table can [reserve a name on upgrade](DECISIONS.md#d93-reserve-generated-package-names-before-recording-a-new-table) even if the installer later omits it from the dump.
+- **A new reference failed.** Create the parent before the child, even inside one version. See [the blog migration](blog/db/migrate/2026121101_create_blog.go). Check that the parent has a single non-null integer primary key named `id`. A fresh SQLite install can now reject an order that an older version accepted. Rehearse the full sequence on an empty database as well as the upgrade on a copy.
+- **The version is already recorded.** Editing it will have no effect on that database. If a table still needs its first writable field, add another migration with a new version and a field such as `m.AddString("comments", "body")`. If an older binary recorded an unsupported field, Tram cannot repair it automatically. Test a correction on a copy and account for every later write before restoring from a [backup](#verify-a-backup).
+- **Saving the schema file failed.** Fix the destination and retry `go tool tram db:migrate`. It refreshes the dump even with no pending migrations.
+- **The schema is correct but a route or view is broken.** Fix the source and run `go tool tram generate`. Review the diff and run `go tool tram test`.
+
+[The decision](DECISIONS.md#d92-retry-a-rejected-migration) explains which checks run before commit. The deployed binary skips the schema file and generation.
+
+## Run the reference blog
+
+Start at the repository root after [testing the blog](#test-the-blog-from-source). The example above unsets variables only in a subshell. For local SQLite, check that `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` are unset here too. The blog uses a [local replacement](blog/go.mod) for `github.com/tramhq/tram`.
+
+```sh
+cd blog
+go tool tram db:migrate
+go run . author:add --dev
+go tool tram test
+go tool tram dev
+```
+
+The first build downloads the Go modules. These commands use the CLI in the same checkout. You can run the blog without installing a separate CLI. The generated files are checked in, so an unchanged checkout can run immediately after migration.
+
+Run `author:add --dev` once for each development author. Enter an ASCII email address and a password of at least 15 characters at the prompts. The password stays hidden. Sign in on [the posts page](http://127.0.0.1:3000/posts), publish and sign out. Open the post and try a spaces-only comment, then a valid one. The form shows the error and the saved reply in place. Follow **Comments** to use the same discussion on its own page. Stop the server with Ctrl+C.
+
+The default database is `blog/tram.sqlite3`. Set `DATABASE_URL` to a SQLite filename or PostgreSQL URL before migration, creating the author and serving to use another database. `ADDR` defaults to `127.0.0.1:3000`.
+
+### Who can publish
+
+A [session](blog/app/controllers/sessions.go) identifies the author. A byline is display text. A reader can copy a byline without gaining control of a post. Posts created before sign-in was added keep their original text and links. They have no owner. The starter app still allows anonymous publishing.
+
+On a shared browser, sign out before switching authors. The blog asks the browser to discard unfinished posts and replies on a change of session. Back can lose your work. Close any other tabs where you were writing. If the page asks you to fix a title or the body, correct it there. The form keeps your other fields. See the [browser check](internal/check/post_history.go).
+
+In [the posts controller](blog/app/controllers/posts.go), `auth.Current(ctx)` returns an empty session for a visitor. The create action checks the session and the submitted form token before writing.
+
+```go
+session, err := auth.Require(ctx)
+if err != nil {
+    return err
+}
+params.AuthorID = session.ID
+```
+
+The [form](blog/app/views/posts/index.html) includes a hidden `_csrf` value from `session.FormToken`. A signed-out write gets HTTP 401. A signed-in write with a missing or invalid token gets 403. [Signing out](blog/app/controllers/sign_outs.go) revokes the session on the server. A session expires after eight hours. Five unsuccessful attempts within a minute block further attempts on that account for the rest of the minute.
+
+### Resume a private draft
+
+Sign in on [the posts page](http://127.0.0.1:3000/posts) and follow **My draft**. Enter a title or a few lines, then choose **Save draft**. Stop the server and start it again with the same database. Each author can return to one saved draft. **Publish post** on the posts page still publishes immediately.
+
+Open **My draft** in two tabs. Save in one, then try to save in the other. The [editor](blog/app/views/drafts/index.html) shows the saved copy above your attempted edit. Compare them before saving again. Only an explicit save keeps your work. On a shared computer, close the other tabs and sign out. An open tab can still display what it already received.
+
+The [controller](blog/app/controllers/drafts.go) gets the author from the session. A [unique index](blog/db/migrate/2026121202_create_drafts.go) protects the first save. [Later saves](blog/app/models/draft.go) match both author and revision. See [D90](DECISIONS.md#d90-resume-a-private-draft) for the rollback tradeoff and [the two-binary check](#check-a-rollback-with-a-private-draft) to try it.
+
+### Publish the saved draft
+
+Save a title and body in **My draft**. Select **Review saved draft**. Keep the editor open. The new tab shows the saved copy. Choose **Publish saved draft** to make that text public and clear your saved draft. Readers can download the post as Markdown.
+
+Try opening two reviews. Publish from one and try again from the other. Only one post appears. Saving a change in the editor also invalidates an old review, even if you change the words back. Open a fresh review to publish the new copy.
+
+If you kept typing without saving, the original tab still has your edits. After publication, choose **Save draft** there, read the warning and save again to keep them as a new private draft. Close any other tabs before handing a shared computer to someone else.
+
+The [review form](blog/app/views/publications/index.html) submits a session token, a draft ID and a revision. [The action](blog/app/controllers/publications.go) checks the signed-in owner and uses [one transaction](blog/README.md#save-two-changes-together) to clear that revision and create the post. If creating the post fails, the draft survives. See [D91](DECISIONS.md#d91-publish-the-reviewed-revision-once) and [the browser check](internal/check/publications.go).
+
+### Find an older post
+
+Open [All posts](http://127.0.0.1:3000/posts). Select a date for the month's archive, or sign in and follow **My posts** for work by that account. An author can share a byline with someone else. Only the account saved on a post determines whose list it appears on.
+
+Search for part of a title, such as [50%](http://127.0.0.1:3000/posts?q=50%25). The search is case-sensitive. A plus sign, an underscore and a percent sign mean exactly what you type. You can share a search by copying the URL, even on a page of older results. **My posts** uses the account opening the link. Drafts stay out of both lists. Submitted terms remain in the browser’s history.
+
+The [index](blog/app/views/posts/index.html) shows 20 matching titles at a time. **Older posts** starts below the last visible ID. A newer publication cannot push that post onto the next page. **Latest posts**, **All posts** and **My posts** keep the search and start over. **Clear search** removes it.
+
+The [controller](blog/app/controllers/posts.go) reads the search and page boundary with `ctx.Query()`. It accepts at most one `q` and one positive `before`. The [author controller](blog/app/controllers/my_posts.go) takes the account from the session. Both pass a [filter](blog/app/models/post_page.go) to the same query.
+
+```go
+filter := models.PostFilter{TitleContains: "50%", Before: before}
+page, err := models.Posts().AuthorPage(ctx, session.ID, filter)
+```
+
+Use `models.PostFilter{}` for the first page without a search. A nonzero `page.NextBefore` gives the next boundary. The query returns IDs, titles and creation times. A [migration](blog/db/migrate/2026121104_index_posts_by_author.go) adds the index with `m.AddIndex("posts", "author_id", "id")`. Plan a migration window on a busy site. [D74](DECISIONS.md#d74-find-one-authors-posts-by-account-and-position) records the read and write costs. A [title fragment](DECISIONS.md#d96-find-a-post-by-part-of-its-title) can still require scanning many titles.
+
+### Save a post for later
+
+Sign in as a reader and open any published post. Choose **Reading list**, then **Save for later**. Find it again under [Saved posts](http://127.0.0.1:3000/bookmarks). Save it in two tabs. It should still appear once. Someone else can save the same post independently. Choose **Remove…** and confirm **Remove from saved posts**. The other reader keeps their copy of the link.
+
+The list shows up to 20 titles, most recently saved first. Dates are publication dates. [Search](#find-an-older-post) works on the current titles. A correction shows up on the next read. **Older posts** uses a save position. Removing the last item on the first page will not move the boundary of a link you already opened. The search and position stay in browser history.
+
+Choose [Show only posts open for replies](http://127.0.0.1:3000/bookmarks?replies=open). Search for part of a title or follow **Older posts**. Both keep the filter. **Clear search** removes just the title. **Show all saved posts** keeps the title and brings closed discussions back. Saving or removing a post returns to the full list.
+
+Try [closing replies](#close-replies-on-an-older-post) after saving a post. Refresh the filtered list and the post disappears. Reopen replies and it returns in its original place. A list can go out of date while you read. If replies close after you start writing, the form still gives you a copy of your text.
+
+The [form](blog/app/views/saves/index.html) submits the desired state. The [action](blog/app/controllers/saves.go) gets the account from the session. The same [query](blog/app/models/post_page.go) handles search and paging for the public, author and saved lists.
+
+```go
+page, err := models.Posts().SavedPage(ctx, session.ID, filter)
+```
+
+For an existing blog, use the matching framework and [apply the migration](blog/db/migrate/2026121204_create_bookmarks.go) before starting the new binary. [Test rollback with saves and queued replies](#check-a-rollback-with-saved-posts-and-queued-replies) on a copy. Switch binaries without running the older migration commands. An older CLI can overwrite its schema dump with a newer table it cannot use. Updated tools [check for missing versions](#when-a-build-lacks-an-applied-migration). See [D104](DECISIONS.md#d104-keep-a-private-reading-list) and [D105](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared).
+
+### Correct a published title
+
+Sign in as the author. Open the post in two tabs and follow **Correct title** in each one. Save a new title in the first tab. In the second, try to save a different title. The [correction page](blog/app/views/corrections/index.html) shows the published title and keeps your proposal. Compare them before saving again. Both tabs still refer to the same post.
+
+The [controller](blog/app/controllers/corrections.go) checks the account on both the read and the write. [The update](blog/app/models/post.go) matches the post ID, author ID and submitted revision in one statement. Another save advances the revision even if the title later returns to its previous text. A stale save gets HTTP 409. An invalid title gets 422 and keeps the submitted revision. [D81](DECISIONS.md#d81-correct-a-published-title-without-losing-a-newer-edit) covers rollback and the browser check.
+
+### Close replies on an older post
+
+1. As the author, open a post. In a second browser, type a reply without submitting it.
+2. Choose **Manage replies**, then **Close replies**. Existing comments stay public. A new visitor sees “Replies are closed.”
+3. Submit the open form in the second browser. The server returns HTTP 409 with the unsent reply ready to copy. If the reader typed something new while waiting, that text appears separately. Copy it before leaving. The page does not save a private draft for the reader.
+4. As the author, reopen replies. Reload the reader’s page and submit a new comment. Only a saved comment queues mail.
+
+The [owner’s form](blog/app/views/reply_settings/index.html) sends an explicit choice. In two author tabs, the last successful change wins. The setting applies when a reply reaches the [transaction](blog/app/controllers/comments.go). A reply that finished first still appears and can send mail. A live update changes the comment list. Reload to see a new form after reopening.
+
+**Upgrading the blog.** Back up first. Run the [migration](blog/db/migrate/2026121203_add_replies_closed.go) with the new version. Existing posts start open. Drain and stop all older writers before allowing authors to close replies. Older binaries can still accept a reply and enqueue mail on a closed post.
+
+**Rolling back.** Pause reply submissions and let in-flight requests finish before switching back. Keep submissions away from older servers, even if they show a form. Resume after the new writers are back and the saved setting is visible. Keep the new schema and use the newer migration tools. [Rehearse the switch](#check-a-rollback-with-a-private-draft) with disposable data.
+
+### Keep the post history accurate
+
+A guest reply should create one comment and one notification without editing the post. Closing replies twice should record a single change. Try this at the repository root with SQLite, then with `TRAM_TEST_POSTGRES_URL` set to [a dedicated PostgreSQL test database](#checks).
+
+```sh
+go -C blog test -count=1 ./app/controllers ./app/models \
+  -run 'TestReplyDoesNotEditPost|TestReplyHoldsPostUntilCommit|TestSetRepliesClosedRechecksPost'
+```
+
+[The tests](blog/app/controllers/comments_test.go) add triggers in a disposable database. The author and guest use [the same locking read](blog/app/models/reply_settings.go) as the first operation in a transaction. Repeating the same setting leaves the post alone. Changing it requires a successful write. See [why the second guest waits](DECISIONS.md#d133-keep-guest-replies-out-of-the-post-history).
+
+### Read before a write
+
+Keep a decision and the write it controls in [one transaction](blog/app/controllers/comments.go). Pass `tx` to every query and queued action. Keep network calls outside it. On SQLite, [`db.Open`](db/db.go) now reserves the single writer before the callback. A second writer may have to wait. If it cannot start, the callback never runs. Tram does not replay it. On PostgreSQL choose the row lock or conditional write that protects your rule.
+
+For several reads that need to agree, use [a snapshot](app/transaction.go). The [archive](blog/app/controllers/archives.go) needs the titles for just the posts selected by date.
+
+```go
+var page monthly.Page
+err := ctx.Snapshot(func(tx *app.Snapshot) error {
+    var err error
+    page, err = monthly.ReadPage(tx, date, before)
+    return err
+})
+```
+
+Check the error before rendering. The snapshot rejects writes to application tables. It takes a consistent view of them without reserving the SQLite writer. A single query already has a consistent view. Use the request itself for that.
+
+**When upgrading.** A callback that only reads but uses `Transaction` now waits for other writers on SQLite. Change it to `Snapshot` if its queries must agree. Test with another process writing the same file. A waiting writer can still occupy the only connection. [The tests and tradeoffs](DECISIONS.md#d145-start-a-sqlite-write-before-the-first-read) cover cancellation, rollback and switching back.
+
+### Download the post source
+
+On a post, choose **Download Markdown**. Open the saved `post-<id>.md` in a text editor. It contains the original body, including spaces, line breaks and markup. The page still escapes the text for HTML. The download has no title, replies, account details or attachment. Correcting the title leaves the download’s address and contents unchanged.
+
+The [action](blog/app/controllers/post_exports.go) checks the post ID and its UTC publication month. It returns `ctx.Markdown(post.Body)` to serve the source as `text/markdown` in UTF-8. Tram does not interpret Markdown or sanitize it for rendering in another program. When displaying someone else’s markup, treat it as untrusted content.
+
+### Attach a file to a post
+
+As the author, open the post. Select [notes.txt](blog/app/controllers/testdata/notes.txt) and choose **Attach public file**. Restart the blog and open that post in a private browser window. Follow **Download notes.txt**. A visitor can download the file. Only the author can upload it, once. Older posts with no owner remain readable.
+
+[The model](blog/app/models/post.go) accepts plain UTF-8 text, PDF, JPEG and PNG up to 5 MiB. [The controller](blog/app/controllers/attachments.go) checks the signed-in author against the stored owner, then calls the model.
+
+```go
+if err := post.Attachment().Attach(ctx, ctx.File("attachment")); err != nil {
+    return err
+}
+```
+
+If you’re adding a file to your own app, run `go doc github.com/tramhq/tram/storage` for the route, model, controller, form and tests. In an app with generated sign-in, add `storage.Schema("posts")` to `Systems` in `db/setup/setup.go`. In `main.go`, pass `app.WithStorage(router.New(database), storage.Local{Root: "var/storage"})` in place of `router.New(database)` when serving. Run `go tool tram db:migrate` and `go tool tram test`.
+
+The [post page](blog/app/views/posts/show.html) submits a multipart form with the session token. The entire form must fit in 6 MiB. The app checks file signatures and extensions. Treat the contents as untrusted. The app sends files as downloads and disables browser content sniffing. See [deployment storage](#keep-uploads-across-restarts) before changing directories.
+
+### Reset a forgotten password
+
+Choose **Sign in → Forgot password?** and enter your development author’s email. Select **Send code**. In another tab, open the development inbox printed by `tram dev`. Refresh after a second. Copy the code from **Your password reset code** into the original browser, set a new password and confirm it. Sign in with the new password. Return to **All posts** to sign out. The inbox also shows **Your password has changed**.
+
+The [request](blog/app/controllers/passwords.go) gives the same instructions for every address. The code lasts ten minutes from the request and works once in that browser. You can request another after a minute. Use the code from the most recent request. If the form expires first, submit the same unexpired code on the refreshed form. A successful change signs the account out everywhere.
+
+For deployment, set up [mail delivery](#deliver-queued-mail) first and replace the example sender in [the mailer](blog/app/mailers/passwords.go). Delayed mail can arrive after a code expires. The development inbox serves only development accounts. The [test](blog/app/controllers/passwords_test.go) uses `s.Emails()` to read the messages in order with no mail service.
+
+## Preview a notification
+
+In the reference blog, submit a reply and follow the mail preview link printed by `tram dev`. At the default address, open the [development inbox](http://127.0.0.1:3000/_tram/mail). Give the worker a second, then refresh. Look for the post title and your reply in **New comment on Tram Journal**. An invalid reply leaves the inbox unchanged.
+
+`tram dev` ignores SMTP settings. The inbox is available only on a loopback listener. It shows the latest 50 delivered previews in memory. Restarting the app, including a successful code edit, clears the displayed messages. Development mail and deployment mail are queued separately. On a reload the retiring server stops taking new work and live readers reconnect to the replacement. A preview already delivered to the old process stays there. The development server reserves the app process’s standard input for shutdown signalling. Run commands that prompt for input separately.
+
+The [controller](blog/app/controllers/comments.go) saves the comment and queues its [notification](blog/app/mailers/comments.go) together.
+
+```go
+err = ctx.Transaction(func(tx *app.Tx) error {
+    comment, err := post.Comments().Create(tx, params)
+    if err != nil {
+        return err
+    }
+    return mailers.CommentNotification(post, comment).DeliverLater(tx)
+})
+```
+
+Pass `tx` to each operation in the callback. Return an error to undo both writes. Send the HTTP response after the transaction finishes. For a single independent email use `message.DeliverLater(ctx)`. Each [test session](blog/app/controllers/comments_test.go) has its own fake queue. Check the exact message with `s.AssertEmailEnqueued(message)`, check for none with `s.AssertNoEmailEnqueued()` or simulate failure with `s.FailMailEnqueues()`.
+
+## Schedule an editor's digest
+
+The blog sends the editor [an activity summary](blog/app/mailers/digest.go) at 08:00 UTC each day when there is at least one post. To see it in the local inbox, leave a post in the journal, stop the server and run the following in `blog/`.
+
+```sh
+BLOG_DIGEST_CRON='@every 10s' go tool tram dev
+```
+
+Open the preview link, wait for the first interval and refresh. Look for the post and reply counts and the latest title. Stop the server and start it normally to return to the daily schedule.
+
+The [job](blog/app/jobs/digest.go) is a short transaction. [The app](blog/main.go) registers it with `jobs.Cron(schedule, blogjobs.EditorDigest)`. Use a five-field UTC cron expression or a descriptor such as `@every 10s`. Choose a stable job name and keep handlers with the same name compatible. The latest app to start with a changed schedule sets the next deadline. [Run migrations before starting an upgraded binary](#upgrade-a-worker-with-pending-jobs).
+
+Two workers process jobs in the same application. Each action must honor its context, use the supplied transaction and queue external work such as mail. Keep one scheduled run pending per name. Missed intervals during downtime collapse into one run. Calling `job.PerformLater(ctx)` explicitly adds a separate run. Removing a registration leaves its queued work pending.
+
+The [job test](blog/app/jobs/digest_test.go) can change a post after enqueueing and before running the job. It needs neither a clock delay nor a worker.
+
+```go
+s := testdb.New(t)
+s.Enqueue(jobs.EditorDigest)
+s.AssertJobEnqueued(jobs.EditorDigest)
+s.PerformEnqueued(jobs.EditorDigest)
+s.AssertNoJobEnqueued()
+```
+
+### Test a job without building the web pages
+
+From the repository root run `go -C blog test -count=1 ./app/jobs ./app/models ./app/mailers`. These tests can run while a controller or page is half written. They still need the models and migrations to compile. For a schema change, [regenerate](#check-a-change-before-testing-it) first.
+
+[The digest test](blog/app/jobs/digest_test.go) uses `s := testdb.New(t)`. This [small blog helper](blog/internal/testdb/session.go) runs Tram’s usual isolated migrations and supplies the test queue, mail and storage. Copy it into your app only when the distinction helps. Adjust the module paths and omit `setup.Systems...` and its import if the app has no system schemas. Use [the app’s `apptest.New(t)`](#test-with-named-records) to submit a form, sign in through the site or share named fixtures between browsers. See [D123](DECISIONS.md#d123-test-a-job-while-a-page-is-broken).
+
+### Test the export during an unrelated edit
+
+From the repository root run the command tests against a small SQLite snapshot with the old public columns.
+
+```sh
+go -C blog test -count=1 ./internal/archive
+```
+
+[These tests](blog/internal/archive/export_test.go) read actual rows and render the archive layout. They can still run with a broken bookmark model, controller and migration. In the other direction `go -C blog test ./app/jobs ./app/models ./app/mailers` still works with the [monthly query](blog/app/models/monthly/month.go) unfinished. [Both paths](DECISIONS.md#d134-test-the-monthly-export-in-isolation) use the same post summary. A broken summary still affects both.
+
+After repairing the edits, run `go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchive$'` to compare a small month’s HTML on the web with the export. Run `go run ./internal/check cgo` to check the actual command in the deployed binary. Keep [the generation checks](#checks) too.
+
+### Upgrade a worker with pending jobs
+
+For an app using `jobs.Cron` or `jobs.Drain`, [back up](#verify-a-backup) and stop writers, including workers. Run the new app’s migration with [`jobs.Schema`](jobs/schema.go) before serving. For the deployed blog run `./blog migrate` with the deployment database. Building the index can block writes. A mail-only app can still start with the previous queue schema.
+
+The migration records `tram:jobs:cron:v2` and builds `_tram_jobs_by_name` in one transaction. If interrupted, let it roll back and retry. If the record and the index disagree, keep scheduled workers stopped. Compare the database to a trusted backup and the [index definition](jobs/schema.go). Restore the correct index and history together before retrying. An index with different text comparison rules can be as expensive as a missing one. Keep the data and the earlier index when switching back to a compatible worker. Check whether that version would [restart a retired schedule](#retire-the-daily-digest).
+
+From the repository root run the following with `TRAM_TEST_POSTGRES_URL` unset for SQLite, then set to a [disposable PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v ./jobs -run '^TestJobsAcrossVersions$' -job-backlog
+```
+
+The [exercise](jobs/backlog_test.go) leaves 25,000 runs for a removed job and 25,000 for a changed schedule. Look for a lookup by job name on both the first claim and the idle poll. The current worker must finish four eligible runs and leave the older work untouched. The previous worker must resume with IDs 1 and 2. [D125](DECISIONS.md#d125-leave-another-versions-jobs-in-place) compares the plans and the cost on a small queue.
+
+### Keep unrelated schedules moving
+
+From the repository root, try the same two databases as above.
+
+```sh
+go test -count=1 -v ./jobs -run '^Test(Tick|IdleClockPoll|RejectedOccurrence)'
+```
+
+Look for ten idle polls and then one due job among 128 registrations. On PostgreSQL, [hold one handler open](jobs/tick_test.go). Another schedule should enqueue once before the handler finishes. The held schedule catches up once afterward. On SQLite, [hold a write transaction open](jobs/cron_test.go). The scheduler should return after one busy wait. The other writes have to wait too. See [D127](DECISIONS.md#d127-keep-unrelated-schedules-moving) for what happens when the poll itself takes longer than the interval.
+
+### Retire the daily digest
+
+An editor wants the existing deliveries to finish without any more daily runs. Deleting the schedule from the app leaves pending jobs behind. Keep the [handler](blog/app/jobs/digest.go) and replace the clock registration with `jobs.Drain(blogjobs.EditorDigest)`. The [blog](blog/main.go) has that choice built in.
+
+1. Keep the same database, job name and handler. Stop every old scheduler and producer, including background workers. Wait for their open transactions to commit or roll back. Disable automatic restarts of the old build. An uncommitted PostgreSQL enqueue can still arrive after a zero count.
+2. Start the new deployment with `BLOG_DIGEST_CRON=drain ./blog`. Use the usual deployment environment, including the database and mail settings. Leave this setting on through restarts. The worker finishes accepted runs and retries failures. It rejects calls to enqueue another digest. Reply notifications continue.
+3. In another shell set `DATABASE_URL` explicitly to the same primary database and run `./blog digest:remaining`. A delayed retry counts even while no job is ready. The command succeeds whenever it can read the count. Wait for `editor_digest deployment jobs remaining: 0` before removing the handler.
+4. With producers still stopped and the count at zero, the next app version can remove the registration, handler and temporary check. Keep the mail worker running. A committed digest can still be waiting for delivery.
+
+The command reads the saved deployment state. It cannot tell you if a worker is running. It excludes the development preview and the mail queue. It fails if the job has no stored drain registration. If the count stays above zero, check the worker and fix any failing handler or dependency. Preserve the queued work and retry with the same name.
+
+Starting a version with `jobs.Cron` for that name resumes recurrence. In the blog, starting without `BLOG_DIGEST_CRON=drain` restores the daily schedule. Plan for this before switching binaries. Run `go run ./internal/check scheduled` from the repository root to [rehearse retirement](internal/check/scheduled.go) with synthetic work on both [configured databases](#checks). See [D124](DECISIONS.md#d124-retire-a-schedule-after-the-last-accepted-run).
+
+## Save and refresh
+
+Leave `go tool tram dev` running. Change “New post” in [the index view](blog/app/views/posts/index.html), save and refresh the posts page. Change “Posts” in [the controller](blog/app/controllers/posts.go) to change the page title. The address stays the same.
+
+Try a typo in a field name. The terminal shows the error and the last working page remains available. Save the correction and refresh. If the first build fails, the server returns HTTP 503. The server watches Go sources, HTML views, the schema dump and Go module files. It skips tests, generated Go and the app’s default upload directory, `var/storage/`. Custom storage paths inside the app may still be scanned. Run migrations explicitly.
+
+Save another change while Go is compiling. If [the watcher](DECISIONS.md#keep-overlapping-saves-out-of-a-running-app) sees that a build is already out of date, it keeps the last working app and builds again. On the first visit the page can wait up to 30 seconds. If you supply your own `-overlay` in `GOFLAGS`, Go uses it in place of Tram’s private source copies. Finish the build before saving again in that case.
+
+On WSL2, keep your app on the Linux filesystem. When Go cannot find the optional `gccgo` compiler, `tram dev` can [avoid repeated Windows drive searches](DECISIONS.md#d29-linux-is-the-reference-environment) during rebuilds. It keeps your shell and the running app’s environment intact. Restart `tram dev` after changing toolchain settings.
+
+## Test with named records
+
+The [comment tests](blog/app/controllers/comments_test.go) use ordinary models with their own methods.
+
+```go
+s := apptest.New(t)
+post := s.Fixtures().Post("first")
+s.Get(routes.PostPath(post.ID)).AssertContains(post.Published())
+```
+
+Each `apptest.New(t)` starts with an empty app. The first lookup creates a validated record in that app. The next lookup returns the same record. Edit the names and values in [the post fixtures](blog/apptest/post_fixtures.go) and the parent in [the comment fixtures](blog/apptest/comment_fixtures.go). Scaffolds seed those files once. A child uses the parent's `"first"` fixture by default. If an older app lacks that method, add it using the post example. A typo in a fixture name fails the test at the call site.
+
+In the [post tests](blog/app/controllers/posts_test.go), `s.As` signs in through the app's form. It keeps the cookie in this test session and supplies the form token for later posts. Providing `_csrf` explicitly, even as an empty string, tests the submitted value.
+
+```go
+author := s.LoginAccount("first")
+s.As(author).Post(routes.PostsPath(), apptest.Form{"title": "Day one", "body": "Hello"})
+```
+
+In an app with a billing model, `s.Fixtures().Account("first")` gives you a billing account. The [sign-in helper](blog/apptest/auth.go) returns an `auth.Account`. A login ID is a string. A billing account ID is an integer. Use an explicit relationship for access checks.
+
+**Upgrading an app with sign-in.** Existing test helpers keep working. If your app has an older `apptest/account_fixtures.go` for logins and you now want to scaffold `Account`, move that file to an unused name such as `apptest/auth.go`. Change the login helper to `func (s *Session) LoginAccount(name string) auth.Account`. In that method, replace `f.t` with `s.fixtures.t` and `f.session` with `s.Session`. Keep your custom email map and `As`. Update login calls in your tests to use `s.LoginAccount`. Run `go tool tram test` before adding the scaffold. Leave your authentication tables and migration history in place. Generating auth again would collide with the app files you own.
+
+[Check a response header](blog/app/controllers/pages_test.go) using the value sent with the response. `AssertHeader` expects one value and HTTP 200 unless you call `AssertStatus` first.
+
+```go
+apptest.New(t).Get("/my_posts").AssertStatus(401).AssertHeader("Cache-Control", "no-store")
+```
+
+[Reuse a returned header](blog/app/controllers/pages_test.go) in a second request. `Header` expects a single nonempty value on a successful response or after `AssertStatus`. `GetWithHeader` sets one field for one GET in a session or a reader test. It cannot change the request host.
+
+```go
+path := "/_tram/turbo.js"
+tag := s.Get(path).Header("ETag")
+s.GetWithHeader(path, "If-None-Match", tag).AssertStatus(304).AssertBody("")
+```
+
+Test a file upload with the same form helper. For a post owned by the test account, use the [controller test](blog/app/controllers/attachments_test.go) as a guide.
+
+```go
+s.As(author).Post(routes.PostAttachmentsPath(post.ID), apptest.Form{
+    "attachment": apptest.File("testdata/notes.txt"),
+}).AssertRedirect(routes.PostPath(post.ID))
+s.AssertStored(post.Attachment())
+```
+
+Each test session gets its own in-memory store. `AssertStored` reads the object and checks its length and digest. `s.FailStorageWrites()` simulates a failed upload. The form accepts strings, repeated values such as `"revision": []string{"0", "0"}` and `apptest.File` values. The [correction tests](blog/app/controllers/corrections_test.go) reject the same revision sent twice, including when the form contains a file. When upgrading a test using a bare `map[string]string`, construct an `apptest.Form` instead. Reading the map directly now returns `any`.
+
+### Keep two people signed in
+
+To test a discussion from both sides, use two browsers in one test app. In the blog, try [the reader’s late reply](blog/app/controllers/browsers_test.go).
+
+```go
+author := apptest.New(t)
+author.As(author.LoginAccount("first"))
+reader := author.NewBrowser()
+reader.As(reader.LoginAccount("other"))
+```
+
+`NewBrowser()` starts signed out. It shares the data, named fixtures, cache and test fakes. Make requests in turn. Each browser keeps its own cookies and form tokens. Calling `As` twice on one browser switches that browser’s account. Calling `apptest.New(t)` twice gives you two separate apps.
+
+### Test a read from another app
+
+A [test of the archive](blog/app/controllers/archives_test.go) can use the old three-column table even though today's blog stores more fields. Import your app's own `apptest` package. Use the first handle to visit the page and the second to act as the editor.
+
+```go
+reader, source := apptest.NewReader(t)
+source.Exec("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, created_at TIMESTAMP)")
+source.Exec("INSERT INTO posts VALUES (83, $1, '2024-02-29 12:00:00')", "Leap day")
+page := reader.Get("/archive/2024/02")
+page.AssertContains("Leap day")
+source.Exec("DELETE FROM posts WHERE id = 83")
+reader.Get("/archive/2024/02").AssertStatus(404).AssertNotContains("Leap day")
+```
+
+Each test gets an empty temporary SQLite file or an isolated schema on the [dedicated PostgreSQL test database](#checks). `source.Exec` writes there. The app's generated router reads through [`db.OpenReader`](#read-an-existing-database). The test ignores `DATABASE_URL` and runs no migrations, queue or storage setup. Use `apptest.New(t)` when the test needs your app’s tables, accounts and fixtures.
+
+Use `page.Body()` to read the whole response from before the deletion. The [blog test](blog/app/controllers/archives_test.go) checks each title and its address in order. A content check expects HTTP 200. For other statuses use the response returned by `AssertStatus`. Avoid printing private pages on failure.
+
+The [chapter tests](internal/check/testdata/rails/reader/main_test.go) use `reader.Request("POST", path).AssertStatus(405)` to check the method and `AssertBody("Not found")` to compare a whole response. No TCP listener is involved. Test the deployed command separately for startup, permissions and links through the original site.
+
+## Check a change before testing it
+
+Start in a clean copy of the app, in the directory with its `go.mod`. Run this **before** `go tool tram test`, `dev` or any regeneration.
+
+```sh
+go tool tram generate --check
+```
+
+Success is silent. A stale [publishing form](blog/app/views/posts/index.html), for example, produces
+
+```text
+tram: generated files are out of date
+update app/views/posts/index_gen.go
+run go tool tram generate
+```
+
+Stop there. A plain build can still serve the old page. The test command regenerates before running, so it can pass even when the submitted page is stale. Regenerate in the working copy, review the changes and commit the named files, including additions and deletions. Recheck the new commit, run the tests, then try the page in the built app.
+
+This checks the files plain generation would create, update or remove. It reads the saved schema and works with a broken controller, without Git or a database. It leaves the app alone. It cannot verify that every migration has run or that a build will succeed.
+
+## Regenerate the app
+
+Outside `tram dev`, run these commands from the app module root.
+
+| After editing | Run |
+| --- | --- |
+| A [migration](blog/db/migrate/) | `go tool tram db:migrate` |
+| [Routes](blog/config/routes.go) or [HTML views](blog/app/views/) | `go tool tram generate` |
+| Controller or model methods | Just rebuild |
+
+`go tool tram db:migrate` runs the independent [migration command](blog/cmd/migrate/main.go) then regenerates the app. Migration refreshes [db/schema.json](blog/db/schema.json) even with no pending versions. Generation reads files only. Neither command needs working controllers. If a command fails, [check whether the version was recorded](#recover-after-a-failed-migration) before choosing a repair. Use `go tool tram test` to regenerate and run the app tests without touching its development database. Commit the dump and generated files with the change. Never edit a generated file.
+
+**If a clean checkout appears stale.** Git can convert line endings in HTML and generated Go. A changed header can even make a generated file appear hand-written. New apps [keep these files on LF](internal/project/starter/.gitattributes). For an older app, review the patterns alongside your own Git attributes. Compare a fresh LF checkout before deciding how to recover. Never remove a file just to bypass an ownership error.
+
+### Get help from the app’s version of Tram
+
+Try these from the repository root, even with a broken blog controller.
+
+```sh
+go -C blog tool tram --help
+go -C blog tool tram new --help
+go -C blog tool tram generate --check --help
+```
+
+The second command explains when to start a [reader](#start-a-reader). The third explains the drift check. Drop `-C blog` inside your own app. With an installed CLI, use `tram --help`. Add `--help` or `-h` immediately after a command or generator name, before any app name or fields. These requests run the tool without building, serving, migrating or regenerating the app. [D102](DECISIONS.md#d102-find-the-right-command-in-a-broken-app) covers the matching rules.
+
+### Find the action behind a URL
+
+From the repository root, run `go -C blog tool tram routes`. In your own app, run `go tool tram routes` from the directory with `go.mod`. Try it right after a scaffold, before the first migration. Look for these entries in the blog.
+
+```text
+METHOD  URL                            ACTION                           HELPER                           PERMIT
+GET     /                              Redirect to /posts               PostsPath()                      -
+GET     /{year}/{month}/posts/{id}.md  PostExportsController.Show       PostExportPath(year, month, id)  -
+POST    /posts/{post_id}/comments      CommentsController.Create        PostCommentsPath(postID)         body
+```
+
+A reply to post 7 goes to `routes.PostCommentsPath(7)`. Read [the controller](blog/app/controllers/comments.go) to see the transaction and notification. The path supplies the ID. The declaration permits only `body` from the form. On a redirect the helper gives the destination. A chapter route with [HTML aliases](#keep-an-existing-link) lists each spelling and gives one helper for the canonical URL.
+
+Tram reads [config/routes.go](blog/config/routes.go) even with broken controllers or stale output. The list describes declarations. It cannot confirm the database schema, compiled code, access policy or what a deployed binary serves. `PERMIT` lists keys bound to Create parameters. A dash means no generated fields. For example, [reply settings](blog/app/controllers/reply_settings.go) reads the required `closed` field after checking ownership. Check the action for other inputs, including uploads. Framework endpoints and custom handlers outside the declaration are omitted.
+
+When the server reports `controller error on "POST /posts/{post_id}/comments": HTTP 500`, look up the pattern above and reproduce the failure with test data. An error **after response started** means the client may already have received a successful status. The [router](app/http.go) leaves that response alone. It omits the actual URL and returned error text from these two messages. Check your own logs and messages shown to users separately. [D103](DECISIONS.md#d103-diagnose-an-action-without-logging-its-inputs) explains the tradeoff.
+
+To [check generated files](#check-a-change-before-testing-it), run `go tool tram generate --check`. Run `go tool tram generate` in your working copy after editing routes. Then run `go tool tram test` to verify your actions. See [D97](DECISIONS.md#d97-read-the-routes-of-a-broken-app).
+
+### Declare routes and accepted fields
+
+```go
+var Routes = route.Map{
+    {Name: "posts", Root: true, Only: route.Index | route.Show | route.Create, Permit: []string{"title", "body", "byline", "reading_minutes"}},
+    {Name: "comments", Under: "posts", Only: route.Index | route.Create, Permit: []string{"body"}},
+}
+```
+
+The declaration is a literal map in `config/routes.go`. The generator reads this file without executing application code. The root redirects to `GET /posts`. The other endpoints are `POST /posts`, `GET /posts/{id}`, and both GET and POST on `/posts/{post_id}/comments`. The resource and action determine the controller call. Go checks the signature at build time.
+
+`Permit` explicitly selects fields from the form body for Create. A new column alone never expands this list. The URL supplies the parent ID. The database supplies primary keys and timestamps. Tram rejects unsafe cross-origin browser requests by default using [Go's origin checks](https://pkg.go.dev/net/http#CrossOriginProtection). Clients sending neither Origin nor Sec-Fetch-Site are allowed. For actions that use an author's identity, call `auth.Require(ctx)` and submit the session token as in [the blog](#who-can-publish).
+
+A form without a model sets `Form: true` in the route. A nonempty `Permit` list binds a typed parameter struct declared by the controller, such as [SessionParams](blog/app/controllers/sessions.go). An empty list omits the parameter struct. A nested form also passes its parent ID as in [AttachmentsController](blog/app/controllers/attachments.go). Each named parameter is a string. For a required whole number, [the correction action](blog/app/controllers/corrections.go) checks the owner, reuses the parsed body from `ctx.Form()` and calls `ctx.FormInt64(form, "revision", false)`. This rejects duplicates and file parts. The app also rejects a leading sign.
+
+The login handler verifies the token from `auth.LoginToken(ctx)` through `auth.SignIn`.
+
+The generator covers the reference app's conventions. Use regular plurals ending in `s`, one level of nesting, integer IDs, non-null text and [integer fields](#store-a-whole-number), optional timestamps and at most one parent reference. Generated queries cover Create, Last, All and top-level Find. Add [custom reads](#find-an-older-post) in ordinary Go beside the generated model.
+
+### Store a whole number
+
+An author can give a post a reading time. Leave it blank to hide the estimate. For an existing table, [add a column](#add-a-column-without-rebuilding-the-app) with `return m.AddInteger("posts", "reading_minutes")`. It stores a signed 64-bit integer with a zero default. Old rows and writers that omit the column get zero. For a required value in a new table, use `t.Integer("amount_cents").Null(false)` without a default. Use `t.References("account")` for a parent.
+
+1. Add the field to `Permit` only if the user should supply it. Run `go tool tram db:migrate`. The generated model and parameters use `int64`.
+2. Set the business rule in [the model](blog/app/models/post.go). A negative reading time is a valid integer but gets a 422 response. An invalid decimal gets 400 before the action runs.
+3. Set a decimal `pattern` on the text input and add `data-tram-integer` as in [the form](blog/app/views/posts/index.html). The embedded module reports overflow while preserving the draft. It checks marked inputs on input and reset. Code that sets a value without an event still relies on the server.
+4. Use the field directly in [the view](blog/app/views/posts/show.html). For a function argument that needs a string, use `view.Text(post.ReadingMinutes)`.
+
+```html
+{{ if post.ReadingMinutes > 0 }}
+  · {{ post.ReadingMinutes }} min read
+{{ end }}
+```
+
+The server reads a single signed decimal from the form body, including an optional leading `+` or `-`. It rejects fractions, exponents, spaces, repeated values and numbers outside −9223372036854775808 to 9223372036854775807. Only a field with a zero default accepts missing or empty input as zero. [D79](DECISIONS.md#d79-let-an-editor-supply-a-reading-time) describes migration retries, older forms and the browser check.
+
+### Store a true or false value
+
+For a setting on existing records, add a [migration](blog/db/migrate/2026121203_add_replies_closed.go).
+
+```go
+return m.AddBoolean("posts", "replies_closed")
+```
+
+Older rows and inserts that omit the field get `false`. For a new table, use `t.Boolean("featured").Null(false)` for a required value without a default. Check for a method of the same name first. For example, a scaffold already has `Published()`. Run `go tool tram db:migrate` and `go tool tram test`. The generated model and parameters use Go’s `bool`. Add the migration and form by hand. There is no boolean scaffold option.
+
+* For a permitted Create field with a false default, a checkbox can omit the field when unchecked. Give it `value="true"`. Without a default, send an explicit value for either choice. Use one control per key.
+* For a private setting, leave it out of the public route’s `Permit`. The [blog action](blog/app/controllers/reply_settings.go) checks ownership, then calls `ctx.Form()` and `ctx.FormBool(form, "closed", false)`. The last argument requires a value. Use `true` there only when absence should mean false.
+
+Both paths accept a single literal `true` or `false` in the POST body. Empty, repeated or file values and spellings such as `on` return 400. A query string cannot supply the field. See [D98](DECISIONS.md#d98-close-replies-without-losing-a-draft).
+
+### Choose a public URL for a collection
+
+Suppose readers already use `/stories/7/replies`. In a **copy** of the blog, add `Segment` to the two existing declarations in [config/routes.go](blog/config/routes.go). Keep the names and permitted fields.
+
+```go
+{Name: "posts", Segment: "stories", Root: true, Only: route.Index | route.Show | route.Create, Permit: []string{"title", "body", "byline", "reading_minutes"}},
+{Name: "comments", Under: "posts", Segment: "replies", Only: route.Index | route.Create, Permit: []string{"body"}},
+```
+
+From that app directory, run
+
+```sh
+go tool tram routes
+go tool tram generate
+go tool tram generate --check
+```
+
+The [discussion form](blog/app/views/comments/discussion.html) keeps calling `routes.PostCommentsPath(post.ID)`. For post 7 it submits to `/stories/7/replies`. The post page is `/stories/7`. No table, field or helper needs renaming. No migration is needed.
+
+This moves the collection, its member pages and its nested paths. It leaves custom `Path` declarations alone. Previously shared addresses get no automatic redirect. Check incoming links, forms, redirects and tests that name a path before you switch traffic. The reference blog’s tests deliberately pin its original public addresses.
+
+Use one literal segment starting with an ASCII letter or digit. Later characters can also be `-` or `_`. Use `Name` in `Under`, even when the parent has its own `Segment`. On the same resource, choose either a segment or a [custom Show path](#keep-an-existing-link) with any HTML aliases. [D109](DECISIONS.md#d109-choose-a-public-path-without-renaming-the-model) explains how overlapping routes are checked.
+
+### Keep an existing link
+
+A resource can use a literal `Path` for its only action, `Show`. The blog links each date to a [monthly archive](blog/app/controllers/archives.go). The [chapter reader](internal/check/testdata/rails/reader/) keeps links from an older app. These declarations belong in the respective apps’ `config/routes.go`.
+
+```go
+// Blog
+{Name: "archives", Only: route.Show, Path: "/archive/{year}/{month}"},
+{Name: "post_exports", Only: route.Show, Path: "/{year}/{month}/posts/{id}.md"},
+
+// Reader
+{Name: "books", Only: route.Show, Path: "/books/{book}"},
+{Name: "chapters", Only: route.Show, Path: "/books/{book}/chapters/{chapter}", HTMLAliases: true},
+```
+
+Run `go tool tram generate` after changing a route. A plain Go build can still use the old routes until you regenerate. `Name` determines the controller and helper. The arguments are strings in path order. This controller can read a database that another app owns. The chapter action needs no Tram table for chapters. A separate [book action](internal/check/testdata/rails/reader/app/controllers/books.go) serves the linked title after the handoff.
+
+```go
+func (*ChaptersController) Show(ctx *app.Context, book, chapter string) error
+// routes.ChapterPath("coast", "ferry") returns /books/coast/chapters/ferry
+```
+
+Use distinct names in braces, like `{book_slug}`. A path with two or more segments may start with a parameter. The first value cannot be `_tram`. A helper escapes each value and returns an empty string if a segment is unusable, including an empty value, `.`, `..`, a slash or a backslash. Check the result before linking.
+
+The last parameter can have one required extension made of ASCII letters or digits. For example, `routes.PostExportPath("2024", "02", "7")` returns `/2024/02/posts/7.md`. The [post export](#download-the-post-source) receives `"7"`. A missing or different extension gives 404. The route reserves the entire final segment in the HTTP matcher. The generator rejects overlapping reads, even ones with different extensions. For example, `/posts/{id}.md` would conflict with the regular post page at `/posts/{id}`.
+
+For an optional HTML suffix instead, set `HTMLAliases: true` and end the path in a parameter. The canonical path, `.html`, `/` and `.html/` serve the same action directly. The generator reserves `.html` for these aliases.
+
+If a compile error points into the generated router, check the action’s name and arguments in your controller. Two strings in the wrong order still compile. Test the exact old URL as well as the helper. See [the chapter tests](internal/check/testdata/rails/reader/main_test.go) and [the archive tests](blog/app/controllers/archives_test.go).
+
+### Validate every create
+
+Keep the rules in a hand-written model file such as [comment.go](blog/app/models/comment.go).
+
+```go
+func (c CommentParams) Validate() error {
+    if strings.TrimSpace(c.Body) == "" {
+        return db.Invalid("A comment cannot be empty.")
+    }
+    return nil
+}
+```
+
+Generated `Create` methods call `Validate` before writing, including `post.Comments().Create`. Each text field must also be valid UTF-8 without a NUL character on either database. Supply a method returning nil for a model without rules. A controller can return the error directly. Tram shows the message in `db.Invalid` with HTTP 422. Keep private error details out of that message.
+
+### Write views as HTML
+
+The [post view](blog/app/views/posts/show.html) and [comments page](blog/app/views/comments/index.html) share a [layout](blog/app/views/layouts/page.html). Edit the [discussion form](blog/app/views/comments/discussion.html) once to change both pages. Here’s a shorter post view with the same arguments.
+
+```html
+{{ view Show(post models.Post, replies models.Discussion, filename string, signedIn bool, owner bool, uploadToken string) }}
+{{ layout layouts.Page(post.Title) }}
+<h1>{{ post.Title }}</h1>
+<a href="{{ routes.PostCommentsPath(post.ID) }}">Comments</a>
+{{ render discussion(post, replies) }}
+```
+
+[The helper next to the post view](blog/app/views/posts/discussion.go) is ordinary Go. It supplies an empty message and draft. The comments page calls the same form with its own arguments.
+
+```go
+func discussion(post models.Post, replies models.Discussion) view.HTML {
+    return comments.Discussion(post, replies, "", "")
+}
+```
+
+With a new Comment scaffold, edit `app/views/comments/list.html` and look in `app/views/posts/comment_list.go` for the values the post supplies. The input lives in `app/views/comments/input.go`. Existing apps can keep their files in `app/views/partials`. [Add another collection](DECISIONS.md#d143-keep-a-child-form-with-its-own-page) without moving the earlier ones. Regeneration leaves your sources alone.
+
+Place each file in `app/views/<package>/<name>.html`. The first line declares the typed function. An optional second line selects the layout, which receives the rendered body as its last argument. Use one-line Go expressions returning a `string` or `int64`, `{{ if condition }}` or `{{ for _, item := range items }}` blocks closed with `{{ end }}`. The compiler resolves the conventional names `models`, `routes`, `layouts`, `partials` and `view`. Pass the result to `ctx.HTML`.
+
+The [posts index](blog/app/views/posts/index.html) uses one condition for sign-in and publishing. Here is the short version without the forms. An `if` can have one `{{ else }}`. Both branches compile. Only the selected one runs.
+
+```html
+{{ if data.Email == "" }}
+  <p><a href="{{ routes.SessionsPath() }}">Sign in</a> to publish a post.</p>
+{{ else }}
+  <span>Signed in as {{ data.Email }}</span>
+{{ end }}
+```
+
+Nest another `if` for a third outcome. A loop has no `else`. Keep a complete URL expression in each branch. A conditional URL prefix followed by a shared value can give the escaper an ambiguous context and stop generation. [D76](DECISIONS.md#d76-give-a-view-one-condition-for-two-outcomes) explains the checks.
+
+Values are escaped in context. Only `{{ render ... }}` accepts rendered HTML. The explicit `view.TrustedHTML` escape hatch is for trusted markup only. Go checks field names, argument types and helper calls against the original HTML lines after generation.
+
+To rename a view, move its lowercase `.html` source and leave the generated sibling in place. Regeneration creates the new sibling and retires the old one. To move a package, move the HTML files only, then update imports and callers. Deleting a source exposes any remaining calls at compile time. During `tram dev`, the last good app keeps serving while you fix them.
+
+### Inline comments
+
+The [layout](blog/app/views/layouts/page.html) loads [Turbo](app/assets/README.md) from `/_tram/turbo.js` on the same server. The standalone binary includes that module. The [discussion](blog/app/views/comments/discussion.html) opts into a named Turbo Frame. On success the normal redirect returns a page containing the updated frame. For invalid input the [controller](blog/app/controllers/comments.go) renders the form and message with HTTP 422. With JavaScript off the same form loads a full page.
+
+### Watch replies arrive
+
+Open a post in one window and its **Comments** link in a second. Start typing in the second window. Submit a reply in the first. The second window shows the reply and keeps the draft, focus and cursor. A different post stays quiet. When the connection drops, the form can still submit through its frame. Each reconnect fetches the latest saved replies. An author can also attach a file in another tab. Open post pages replace the upload area with the public download link. The form and its private token stay out of the stream.
+
+Each open connection gets a fresh list. If it keeps dropping, even right after showing that list, the [stream source](app/assets/streams.js) spaces out the retries. The first wait is about a quarter to half a second. It grows to four to eight seconds. After eight seconds connected, the next wait is short again. [Test the retry sequence](DECISIONS.md#d144-slow-down-after-a-short-lived-connection) with `go run ./internal/check live`. The form still works while updates are paused.
+
+The blog embeds the stream source alongside Turbo. The [discussion](blog/app/views/comments/discussion.html) names the ordinary comments path. The [GET action](blog/app/controllers/comments.go) checks the post before opening a stream. Each update renders the same [public reply list](blog/app/views/comments/replies.html) as the first page. If a file is present, the update also renders its [public link](blog/app/views/partials/attachment.html). The [reply form](#inline-comments) stays outside that list. After the transaction commits, one line signals subscribers.
+
+```go
+ctx.Broadcast(routes.PostCommentsPath(post.ID))
+```
+
+Use `data-tram-append-only` only on a list that can grow but never shrink. Mark each entry with `data-tram-item`. A late response with fewer entries cannot replace a longer list. Mark a public textarea with `data-tram-draft` to keep edits made while a submission is in flight. Never put credentials or private controls in a shared stream.
+
+The blog broadcasts within one process. Preserve the browser’s Host, including its port, and support WebSocket upgrades through your reverse proxy. The browser origin must match the host over HTTPS, with HTTP allowed for local loopback. Each subscriber renders the latest page.
+
+The post and its live **Comments** page show the latest 25 replies, oldest first. With 26 replies, follow **Earlier comments** to read the first in a new tab. Keep a draft in the original tab. Another live reply should move the window forward without moving focus or losing the draft. Further history links stay in the new tab. **Latest comments** opens a live page there. A saved link selects replies by ID, so a new reply doesn’t shift the starting position.
+
+Try this on an open post in a disposable blog with no replies. Adjust the URL for the post you created.
+
+```sh
+post=http://127.0.0.1:3000/posts/1
+for i in $(seq 1 26); do
+  curl -fsS --data-urlencode "body=Reply $i" "$post/comments" -o /dev/null || break
+done
+```
+
+### Check the work behind 25 replies
+
+From the repository root run the same [query check](blog/app/models/reply_page_test.go) on SQLite and again with the [PostgreSQL test URL](#checks).
+
+```sh
+go -C blog test ./app/models -run '^TestReplyPageRead$' -count=1 -v -reply-skew
+```
+
+It creates 60,027 synthetic replies in an isolated test database. A quiet post returns two. The busiest post returns 26 from SQL to show 25 and offer an earlier page. Look at the plans for work on unrelated rows. A backward scan of the primary key can discard thousands. On SQLite look for a table scan or a row ID search. [D122](DECISIONS.md#d122-keep-a-long-discussion-readable) records the data and limits.
+
+A page can still be large. In the same disposable blog, send a reply larger than the 128 KiB cache entry limit. It should appear on the page even though the public list no longer fits in the cache.
+
+```sh
+head -c 131073 /dev/zero | tr '\0' x | curl -fsS --data-urlencode body@- "$post/comments" -o /dev/null
+curl -fsS "$post" | wc -c
+```
+
+### Upgrade a long discussion
+
+Rehearse on a restored copy. Stop writers and migrate before serving a single page with older links. [Keep existing IDs](#keep-older-links-valid-after-deletes) first. The next version creates an index on `comments(post_id, id)`. On PostgreSQL even waiting for a writer can make a new reply to a different post wait behind the index build. Inspect [migration status](#inspect-migrations-before-applying-them) after a timeout. An earlier version can already be applied. Clear the cause and retry the same binary.
+
+Do not prebuild the index under the migration’s name. Tram refuses a name collision. PostgreSQL [concurrent builds](https://www.postgresql.org/docs/18/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY) run outside a migration transaction and can leave an invalid index behind. Rehearse [switching binaries](#when-a-build-lacks-an-applied-migration) separately. The old blog shows all replies even for an earlier link. Keep the upgraded schema. Returning to the new version restores paging.
+
+### Reuse public replies
+
+The blog caches the [latest 25 public replies](blog/app/models/reply.go) for up to ten minutes. It stores only their text, display dates and one boundary for the next page. Earlier pages bypass the cache. The owner’s upload form and token, current session and [file details](blog/app/controllers/posts.go) are computed separately on every request. A reply committed by the app updates open discussions. A database write outside the app changes the next read.
+
+From `blog/`, run `go tool tram db:migrate` to install the [tracking triggers](blog/db/setup/cache.go). Run `go tool tram dev` for the default in-memory store or `BLOG_CACHE=database go tool tram dev` to reuse replies across restarts. Each app test starts with an empty memory store. Run `go run ./internal/check cache` from the repository root to verify both stores. Its temporary database deliberately makes uncached reads fail.
+
+```go
+func (p Post) PublicReplies(ctx db.Context) (Discussion, error) {
+    page, revision, err := cache.FetchVersioned(ctx, setup.Discussion.Key(p.ID, "public-replies-v2"), 10*time.Minute, func(ctx db.Context) (ReplyPage, error) {
+        return p.replyPage(ctx, 0)
+    })
+    return Discussion{ReplyPage: page, Revision: revision}, err
+}
+```
+
+For a live list that can shrink, mark the [target](blog/app/views/comments/discussion.html) with `data-tram-versioned` and put its decimal `data-tram-revision` on the first child in the [rendered list](blog/app/views/comments/replies.html). A newer revision wins even if it has fewer replies. A response without a verified revision leaves an already verified list in place until the next update. A miss may call the loader twice if a writer changed the data. Concurrent readers may each run the loader. The database store [keeps the first expiry](DECISIONS.md#avoid-rewriting-a-live-cache-entry) when they supply the same key and bytes while that entry is live. For reads that need no ordering, `cache.Fetch` returns just the value and error.
+
+Use one memory store per application database. Cache only data that every reader of that key may see and that survives a JSON round trip. Change the version in the key whenever the fields, display format, visibility or freshness requirement changes. The original expiry still applies to older entries. Expiry prevents reuse. It does not erase the text. Keep private data out.
+
+Use ordinary inserts, updates, deletes or `INSERT … ON CONFLICT … DO UPDATE` for maintenance. Avoid [SQLite’s `REPLACE`](https://sqlite.org/lang_conflict.html) on tracked tables. Its implicit deletion can leave stale entries. Leave tracking triggers enabled. On PostgreSQL, run `TRUNCATE` at read committed with full row visibility. See [D67](DECISIONS.md#d67-share-public-replies-across-readers) for tradeoffs and checks.
+
+## Deploy one file
+
+From the repo root, run `go -C blog tool tram generate --check` [before testing](#check-a-change-before-testing-it). After a clean check and passing tests, run `CGO_ENABLED=0 go -C blog build -o blog .`. Copy just `blog/blog` to the deployment directory. [Check the migration target](#choose-a-migration-target) and run `./blog migrate` then `./blog author:add` for each new deployment author. Start `./blog` there with the same database settings. Supply credentials at the prompts. A non-interactive invocation reads an email address and password on successive lines from stdin. Keep credentials out of shell arguments and logs. Development and deployed accounts are separate even at the same email address. Use HTTPS outside local loopback. Deployment migration does not write a source dump.
+
+**Upgrading an older blog.** Stop the old binary before enabling author-only publishing. If a rollback needs the old pages, block all writes to the older version before routing any requests back. Its forms still offer guest publishing and it can still run scheduled work. The [upgrade trial](DECISIONS.md#d59-let-an-author-sign-in-and-publish) checked reads through a proxy with writes blocked. It did not downgrade the schema.
+
+**Upgrading a discussion.** [Migrate before enabling older links](#upgrade-a-long-discussion). Use a Linux shell for these builds, including on WSL2.
+
+### Stop a Linux service
+
+Route new traffic away first. If a gateway already [assigned requests to the old server](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way), let those requests reach it before sending SIGTERM. Wait for the server process to exit. The server closes its listener and [connections still waiting for their first headers](DECISIONS.md#d106-stop-with-an-unused-connection-open). It gives active HTTP requests up to five seconds to finish. Allow time for the rest of shutdown before forcing a stop. Check the exit status. Stop all writers before [taking a backup](#verify-a-backup). A long upload can outlast the deadline. If the response is interrupted, check what was saved before retrying.
+
+**Existing apps.** Updating the Tram dependency leaves your `main.go` unchanged. Check whether the server already handles SIGTERM. If your app still uses the original generated startup, keep the existing Ctrl+C handler in `main`. Import `"syscall"` alongside `"os/signal"`. Add these lines in `run` immediately before the call to `app.Serve` or `jobs.Serve`, after command handling.
+
+```go
+ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+defer stop()
+```
+
+Run `gofmt -w main.go`, test and rebuild. See the [blog](blog/main.go) and the [shutdown check](internal/check/shutdown.go). Installing auth again would collide with existing session routes. The generated [Dockerfile](blog/Dockerfile) continues to use SIGINT.
+
+### Package the app with Docker
+
+For an app created with `tram new`, run `go tool tram generate dockerfile` from the app root. This adds one editable file. Existing `Dockerfile` and `dockerfile` paths are left alone, even if they contain a previous version of the recipe. The [blog already has its copy](blog/Dockerfile). Start in `blog/` to try it.
+
+The following commands use a Linux shell, a local Linux Docker engine and the same CPU architecture for Go and Docker. Run them in order. Each build uses a fresh [Docker context](https://docs.docker.com/build/concepts/context/) containing just the new executable. This works with both the blog’s local module replacement and a pinned app. The first build can download the pinned image that supplies trusted TLS certificates.
+
+```sh
+go tool tram generate --check &&
+ctx=$(mktemp -d) &&
+CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$ctx/tram-server" . &&
+docker build -f Dockerfile -t myapp "$ctx" &&
+rm "$ctx/tram-server" && rmdir "$ctx"
+```
+
+After a successful build, use the same [named volume](https://docs.docker.com/engine/storage/volumes/) for every command. Pick an unused name for a new installation.
+
+```sh
+docker run --rm -v myapp-data:/data myapp migrate
+docker run --rm -d --name myapp -p 127.0.0.1:3000:3000 -v myapp-data:/data myapp
+```
+
+Visit [the blog’s posts](http://127.0.0.1:3000/posts). Stop with `docker stop myapp`. To replace the container, rebuild, migrate and run again with `myapp-data`. Verify a known post and download by URL. A fresh volume starts a fresh SQLite database. The image runs as UID and GID 65532. Keep `/data` writable by that user. The default database is `/data/tram.sqlite3` and blog uploads live under `/data/var/storage`. A deployment backed by PostgreSQL still needs persistent files. Supply the same database settings at migration and startup.
+
+The example [publishes the port to the host](https://docs.docker.com/engine/network/port-publishing/). Use this plain HTTP example for browsing. Through a Docker gateway even a local request can appear remote. A WebSocket upgrade can then return 403. For sign-in and live replies, use HTTPS with the browser’s original Host and WebSocket upgrades, or direct loopback for local testing. With a native Linux [host network](https://docs.docker.com/engine/network/drivers/host/), replace the port mapping with `--network host -e ADDR=127.0.0.1:3000` to bind only on the host’s loopback interface. The blog accepts `docker run --rm -it -v myapp-data:/data myapp author:add` to add a deployment author through the terminal. Keep authentication details out of the image.
+
+To move an existing SQLite deployment, stop all writers, back up the database consistently and copy its matching object directory. Restore both into fresh storage with the ownership above before migrating. Keep the old backup until readback succeeds. See [the container check](internal/check/container.go) for the controls that detect lost storage.
+
+### Keep uploads across restarts
+
+The blog stores objects in `var/storage` relative to its working directory. For deployment, set `BLOG_STORAGE_ROOT` to a durable, private directory outside the web root. Give the app control of the directory and its parents. Keep temporary space available for multipart parsing. Run `migrate` before serving an upgraded blog.
+
+The database holds the original name, object key, size and digest. **Back up and restore the directory and database together** with writes stopped. [Check every recorded file](#match-each-attachment-to-its-post) against the original. A new binary pointed at the same database and an empty directory will have links to missing files. [Setup](blog/db/setup/setup.go) installs `storage.Schema("posts")` with a foreign key to `posts`. Tram refuses to delete an attached post. The blog has no file removal action. Keep foreign key checks enabled in maintenance tools too. Otherwise [SQLite can reuse a deleted ID](https://www.sqlite.org/autoinc.html) and a new post could inherit the file.
+
+The object is saved first. A failed database commit or an interrupted request can leave a file without a row. With all writers stopped, compare the private directory with `_tram_attachments_posts.object_key` and investigate unmatched entries against your backups. An empty attachment returns 404. If a linked file is missing or its contents differ, the download fails before any file bytes are sent.
+
+### Use a private S3 bucket
+
+For a local rehearsal, run `python3 internal/check/testdata/s3/check.py` from the repository root with [these prerequisites](internal/check/testdata/s3/). It starts a disposable RustFS server with temporary credentials, exercises the same browser upload and verifies private access, one object per database and the original bytes. It never uses your storage settings.
+
+The blog also supports an existing private bucket with [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Its [only provider choice](blog/storage.go) happens when the app starts. Leave `BLOG_STORAGE_ROOT` unset. Supply all five settings in the deployment environment.
+
+| Setting | Value |
+| --- | --- |
+| `BLOG_S3_ENDPOINT` | HTTPS origin for the service, without a bucket or path. HTTP is accepted only for a loopback IP. |
+| `BLOG_S3_REGION` | Bucket region |
+| `BLOG_S3_BUCKET` | Private bucket name |
+| `BLOG_S3_ACCESS_KEY`, `BLOG_S3_SECRET_KEY` | Credentials for creating, reading and deleting the blog's objects |
+| `BLOG_S3_SESSION_TOKEN` | Optional token for temporary credentials |
+
+Keep credentials out of source and logs. Mixed settings and incomplete S3 configuration stop startup. The client uses the credentials supplied at startup. Replace temporary credentials before expiry. The app does not create the bucket or check its policy. An endpoint must honor conditional creation. Keep anonymous reads disabled. The public download goes through the blog.
+
+**Switching stores does not copy files.** Pause uploads. Take a coordinated backup, copy every referenced object under its original key, verify sizes and SHA-256 digests against the database, then try the new store and check old links. Keep the old store until you verify the switch. After accepting new writes, reconcile them before switching back. A local trial cannot validate a provider’s permissions or retention policy.
+
+### Deliver queued mail
+
+The reference binary keeps mail in its database until you configure delivery. The [example addresses](blog/app/mailers/comments.go) use `.test`. Use a local test receiver while trying the example. Set `TRAM_SMTP_ADDR` to a host and numeric port. For authentication provide both `TRAM_SMTP_USERNAME` and `TRAM_SMTP_PASSWORD` through the deployment environment. The client requires STARTTLS with a verified certificate except for anonymous delivery to a loopback IP. The deployed app has no preview endpoint.
+
+Before sending, a worker reads the message and reserves it for 60 seconds. If the read fails and the transaction rolls back, another worker can try on its next poll. A worker that stops after committing the reservation can leave the message waiting for the lease to expire. The worker retries delivery failures with increasing delays up to about 17 minutes. If the receiver accepts the message and the worker cannot record success, it may send the same message again. See [what the worker commits](DECISIONS.md#retry-mail-after-an-interrupted-read).
+
+Pending messages include the recipient and full text. Protect the database accordingly. Apps opting in use `jobs.Schema` in the [CLI migration](blog/cmd/migrate/main.go) and the [deployment binary](blog/main.go) and serve their router with `jobs.Serve`. Migration versions starting with `tram:` belong to the framework.
+
+## Check the whole blog
+
+From the repo root, set `TRAM_TEST_POSTGRES_URL` to a dedicated test database and make Chrome available. Run `go run ./internal/check phase2`. Set `CHROME_BIN` to the executable if needed. This [section 11 check](internal/check/phase2.go) requires both databases. For a focused check with SQLite alone, leave the setting unset and run `go run ./internal/check attachments`.
+
+An author publishes, recovers their account and attaches a file to the earlier post. A guest replies while delivery is off. After a restart the queued reply reaches a local mail receiver, scheduled summaries arrive without visits and an anonymous reader downloads the original bytes. A final start in development mode checks the local preview. The check compares the binary’s SHA-256 before each start. Ordinary app tests exercise the job, mail and storage fakes without a service. The [optional S3 check](internal/check/testdata/s3/) uses its own disposable server.
+
+### Verify live updates and container replacement
+
+Run `go run ./internal/check phase3` at the repository root with Chrome, the dedicated PostgreSQL test database and a local Linux Docker engine. First run **[the Phase 2 check](#check-the-whole-blog)** if you also need to verify account recovery and delivery. The [Phase 3 check](internal/check/phase3.go) uses separate disposable copies to exercise the default memory cache, the database cache, authorization, fresh content and a generated container. It fails without the PostgreSQL setting.
+
+For just the image, run `go run ./internal/check container`. The Docker check uses an isolated PostgreSQL container for its own tests and publishes no ports. It requires a local Unix socket and the local builder. The pinned Go and PostgreSQL images may need downloading. On each database the test publishes a post and a file larger than the in-memory upload threshold. It compares the executable, scripts and file bytes, replaces the container using the same volume, then repeats with an empty volume to prove what depends on storage. The check removes its temporary image, containers and volumes. Docker caches can remain.
+
+## Checks
+
+Run from the repository root.
+
+```sh
+go run ./internal/check test d3 cgo devloop viewloop watchloop
+```
+
+Run `go run ./internal/check browser authors recovery attachments live cache consumer` with Chrome or Chromium available. Set `CHROME_BIN` to its executable if needed. Use the full browser for `authors` and `consumer`. Chrome Headless Shell missed a case where Back restored an entire page with another reader’s unsent reply. The browser is only for checking Tram itself. With the checkout’s CLI on PATH, `go run ./internal/check` also runs this browser check and the section 10 benchmark. Checks continue after a failure and report failures at the end.
+
+| Name | What it checks |
+| --- | --- |
+| `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. |
+| `d3` | Confirms a stale field breaks compilation, then introduces a syntax error. Detects a stale view without touching it. Checks failed migration, deleted outputs, byte-for-byte regeneration, recovery from a broken view, a no-op migration, a working build and a failing app test through the CLI. [Both migration commands](internal/check/refusal.go) must leave an untracked app table, its row and the generated files untouched. |
+| `cgo` | Builds with cgo disabled, checks the executable metadata and exercises migration, forms and both discussion views from the standalone binary. On Linux it [stops the server during a reply](internal/check/shutdown.go) and checks the saved reply after restart. |
+| `devloop` | Times five controller saves through the changed HTTP response. Every Linux sample must be under one second. For a slow controller or view edit, [read the build breakdown](DECISIONS.md#account-for-time-after-linking). |
+| `viewloop` | Edits the index HTML and times the full generation command, rebuild, restart and HTTP check. See [timing history](DEV_LOOP.md). |
+| `watchloop` | Starts `tram dev`, times five controller and five view saves through HTTP, and verifies a broken edit, the last good page and recovery. Includes editor saves by rename. Then renames, deletes and restores the view itself. |
+| `watchtrace` | Run separately to [break down a live build](DECISIONS.md#trace-a-running-build) on each save. Recording Go’s action graph adds work. Regular checks and app builds leave it off. |
+| `growth` | [Time a growing app](#time-the-same-edit-as-an-app-grows) with 1 to 128 resources on SQLite. Run separately from other builds. |
+| `related` | [Edit a post with three child collections](#edit-a-post-with-three-child-collections) at 4 to 128 resources on SQLite. Run separately from other builds. |
+| `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
+| `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
+| `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
+| `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
+| `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
+| `cache` | Compare [memory and SQL](internal/check/cache.go) with warm and cold reads. Verify live snapshots, rollback, privacy, fresh uploads and restart. |
+| `container` | [Build and replace](internal/check/container.go) the app on `scratch` with both databases. Run explicitly or as part of `phase3`. |
+| `phase3` | [Check both caches and the generated container](#verify-live-updates-and-container-replacement). Run explicitly or in the reference CI job. |
+| `phase2` | [Check the whole blog](#check-the-whole-blog) with both engines. Run explicitly or in the reference CI job. |
+| `notifications` | [The delivery check](internal/check/notifications.go) saves a reply, stops the binary, starts a local mail receiver and checks delivery from the restarted binary. Tests the development preview on the same database. |
+| `backfill` | [Serve guests during an interrupted backfill](#keep-serving-guests-during-a-backfill). Compare no work, batches of 50 and a pause after each commit. |
+| `burst` | [Time one reply behind a burst](#time-one-reply-behind-a-burst). Run separately to compare guest requests, delivery and drain times. |
+| `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
+| `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. |
+| `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
+| `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome and exercises the live edit loop. |
+
+Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner always starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `pressure`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. Each session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
+
+`go run ./internal/check consumer` uses a temporary file proxy and an isolated module cache. Public dependencies may need downloading. Both test versions use this framework revision. Only the second CLI imports an extra package. The test checks the app acquires the new dependency before using that CLI. Before a public release, [section 4](VISION.md#4-the-reference-app-the-golden-path-executable) still requires a separate app to exercise real versions.
+
+[Reference CI](.github/workflows/reference.yml) runs three jobs in parallel. The blog job checks both databases and Linux timings. [Race detector and Phase 3](DECISIONS.md#check-live-replies-after-the-race-detector) runs the race detector with cgo, then checks live replies, cache privacy and container replacement with cgo off. The third checks formatting, vet and vulnerabilities. A missed Linux timing still fails the job. In the blog job, once both modules and the standalone binary pass, [independent checks continue](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions) after a failure unless the run is canceled. [Section 10](.github/workflows/gaps.yml) starts from an empty directory.
+
+Open a pull request to `main` for all four Linux jobs. A new revision can cancel earlier checks on the same PR. A push to a feature branch alone runs none. A push to `main` runs the four Linux jobs. See [which checks to expect](AGENTS.md#which-checks-to-expect) for manual runs.
+
+### Time the same edit as an app grows
+
+From the repository root, run `go run ./internal/check growth` separately from other builds. The [exercise](internal/check/growth.go) uses this checkout, temporary SQLite apps and the normal development server. It needs neither a browser nor a PostgreSQL service.
+
+Each app starts with Post, then adds unrelated scaffolds to reach 1, 8, 32, 64 or 128 resources. The check waits for changed headings over HTTP, including recovery after a broken edit. After the timed saves, the same page must show both final headings together. The check fails if a Linux save takes one second or longer. A slow edit stays in the result while the check tries the larger apps.
+
+The second change adds an integer reading time. After adding the migration, only the schema dump and the generated Post model should change. The check compares the complete schema and reads back a value above the 32-bit range. It times a focused controller test after migration and again with unchanged sources. Those times describe a different cost from a warm HTTP edit. See [the measurements](DEV_LOOP.md#growing-one-generated-app) and [the decision](DECISIONS.md#d115-reuse-unchanged-work-on-a-live-save).
+
+The temporary app’s last migration uses `add_reading_minutes`, which sorts after all its numbered scaffolds. For a real app, add a new migration in `db/migrate` with a version that sorts after the table it changes. In a scaffolded app, use a later 14-digit UTC timestamp and match the version to the filename without `.go`. Reuse the [call to AddInteger](blog/db/migrate/2026121105_add_reading_minutes.go) with your own version. Copying that example’s old version worked on an existing database and failed on fresh SQLite and PostgreSQL databases. The posts table did not exist yet. Verify the fresh path with `go test -count=1 -run '^TestCreatePost$' ./app/controllers`.
+
+### Edit a post with three child collections
+
+```sh
+go run ./internal/check related
+```
+
+Run this separately from other builds. The [check](internal/check/related.go) starts with Post, Comment, Review and Bookmark. It repeats that group to reach 4, 32, 64 and 128 resources in fresh SQLite apps. It uses the same controller and index saves as [growth](#time-the-same-edit-as-an-app-grows), including a repair. Each app also takes a comment, a rating with feedback and a bookmark through HTTP.
+
+Change “Add comment” five times in `app/views/comments/list.html`. The timer starts before writing the file and ends when the parent page serves the new label. The child page must catch up too. Look for two changed files, the source and its generated view. Compare the time to test a bookmark on another post before and after the edits and again without changes. The four-resource app has only one parent.
+
+Expect a nonzero exit if **any** Linux save takes a second or longer, even when all 228 creation tests pass. The [first run](DEV_LOOP.md#editing-related-resources) missed 20 of 60 saves. After [reusing the router](DEV_LOOP.md#saving-with-controller-aliases) and [keeping each form with its page](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 passed. Focused test times are separate. This exercise measures development on one machine. It says nothing about how many readers the deployed app can serve.
+
+### Keep serving guests during a backfill
+
+Run `go run ./internal/check backfill` from the repository root. Allow about two minutes per database after building. [Add a disposable PostgreSQL database](#checks) to compare it with SQLite. The receiver uses loopback. Nothing goes to a real inbox.
+
+Schedule one read every 40 ms across different stories and five replies a second on one story. The [exercise](blog/testdata/pressure/backfill_test.go) repeats 30 seconds of this traffic on three fresh copies of 32,000 posts. Try serving the site alone, then fill missing reading times in [groups of 50](blog/testdata/pressure/estimates_test.go), then wait 20 ms after each commit.
+
+In both maintenance runs the first 100 changes must survive an interrupted batch. A separate edit overrides a late estimate before the work resumes. Look for 28,609 remaining updates, 900 successful requests, 150 saved replies, 150 deliveries and no pending mail. The check rereads every post and repeats the job to find any missed work.
+
+Compare `whole` with `resume overlap` for each kind of request. A fast job can still stall everyone who visits during it. The clock starts at the planned arrival, including any wait for a client slot. `MISS` flags a 95th percentile above 250 ms for reads or 500 ms for replies. These are [trial targets](DECISIONS.md#d146-leave-room-for-readers-between-batches). Missing a reply, losing an editor’s change or seeing no traffic during the resume fails the check.
+
+### Keep replying while mail is stuck
+
+Run `go run ./internal/check pressure` from the repository root. It takes a little over a minute per database. SQLite runs first. Set `TRAM_TEST_POSTGRES_URL` to include a dedicated PostgreSQL test database where the test user can create schemas. The [exercise](blog/testdata/pressure/pressure_test.go) uses disposable data, real HTTP requests and a loopback mail receiver. It never needs a mailbox.
+
+Two authors each have a post. While one notification is waiting for the receiver’s answer, six more replies go to the busy post and one to the other post. The server and mail worker share one database connection. The quiet guest’s visit must overlap at least one of the others. The test checks what a guest sees on both pages and which messages are waiting. Then it kills the test process before the receiver accepts the first message.
+
+After restart, the seven ready notifications should arrive while that first message is still reserved. The test waits for the original minute to expire and checks the retry. The queue must empty and all 13 replies from the full run must still be on the right posts. A crash after acceptance can cause duplicate mail. See [the workload and limits](DECISIONS.md#d117-keep-replies-and-ready-mail-moving).
+
+### Time a quiet editor’s mail
+
+Two workers can pick different ready notifications while a [PostgreSQL claim](DECISIONS.md#d132-keep-a-second-mail-worker-busy) is still open. A long line of earlier mail can still make another editor wait. Try these checks from the repository root, first on SQLite, then with `TRAM_TEST_POSTGRES_URL` set to [a dedicated PostgreSQL test database](#checks).
+
+```sh
+go test -count=1 -v ./jobs -run '^TestMailClaimSkipsLockedMessage$'
+go test -count=1 -v ./jobs -run '^TestMailBacklog$' -mail-backlog
+```
+
+The first uses PostgreSQL row locks. Look for `PASS` on PostgreSQL and `SKIP` on SQLite. The second holds one worker in a fake sender and reports when a second editor’s message reaches the other sender. It checks for missing, misdirected or repeated mail, then checks that the queue emptied. It sends no external mail and sets no time limit on delivery.
+
+### Time one reply behind a burst
+
+From the repository root, run `go run ./internal/check burst`. It takes about 16 seconds per database after the build. For PostgreSQL set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](#checks). No mailbox is needed.
+
+One guest posts on a quiet story behind 80 notifications from a busy one. Both go to the same editor. The [trial](blog/testdata/pressure/burst_test.go) uses one mail worker and one database connection. A local receiver waits 25 ms before accepting each Busy message once delivery resumes.
+
+Look for `verified 102 messages and 306 guest requests` on each engine. `PASS` checks the replies, guest pages, delivery and empty queue. Read any `MISS` lines separately. The [experimental targets](DECISIONS.md#d139-measure-a-reply-and-its-mail-separately) are 500 ms per guest request, 1.5 seconds until the receiver reads Quiet’s message and six seconds to empty the queue. Both delivery times start at release. Expect Quiet to miss with 80 earlier delays in series. Try [an interrupted delivery](#keep-replying-while-mail-is-stuck) separately.
+
+### Check a rollback with a private draft
+
+From a clean clone with [the initial commit](https://github.com/tramhq/tram/commit/bd089bed84c58f7926116f703c0e403312ff4b28) and a [dedicated PostgreSQL test database](#checks), run this in Bash. It builds two trusted versions locally and prints the directory where it leaves both binaries.
+
+```sh
+(
+  set -eu -o pipefail
+  lab=$(mktemp -d)
+  printf 'Working in %s\n' "$lab"
+  git archive bd089bed84c58f7926116f703c0e403312ff4b28 | tar -xf - -C "$lab"
+  go -C "$lab/blog" tool tram generate --check
+  go -C blog tool tram generate --check
+  CGO_ENABLED=0 go -C "$lab/blog" build -o "$lab/older" .
+  CGO_ENABLED=0 go -C blog build -o "$lab/current" .
+  go test -count=1 -v -run '^TestDraftHandoff$' ./internal/check -args \
+    -previous-blog="$lab/older" -draft-blog="$lab/current"
+)
+```
+
+[The check](internal/check/draft_handoff_test.go) upgrades the blog, saves a private draft and switches back to the earlier server with the same data. The old server rejects the open draft form and can still publish a different post. Returning to the new server recovers the draft, both posts, a reply and the original attachment. It also checks the editor’s mail. For a second rollback the author closes replies first. Only public reads go to the older version. Once the new server is back, a late submission must show a conflict and the unsent text must stay off the public page. This tests these two versions on SQLite and PostgreSQL, one running at a time. The test chooses which requests to make. Check your own routing separately.
+
+### Check a rollback with saved posts and queued replies
+
+Start in a clean clone with [the last revision before saved posts](https://github.com/tramhq/tram/commit/06dae55138e2b3be5b33bd708c0b0802952d64ae) and a [dedicated PostgreSQL test database](#checks). This Bash example uses two trusted local builds, temporary data and a local mail receiver.
+
+```sh
+(
+  set -eu -o pipefail
+  : "${TRAM_TEST_POSTGRES_URL:?set a dedicated PostgreSQL test URL}"
+  export CGO_ENABLED=0 GOWORK=off
+  lab=$(mktemp -d)
+  trap 'rm -r -- "$lab"' EXIT
+  git archive 06dae55138e2b3be5b33bd708c0b0802952d64ae | tar -xf - -C "$lab"
+  go -C "$lab/blog" tool tram generate --check
+  go -C blog tool tram generate --check
+  go -C "$lab/blog" build -o "$lab/older" .
+  go -C blog build -o "$lab/current" .
+  go test -count=1 -v -run '^TestSavedPostHandoff$' ./internal/check -args \
+    -before-saves-blog="$lab/older" -saves-blog="$lab/current"
+)
+```
+
+Look for both SQLite and PostgreSQL to pass. [The check](internal/check/saved_post_handoff_test.go) keeps the same two signed-in readers across restarts. One publishes a post. The other saves it privately after the upgrade. With mail delivery off, the blog accepts one reply before the upgrade, one after the save and one while the older binary is back in service.
+
+Switch back **only the server**. Leave the new table in place. The old app has no saved list. Keep its migration tools away from the upgraded database. When the newer app returns, only the reader who saved the post should see it in their list. The mail receiver should see one message for each reply. On the next restart, submit a fourth reply and expect just that message.
+
+This covers switching one server at a time after requests finish. An interruption after the receiver accepts mail and before the worker records success can still cause a second delivery. See [the rollback decision](DECISIONS.md#d113-keep-saves-and-pending-replies-across-a-rollback).
+
+## Round 2
+
+| Generator input | Regenerable output |
+| --- | --- |
+| [Schema](blog/db/schema.json) including its foreign key | [Post and queries](blog/app/models/post_gen.go), [Comment and association](blog/app/models/comment_gen.go) |
+| [Routes](blog/config/routes.go) and resource conventions | [Path helpers and patterns](blog/routes/paths_gen.go) |
+| Routes, permitted fields, schema and module path | [Router and parameter binding](blog/internal/router/router_gen.go) |
+| App module path, schema and boot conventions | [App test adapter and typed fixture sets](blog/apptest/app_gen.go) |
+| HTML, typed view signatures and module path | One sibling `*_gen.go` per [view, layout or partial](blog/app/views/) |
+
+[Back to top](#tram-reference)

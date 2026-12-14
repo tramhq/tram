@@ -6,7 +6,7 @@ For a suspected vulnerability, follow the [private reporting instructions](SECUR
 
 ## Read these first
 
-* [Test the blog from source](README.md#test-the-blog-from-source) to check a fresh checkout on SQLite.
+* [Test the blog from source](REFERENCE.md#test-the-blog-from-source) to check a fresh checkout on SQLite.
 * [The roadmap](NEXT.md) shows what works on main and what we’re checking now.
 * [The vision](VISION.md) explains the promises and how we make decisions.
 * [The decision log](DECISIONS.md) records the alternatives, evidence and limits.
@@ -31,9 +31,9 @@ These apply to people and to agents.
 1. **Decide the way the vision says.** Follow `VISION.md` section 9, and log each design decision in `DECISIONS.md` with the part of the vision it follows from.
 2. **Do not edit `VISION.md`.** It changes only when the maintainer changes it. Propose changes in an issue.
 3. **Never weaken a check to make work pass.** If a check is wrong, change it in the open and say why.
-4. **Regenerate from source.** [Check the submitted files](README.md#check-a-change-before-testing-it) first. Change the input or [the generator](internal/generate/), run the [regeneration command](README.md#regenerate-the-app) and include the generated changes for review. Never edit a file marked `Code generated ... DO NOT EDIT.` by hand.
+4. **Regenerate from source.** [Check the submitted files](REFERENCE.md#check-a-change-before-testing-it) first. Change the input or [the generator](internal/generate/), run the [regeneration command](REFERENCE.md#regenerate-the-app) and include the generated changes for review. Never edit a file marked `Code generated ... DO NOT EDIT.` by hand.
 5. **Show the improvement.** Use the blog for everyday app code. For promises about maintenance, scale, upgrades or adoption, show the behavior with a check that can fail. Keep the existing checks passing. See [sections 4 and 13](VISION.md#4-the-reference-app-the-golden-path-executable).
-6. **Keep the checks passing.** For a generator change, run `go run ./internal/check test d3 cgo` at the repository root. This checks both modules, broken builds and regeneration. See [checks](README.md#checks) for PostgreSQL setup and the full suite.
+6. **Keep the checks passing.** For a generator change, run `go run ./internal/check test d3 cgo` at the repository root. This checks both modules, broken builds and regeneration. See [checks](REFERENCE.md#checks) for PostgreSQL setup and the full suite.
 
 ## Repeated local builds
 

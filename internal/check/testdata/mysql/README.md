@@ -19,7 +19,7 @@ Look for both `TestNative/migration` and `TestNative/reply` to pass. [The test](
 
 Changing the foreign key target from `posts` to `notes` should fail. So should changing the recorded version before `ALTER` without changing the number of versions. Both mistakes passed an earlier check.
 
-This is hand-written SQL for two parts of the blog. A full trial still needs the [generated app](../../../../README.md#start-from-an-empty-directory), an interrupted upgrade with existing data and a verified recovery path. The test does not exercise Aurora MySQL.
+This is hand-written SQL for two parts of the blog. A full trial still needs the [generated app](../../../../REFERENCE.md#start-from-an-empty-directory), an interrupted upgrade with existing data and a verified recovery path. The test does not exercise Aurora MySQL.
 
 ## Read a Rails post during two corrections
 
