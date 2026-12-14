@@ -6,37 +6,243 @@
     .tagline { fill: #d1e4e6; font: 500 21px system-ui, sans-serif; letter-spacing: -.5px }
     .wire { color: #101f2b }
     .bridge { color: #10232d }
-    .windows { fill: #ffce7d }
-    .summit { fill: #526c80 }
-    .snow { fill: #b8cbd0 }
-    .ridge { fill: #314f61 }
-    .slope { fill: #193945 }
-    .grove { fill: #102833 }
-    .stucco { fill: #937a68 }
-    .ochre { fill: #666872 }
-    .rose { fill: #775555 }
-    .tile { fill: #3c2f38 }
-    .shade { fill: #122333; opacity: .32 }
+    .windows { stop-color: #ffce7d }
+    .summit { stop-color: #526c80 }
+    .snow { stop-color: #b8cbd0 }
+    .ridge { stop-color: #314f61 }
+    .slope { stop-color: #193945 }
+    .grove { stop-color: #102833 }
+    .stucco { stop-color: #937a68 }
+    .ochre { stop-color: #666872 }
+    .rose { stop-color: #775555 }
+    .tile { stop-color: #3c2f38 }
+    .shade { stop-color: #122333 }
+    .zenith { stop-color: #142c4a }
+    .horizon { stop-color: #405e78 }
+    .valley { stop-color: #7598a5 }
+    .glass { stop-color: #ffb853 }
+    .saloon { stop-color: #ffe7a8 }
+    .mist { stop-color: #53778b }
+    .stars { opacity: 1 }
+    .birds { opacity: 0 }
+    .beam { opacity: 1 }
+    .collector { stroke: #9bb6b6 }
+    .brace { stroke: #638385 }
+    .solar { transform: translateY(87px) }
+    .lunar { transform: translateY(0px) }
 
-    /* Each span travels with its supports. The illustration also works at rest. */
     @media (prefers-reduced-motion: no-preference) {
-      .spans { animation: travel 12s linear infinite }
-      .car { animation: coast 12s ease-in-out infinite }
-      .cloud { animation: drift 24s ease-in-out infinite }
+      .wire, .bridge, .windows, .summit, .snow, .ridge, .slope, .grove, .stucco, .ochre, .rose, .tile, .shade, .zenith, .horizon, .valley, .glass, .saloon, .mist, .stars, .birds, .beam, .collector, .brace, .solar, .lunar, .cloud, .peaks, .foothills, .village, .spans {
+        animation: 48s linear -24s infinite;
+      }
+      .wire { animation-name: wire }
+      .bridge { animation-name: bridge }
+      .windows { animation-name: windows }
+      .summit { animation-name: summit }
+      .snow { animation-name: snow }
+      .ridge { animation-name: ridge }
+      .slope { animation-name: slope }
+      .grove { animation-name: grove }
+      .stucco { animation-name: stucco }
+      .ochre { animation-name: ochre }
+      .rose { animation-name: rose }
+      .tile { animation-name: tile }
+      .shade { animation-name: shade }
+      .zenith { animation-name: zenith }
+      .horizon { animation-name: horizon }
+      .valley { animation-name: valley }
+      .glass { animation-name: glass }
+      .saloon { animation-name: saloon }
+      .mist { animation-name: mist }
+      .stars { animation-name: stars }
+      .birds { animation-name: birds }
+      .beam { animation-name: beam }
+      .collector { animation-name: collector }
+      .brace { animation-name: brace }
+      .solar { animation-name: solar }
+      .lunar { animation-name: lunar }
+      .cloud { animation-name: cloud; animation-duration: 48s }
+      .peaks { animation-name: peaks; animation-duration: 48s }
+      .foothills { animation-name: foothills; animation-duration: 48s }
+      .village { animation-name: village; animation-duration: 24s }
+      .spans { animation-name: spans; animation-duration: 12s }
     }
-    @keyframes travel { to { transform: translateX(-384px) } }
-    @keyframes coast { 50% { transform: translateX(14px) } }
-    @keyframes drift { 50% { transform: translateX(-36px) } }
+    @keyframes wire {
+      0%, 10%, 90%, 100% { color: #395050 }
+      24%, 76% { color: #302739 }
+      40%, 60% { color: #101f2b }
+    }
+    @keyframes bridge {
+      0%, 10%, 90%, 100% { color: #234448 }
+      24%, 76% { color: #462e41 }
+      40%, 60% { color: #10232d }
+    }
+    @keyframes windows {
+      0%, 18%, 82%, 100% { stop-color: #72504a }
+      25%, 75% { stop-color: #ffc263 }
+      36%, 64% { stop-color: #ffce7d }
+    }
+    @keyframes summit {
+      0%, 10%, 90%, 100% { stop-color: #9fbdb9 }
+      24%, 76% { stop-color: #996285 }
+      40%, 60% { stop-color: #526c80 }
+    }
+    @keyframes snow {
+      0%, 10%, 90%, 100% { stop-color: #fff5dc }
+      24%, 76% { stop-color: #ffe1ad }
+      40%, 60% { stop-color: #b8cbd0 }
+    }
+    @keyframes ridge {
+      0%, 10%, 90%, 100% { stop-color: #6b9c98 }
+      24%, 76% { stop-color: #764e6d }
+      40%, 60% { stop-color: #314f61 }
+    }
+    @keyframes slope {
+      0%, 10%, 90%, 100% { stop-color: #477d78 }
+      24%, 76% { stop-color: #563d58 }
+      40%, 60% { stop-color: #193945 }
+    }
+    @keyframes grove {
+      0%, 10%, 90%, 100% { stop-color: #285955 }
+      24%, 76% { stop-color: #372d46 }
+      40%, 60% { stop-color: #102833 }
+    }
+    @keyframes stucco {
+      0%, 10%, 90%, 100% { stop-color: #f9dfa5 }
+      24%, 76% { stop-color: #f6b47c }
+      40%, 60% { stop-color: #937a68 }
+    }
+    @keyframes ochre {
+      0%, 10%, 90%, 100% { stop-color: #e2a664 }
+      24%, 76% { stop-color: #c98061 }
+      40%, 60% { stop-color: #666872 }
+    }
+    @keyframes rose {
+      0%, 10%, 90%, 100% { stop-color: #dd8c69 }
+      24%, 76% { stop-color: #ca695e }
+      40%, 60% { stop-color: #775555 }
+    }
+    @keyframes tile {
+      0%, 10%, 90%, 100% { stop-color: #b8593d }
+      24%, 76% { stop-color: #873d44 }
+      40%, 60% { stop-color: #3c2f38 }
+    }
+    @keyframes shade {
+      0%, 10%, 90%, 100% { stop-color: #754237 }
+      24%, 76% { stop-color: #452539 }
+      40%, 60% { stop-color: #122333 }
+    }
+    @keyframes zenith {
+      0%, 10%, 90%, 100% { stop-color: #a9d8da }
+      23%, 77% { stop-color: #75578c }
+      40%, 60% { stop-color: #142c4a }
+    }
+    @keyframes horizon {
+      0%, 10%, 90%, 100% { stop-color: #d4dfc8 }
+      23%, 77% { stop-color: #ffab82 }
+      40%, 60% { stop-color: #405e78 }
+    }
+    @keyframes valley {
+      0%, 10%, 90%, 100% { stop-color: #ffe5b6 }
+      23%, 77% { stop-color: #ffd391 }
+      40%, 60% { stop-color: #7598a5 }
+    }
+    @keyframes glass {
+      0%, 21%, 79%, 100% { stop-color: #24454a }
+      26%, 74% { stop-color: #ffb853 }
+    }
+    @keyframes saloon {
+      0%, 21%, 79%, 100% { stop-color: #61908d }
+      26%, 74% { stop-color: #ffe7a8 }
+    }
+    @keyframes mist {
+      0%, 10%, 90%, 100% { stop-color: #fff9e7 }
+      23%, 77% { stop-color: #ffcfab }
+      40%, 60% { stop-color: #53778b }
+    }
+    @keyframes stars {
+      0%, 22%, 78%, 100% { opacity: 0 }
+      39%, 61% { opacity: 1 }
+    }
+    @keyframes birds {
+      0%, 13%, 87%, 100% { opacity: 1 }
+      23%, 77% { opacity: 0 }
+    }
+    @keyframes beam {
+      0%, 21%, 79%, 100% { opacity: 0 }
+      31%, 69% { opacity: 1 }
+    }
+    @keyframes collector {
+      0%, 10%, 90%, 100% { stroke: #142c30 }
+      23%, 77% { stroke: #352838 }
+      40%, 60% { stroke: #9bb6b6 }
+    }
+    @keyframes brace {
+      0%, 10%, 90%, 100% { stroke: #37565a }
+      23%, 77% { stroke: #774957 }
+      40%, 60% { stroke: #638385 }
+    }
+    @keyframes solar {
+      0% { transform: translate(0px, 0px) }
+      8% { transform: translate(30px, 3px) }
+      16% { transform: translate(59px, 12px) }
+      20% { transform: translate(73px, 22px) }
+      24% { transform: translate(86px, 42px) }
+      28% { transform: translate(97px, 75px) }
+      31% { transform: translate(102px, 87px) }
+      69% { transform: translate(-102px, 87px) }
+      72% { transform: translate(-97px, 75px) }
+      76% { transform: translate(-86px, 42px) }
+      80% { transform: translate(-73px, 22px) }
+      84% { transform: translate(-59px, 12px) }
+      92% { transform: translate(-30px, 3px) }
+      100% { transform: translate(0px, 0px) }
+    }
+    @keyframes lunar {
+      0% { transform: translate(0px, 87px) }
+      19% { transform: translate(-102px, 87px) }
+      22% { transform: translate(-97px, 75px) }
+      26% { transform: translate(-86px, 42px) }
+      30% { transform: translate(-73px, 22px) }
+      34% { transform: translate(-59px, 12px) }
+      42% { transform: translate(-30px, 3px) }
+      50% { transform: translate(0px, 0px) }
+      58% { transform: translate(30px, 3px) }
+      66% { transform: translate(59px, 12px) }
+      70% { transform: translate(73px, 22px) }
+      74% { transform: translate(86px, 42px) }
+      78% { transform: translate(97px, 75px) }
+      81% { transform: translate(102px, 87px) }
+      100% { transform: translate(0px, 87px) }
+    }
+    @keyframes cloud { to { transform: translateX(-248px) } }
+    @keyframes peaks { to { transform: translateX(-273px) } }
+    @keyframes foothills { to { transform: translateX(-384px) } }
+    @keyframes village { to { transform: translateX(-576px) } }
+    @keyframes spans { to { transform: translateX(-384px) } }
     @media (max-width: 520px) {
       .identity { transform: translate(-22px,-8px) scale(1.12) }
     }
   </style>
 
   <defs>
+    <linearGradient id="paint-windows"><stop class="windows"/></linearGradient>
+    <linearGradient id="paint-summit"><stop class="summit"/></linearGradient>
+    <linearGradient id="paint-snow"><stop class="snow"/></linearGradient>
+    <linearGradient id="paint-ridge"><stop class="ridge"/></linearGradient>
+    <linearGradient id="paint-slope"><stop class="slope"/></linearGradient>
+    <linearGradient id="paint-grove"><stop class="grove"/></linearGradient>
+    <linearGradient id="paint-stucco"><stop class="stucco"/></linearGradient>
+    <linearGradient id="paint-ochre"><stop class="ochre"/></linearGradient>
+    <linearGradient id="paint-rose"><stop class="rose"/></linearGradient>
+    <linearGradient id="paint-tile"><stop class="tile"/></linearGradient>
+    <linearGradient id="paint-shade"><stop class="shade"/></linearGradient>
+    <linearGradient id="paint-mist"><stop class="mist"/></linearGradient>
     <clipPath id="frame"><rect width="800" height="200" rx="10"/></clipPath>
     <linearGradient id="sky" x2="0" y2="1">
-      <stop stop-color="#142c4a"/>
-      <stop offset=".8" stop-color="#7598a5"/>
+      <stop class="zenith"/>
+      <stop class="horizon" offset=".38"/>
+      <stop class="valley" offset=".8"/>
     </linearGradient>
     <linearGradient id="haze">
       <stop offset=".31" stop-color="#10232d"/>
@@ -50,6 +256,10 @@
       <stop offset="1" stop-color="#ffb744" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffdb83"/>
+      <stop offset="1" stop-color="#ff9460"/>
+    </linearGradient>
+    <linearGradient id="moon" x2="0" y2="1">
       <stop stop-color="#fffae1"/>
       <stop offset="1" stop-color="#f2d48a"/>
     </linearGradient>
@@ -73,109 +283,137 @@
 
   <g clip-path="url(#frame)">
     <rect width="800" height="200" fill="url(#sky)"/>
-    <circle cx="644" cy="61" r="44" fill="url(#sun)"/>
-    <path stroke="#ffedb4" stroke-width="1.7" stroke-linecap="round" d="M415 14h0m52 7h0m15-13h0m27 37h0m40-27h0m31 5h0m30-12h0m88 8h0m15-11h0m30 21h0m13-18h0"/>
-    <g class="cloud" fill="#53778b" opacity=".8">
-      <path d="M303 54h58l6-3h23q5-9 15-7 9-15 24-5 16-1 22 9h23l8 3h34l6 3zm232 4h22l14 2h-48z"/>
-      <path d="M624 49h51l5-3h20q7-8 13-6 14-15 29-1 8-3 17 6l26 1 8 3z"/>
+    <g class="stars">
+      <path stroke="#ffedb4" stroke-width="1.7" stroke-linecap="round" d="M415 14h0m52 7h0m15-13h0m27 37h0m40-27h0m31 5h0m30-12h0m88 8h0m15-11h0m30 21h0m13-18h0"/>
+    </g>
+    <clipPath id="horizon-line"><rect width="800" height="145"/></clipPath>
+    <g clip-path="url(#horizon-line)">
+      <circle class="solar" cx="644" cy="61" r="44" fill="url(#sun)"/>
+      <circle class="lunar" cx="644" cy="61" r="44" fill="url(#moon)"/>
+    </g>
+    <path class="birds" fill="none" stroke="#365556" stroke-width="1.4" stroke-linecap="round" d="M430 14q6 0 8 4 1-5 7-6m6 7q4-1 6 2 1-4 5-4"/>
+    <g class="cloud">
+      <g id="cloud-tile">
+        <g fill="url(#paint-mist)" opacity=".8" transform="translate(87 0) scale(.69 1)">
+          <path d="M303 54h58l6-3h23q5-9 15-7 9-15 24-5 16-1 22 9h23l8 3h34l6 3zm232 4h22l14 2h-48z"/>
+        </g>
+        <g fill="url(#paint-mist)" opacity=".68" transform="translate(211 4) scale(.41 .55)">
+          <path d="M624 49h51l5-3h20q7-8 13-6 14-15 29-1 8-3 17 6l26 1 8 3z"/>
+        </g>
+      </g>
+      <use xlink:href="#cloud-tile" x="-248"/><use xlink:href="#cloud-tile" x="248"/><use xlink:href="#cloud-tile" x="496"/><use xlink:href="#cloud-tile" x="744"/>
     </g>
     <g id="hills">
       <defs>
-      <path id="cypress" d="M-.7 0v-5C-5-7-3-23 0-33 3-23 5-7 .7-5V0Z"/>
-      <g id="villa">
-        <path d="M0 0h24v28H0z"/>
-        <path class="shade" d="M0 0h8v28H0z"/>
-        <path class="tile" d="M-2 1 4-5h16l6 6z"/>
-        <path class="shade" d="M-2 1 4-5l5 6z"/>
-        <path class="windows" d="M3 4h2v4H3zM11 4h3v4h-3zM18 4h3v4h-3zM11 12h3v4h-3z"/>
+        <path id="cypress" d="M-.7 0v-5C-5-7-3-23 0-33 3-23 5-7 .7-5V0Z"/>
+        <g id="villa">
+          <path d="M0 0h24v28H0z"/>
+          <path fill="url(#paint-shade)" opacity=".32" d="M0 0h8v28H0z"/>
+          <path fill="url(#paint-tile)" d="M-2 1 4-5h16l6 6z"/>
+          <path fill="url(#paint-shade)" opacity=".32" d="M-2 1 4-5l5 6z"/>
+          <path fill="url(#paint-windows)" d="M3 4h2v4H3zM11 4h3v4h-3zM18 4h3v4h-3zM11 12h3v4h-3z"/>
+        </g>
+        <g id="gable">
+          <path d="M0 0 7-5l7 5h9v25H0z"/>
+          <path fill="url(#paint-shade)" opacity=".32" d="M14 0h9v25h-9z"/>
+          <path fill="url(#paint-tile)" d="M-2 1 7-6h10l8 7H14L7-4 0 1z"/>
+          <path fill="url(#paint-windows)" d="M3 3h3v4H3zM8 3h3v4H8zM17 3h2v4h-2zM8 11h3v4H8z"/>
+        </g>
+      </defs>
+
+      <g class="peaks">
+        <g id="peaks-tile">
+          <path fill="url(#paint-summit)" d="M400 73L409 73 415 72 442 50 451 55 458 54 478 66 490 63 504 69 531 72 552 68 575 64Q611 83 636 84L668 73H675V165H400Z"/>
+          <path fill="url(#paint-snow)" d="M415 72 442 50 451 55 458 54 472 63 458 58 454 60 444 55 448 65 438 58 431 66 432 62Z"/>
+        </g>
+        <use xlink:href="#peaks-tile" x="-273"/><use xlink:href="#peaks-tile" x="273"/><use xlink:href="#peaks-tile" x="546"/>
       </g>
-      <g id="gable">
-        <path d="M0 0 7-5l7 5h9v25H0z"/>
-        <path class="shade" d="M14 0h9v25h-9z"/>
-        <path class="tile" d="M-2 1 7-6h10l8 7H14L7-4 0 1z"/>
-        <path class="windows" d="M3 3h3v4H3zM8 3h3v4H8zM17 3h2v4h-2zM8 11h3v4H8z"/>
+      <g class="foothills">
+        <g id="foothills-tile">
+          <path fill="url(#paint-ridge)" d="M394 103Q435 95 467 78L481 73 490 68Q504 70 522 82T582 99Q621 99 661 85L684 80 711 69 721 70 739 64 752 68Q769 78 780 103V165H394Z"/>
+        </g>
+        <use xlink:href="#foothills-tile" x="-384"/><use xlink:href="#foothills-tile" x="384"/><use xlink:href="#foothills-tile" x="768"/>
       </g>
-    </defs>
+      <g class="village">
+        <g id="village-tile">
+          <path fill="url(#paint-slope)" d="M282 102Q324 118 368 107T468 123Q574 165 660 135T800 85Q830 78 860 103V165H282Z"/>
 
-    <path class="summit" d="M282 160Q314 126 347 112L382 90 396 85 409 73 415 72 442 50 451 55 458 54 478 66 490 63 504 69 531 72 552 68 575 64Q611 83 636 84L674 70 688 58 696 61 715 48 729 57 735 56 756 71 773 65 800 50V165H282Z"/>
-    <path class="snow" d="M415 72 442 50 451 55 458 54 472 63 458 58 454 60 444 55 448 65 438 58 431 66 432 62Z
-      M696 61 715 48 729 57 735 56 750 67 735 60 730 62 718 55 721 62 713 54 705 61 707 57Z"/>
-    <path class="ridge" d="M282 161Q336 125 377 113T467 78L481 73 490 68Q504 70 522 82T582 99Q621 99 661 85L684 80 711 69 721 70 739 64 752 68 777 77 800 69V165H282Z"/>
-    <path class="slope" d="M282 162Q324 118 368 107T468 123Q574 165 660 135T800 85V165H282Z"/>
+          <!-- Campanile -->
+          <path fill="url(#paint-stucco)" d="M364 118V79h12v39z"/>
+          <path fill="url(#paint-ochre)" d="M364 79h4v39h-4z"/>
+          <path fill="url(#paint-tile)" d="M362 80v-2q4-2 4-7l3-4 .6-9h.8l.6 9 3 4q0 5 4 7v2z"/>
+          <path fill="url(#paint-shade)" opacity=".32" d="M362 80v-2q4-2 4-7l3-4 1-9v11q-2 2-2 11z"/>
+          <path fill="url(#paint-windows)" d="M369 90v-5a2.5 2.5 0 0 1 5 0v5zM365 90v-5q1-4 2 0v5z"/>
+          <path fill="url(#paint-stucco)" d="M362 79h16v2h-16zM362 91h16v2h-16zM365 71h10v1h-10z"/>
+          <path fill="url(#paint-tile)" d="M363 93h14v1.5h-14zM363 99h14v1h-14z"/>
+          <circle fill="url(#paint-tile)" cx="370" cy="66" r="1.6"/>
 
-    <!-- Campanile -->
-    <path class="stucco" d="M364 118V79h12v39z"/>
-    <path class="ochre" d="M364 79h4v39h-4z"/>
-    <path class="tile" d="M362 80v-2q4-2 4-7l3-4 .6-9h.8l.6 9 3 4q0 5 4 7v2z"/>
-    <path class="shade" d="M362 80v-2q4-2 4-7l3-4 1-9v11q-2 2-2 11z"/>
-    <path class="windows" d="M369 90v-5a2.5 2.5 0 0 1 5 0v5zM365 90v-5q1-4 2 0v5z"/>
-    <path class="stucco" d="M362 79h16v2h-16zM362 91h16v2h-16zM365 71h10v1h-10z"/>
-    <path class="tile" d="M363 93h14v1.5h-14zM363 99h14v1h-14z"/>
-    <circle class="tile" cx="370" cy="66" r="1.6"/>
+          <g fill="url(#paint-grove)">
+            <use xlink:href="#cypress" transform="translate(340 134) scale(.95 1.2)"/>
+            <use xlink:href="#cypress" transform="translate(347 125) scale(.7 .8)"/>
+            <use xlink:href="#cypress" transform="translate(396 125)"/>
+            <use xlink:href="#cypress" transform="translate(402 125) scale(.65 .73)"/>
+          </g>
+          <use xlink:href="#villa" fill="url(#paint-stucco)" transform="translate(348 110)"/>
+          <use xlink:href="#gable" fill="url(#paint-stucco)" transform="translate(371 106) scale(.85 1)"/>
+          <use xlink:href="#villa" fill="url(#paint-ochre)" transform="translate(384 117)"/>
+          <use xlink:href="#gable" fill="url(#paint-ochre)" transform="translate(314 131)"/>
+          <use xlink:href="#villa" fill="url(#paint-rose)" transform="translate(329 123) scale(.86 .95)"/>
+          <use xlink:href="#gable" fill="url(#paint-ochre)" transform="translate(348 130) scale(1.2 1)"/>
+          <use xlink:href="#villa" fill="url(#paint-stucco)" transform="translate(368 128) scale(.85 1.25)"/>
+          <use xlink:href="#gable" fill="url(#paint-rose)" transform="translate(401 128) scale(1.3 1.3)"/>
+          <use xlink:href="#villa" fill="url(#paint-stucco)" transform="translate(304 143) scale(1.1 .72)"/>
 
-    <g class="grove">
-      <use xlink:href="#cypress" transform="translate(340 134) scale(.95 1.2)"/>
-      <use xlink:href="#cypress" transform="translate(347 125) scale(.7 .8)"/>
-      <use xlink:href="#cypress" transform="translate(396 125)"/>
-      <use xlink:href="#cypress" transform="translate(402 125) scale(.65 .73)"/>
+          <g fill="url(#paint-grove)">
+            <use xlink:href="#cypress" transform="translate(746 130) scale(.85 1.1)"/>
+            <use xlink:href="#cypress" transform="translate(780 114) scale(.7 .9)"/>
+            <use xlink:href="#cypress" transform="translate(787 115) scale(1 1.35)"/>
+          </g>
+          <use xlink:href="#villa" fill="url(#paint-stucco)" transform="translate(778 100) scale(-1 1)"/>
+          <use xlink:href="#gable" fill="url(#paint-ochre)" transform="translate(775 109) scale(1.3 1.4)"/>
+          <use xlink:href="#villa" fill="url(#paint-rose)" transform="translate(761 116) scale(-1.2 1)"/>
+          <use xlink:href="#gable" fill="url(#paint-stucco)" transform="translate(712 127) scale(1.25 1.25)"/>
+          <use xlink:href="#villa" fill="url(#paint-stucco)" transform="translate(780 134) scale(-1.4 1)"/>
+          <use xlink:href="#gable" fill="url(#paint-rose)" transform="translate(775 125) scale(1.2 1.6)"/>
+
+          <g fill="url(#paint-grove)">
+            <use xlink:href="#cypress" transform="translate(341 161)"/>
+            <use xlink:href="#cypress" transform="translate(334 162) scale(.72 .77)"/>
+            <use xlink:href="#cypress" transform="translate(393 162) scale(1.35 1.46)"/>
+            <use xlink:href="#cypress" transform="translate(403 161) scale(.98 1.08)"/>
+            <use xlink:href="#cypress" transform="translate(738 165) scale(1.2 1.36)"/>
+            <use xlink:href="#cypress" transform="translate(728 164) scale(.76 .86)"/>
+            <use xlink:href="#cypress" transform="translate(790 162) scale(1.4 1.5)"/>
+            <path d="M282 143Q310 158 326 148q5-3 9-2 7-7 15-2 12-2 17 7 9-1 17-6 12-7 23 1 9-6 28-4q41 23 138 20 78-1 119-11q11-7 20-2 9-5 19 1 5-4 12-2 10-8 19-4 9-7 18-3 8-10 20-9q14-6 23 3 13-3 21 7 7-4 16 1V165H282Z"/>
+          </g>
+        </g>
+        <use xlink:href="#village-tile" x="-576"/><use xlink:href="#village-tile" x="576"/><use xlink:href="#village-tile" x="1152"/>
+      </g>
     </g>
-    <use xlink:href="#villa" class="stucco" transform="translate(348 110)"/>
-    <use xlink:href="#gable" class="stucco" transform="translate(371 106) scale(.85 1)"/>
-    <use xlink:href="#villa" class="ochre" transform="translate(384 117)"/>
-    <use xlink:href="#gable" class="ochre" transform="translate(314 131)"/>
-    <use xlink:href="#villa" class="rose" transform="translate(329 123) scale(.86 .95)"/>
-    <use xlink:href="#gable" class="ochre" transform="translate(348 130) scale(1.2 1)"/>
-    <use xlink:href="#villa" class="stucco" transform="translate(368 128) scale(.85 1.25)"/>
-    <use xlink:href="#gable" class="rose" transform="translate(401 128) scale(1.3 1.3)"/>
-    <use xlink:href="#villa" class="stucco" transform="translate(304 143) scale(1.1 .72)"/>
 
-    <g class="grove">
-      <use xlink:href="#cypress" transform="translate(746 130) scale(.85 1.1)"/>
-      <use xlink:href="#cypress" transform="translate(780 114) scale(.7 .9)"/>
-      <use xlink:href="#cypress" transform="translate(787 115) scale(1 1.35)"/>
+    <g class="wire">
+      <g class="spans">
+        <use xlink:href="#span" x="4"/>
+        <use xlink:href="#span" x="388"/>
+        <use xlink:href="#span" x="772"/>
+        <use xlink:href="#span" x="1156"/>
+      </g>
+      <path stroke="currentColor" stroke-width="1.3" d="M0 38h800"/>
     </g>
-    <use xlink:href="#villa" class="stucco" transform="translate(778 100) scale(-1 1)"/>
-    <use xlink:href="#gable" class="ochre" transform="translate(775 109) scale(1.3 1.4)"/>
-    <use xlink:href="#villa" class="rose" transform="translate(761 116) scale(-1.2 1)"/>
-    <use xlink:href="#gable" class="stucco" transform="translate(712 127) scale(1.25 1.25)"/>
-    <use xlink:href="#villa" class="stucco" transform="translate(780 134) scale(-1.4 1)"/>
-    <use xlink:href="#gable" class="rose" transform="translate(775 125) scale(1.2 1.6)"/>
-
-    <g class="grove">
-      <use xlink:href="#cypress" transform="translate(341 161)"/>
-      <use xlink:href="#cypress" transform="translate(334 162) scale(.72 .77)"/>
-      <use xlink:href="#cypress" transform="translate(393 162) scale(1.35 1.46)"/>
-      <use xlink:href="#cypress" transform="translate(403 161) scale(.98 1.08)"/>
-      <use xlink:href="#cypress" transform="translate(738 165) scale(1.2 1.36)"/>
-      <use xlink:href="#cypress" transform="translate(728 164) scale(.76 .86)"/>
-      <use xlink:href="#cypress" transform="translate(790 162) scale(1.4 1.5)"/>
-      <path d="M282 162Q310 158 326 148q5-3 9-2 7-7 15-2 12-2 17 7 9-1 17-6 12-7 23 1 9-6 28-4q41 23 138 20 78-1 119-11q11-7 20-2 9-5 19 1 5-4 12-2 10-8 19-4 9-7 18-3 8-10 20-9v33H282Z"/>
+    <g class="bridge">
+      <path fill="currentColor" d="M0 163h800v12H0z"/>
+      <path stroke="#fcce91" opacity=".75" d="M0 166h800"/>
+      <path stroke="#091d24" stroke-width="3" d="M0 170h800"/>
+      <g class="spans">
+        <use xlink:href="#viaduct"/><use xlink:href="#viaduct" x="384"/>
+        <use xlink:href="#viaduct" x="768"/><use xlink:href="#viaduct" x="1152"/>
+      </g>
     </g>
-  </g>
-
-  <g class="wire">
-    <g class="spans">
-      <use xlink:href="#span" x="4"/>
-      <use xlink:href="#span" x="388"/>
-      <use xlink:href="#span" x="772"/>
-      <use xlink:href="#span" x="1156"/>
-    </g>
-    <path stroke="currentColor" stroke-width="1.3" d="M0 38h800"/>
-  </g>
-  <g class="bridge">
-    <path fill="currentColor" d="M0 163h800v12H0z"/>
-    <path stroke="#fcce91" opacity=".75" d="M0 166h800"/>
-    <path stroke="#091d24" stroke-width="3" d="M0 170h800"/>
-    <g class="spans">
-      <use xlink:href="#viaduct"/><use xlink:href="#viaduct" x="384"/>
-      <use xlink:href="#viaduct" x="768"/><use xlink:href="#viaduct" x="1152"/>
-    </g>
-  </g>
-  <rect width="800" height="200" fill="url(#haze)"/>
-  <g class="car" fill="#142c30" stroke-linejoin="round">
+    <rect width="800" height="200" fill="url(#haze)"/>
+    <g class="car" fill="#142c30" stroke-linejoin="round">
       <defs>
         <linearGradient id="car-glass" x2="0" y2="1">
-          <stop stop-color="#ffb853"/><stop offset="1" stop-color="#ffe7a8"/>
+          <stop class="glass"/><stop class="saloon" offset="1"/>
         </linearGradient>
         <linearGradient id="car-lacquer" x2="0" y2="1">
           <stop stop-color="#b53422"/><stop offset=".25" stop-color="#dd4729"/>
@@ -252,9 +490,9 @@
       </defs>
 
       <!-- Collector, porcelain insulators and roof vents -->
-      <g fill="none" stroke="#9bb6b6" stroke-width="2" stroke-linecap="round">
+      <g class="collector" fill="none" stroke-width="2" stroke-linecap="round">
         <path d="M532 67l-25-14 25-13 25 13-25 14Z"/>
-        <path d="M523 67l25-14-24-13m16 0-24 13 25 14M507 53h9m32 0h9" stroke="#638385" stroke-width="1.2"/>
+        <path d="M523 67l25-14-24-13m16 0-24 13 25 14M507 53h9m32 0h9" class="brace" stroke-width="1.2"/>
         <path d="M514 42l5-3h26l5 3M525 39h14M508 67h48"/>
       </g>
       <circle cx="507" cy="53" r="1.7"/><circle cx="557" cy="53" r="1.7"/>
@@ -340,7 +578,8 @@
       <circle cx="695" cy="131" r="5.5" fill="#ffb52f"/>
       <circle cx="695" cy="131" r="4" fill="#fff8bd"/>
       <circle cx="696" cy="130" r="2.4" fill="#fffef0"/>
-      <circle cx="695" cy="131" r="26" fill="url(#lamp)"/>
+      <circle cx="695" cy="131" r="14" fill="url(#lamp)" opacity=".38"/>
+      <circle class="beam" cx="695" cy="131" r="26" fill="url(#lamp)"/>
     </g>
   </g>
 
