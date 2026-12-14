@@ -194,6 +194,24 @@ Restore into a separate, empty location. Before connecting the app, isolate outg
 
 For a running SQLite database, use a [SQLite backup method](https://sqlite.org/backup.html) such as `VACUUM INTO` with a fresh destination. Copying only a live `.sqlite3` file can lose committed data. A database snapshot does not include uploaded files.
 
+#### Retry an accepted reply after a restore
+
+Run this [blog exercise](blog/testdata/pressure/restore_test.go) from the repository root. It creates disposable data, stops the first server and opens a second one without scheduled work or mail delivery. SQLite uses a `VACUUM INTO` copy. Set the [PostgreSQL test URL](#checks) to repeat with a reopened private schema. That exercises the restored state without transferring a PostgreSQL backup.
+
+```sh
+go run ./internal/check restoreguest
+```
+
+Expect the check to pass only after it demonstrates all three outcomes.
+
+1. Every app migration is recorded. Without the unique index on the [reply key](blog/app/models/reply_receipt.go), both an old submission and a new one return HTTP 500. Neither saves anything.
+2. With the index restored, the earlier form redirects without another reply. Sending the new form twice adds one reply, one receipt and one queued notification. The earlier mail, job and schedule stay in place.
+3. Remove only the receipt for the new form. The index still works. The same form creates a second reply and a second notification.
+
+For a recovery rehearsal, keep a known synthetic submission and its expected result outside the backup. Compare the restored records **before** writing. If a receipt is missing, stop and reconcile it with accepted replies and pending or delivered mail. Retrying can duplicate both. [A fresh submission alone passed](DECISIONS.md#d156-retry-a-form-accepted-before-the-backup) even with all earlier receipts missing.
+
+Use a separate throwaway copy for writes. Rehearse the earlier submission and a new one. Check the page, saved rows and which messages the worker could claim. Discard that copy, including its new mail. This exercise cannot verify a live site, its entire backup or delivery.
+
 #### When the backup is older than the live site
 
 Rehearse on an isolated host with no public traffic or delivery. Keep the old address [in maintenance](#keep-a-guest-reply-during-maintenance) or offline. Do not redirect it to an earlier snapshot. Record numbers, discussion revisions, account state and pending jobs can go backwards. A new process alone cannot tell which operations were accepted after the backup.
@@ -1405,6 +1423,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go) and [check its digest](internal/check/scheduled.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
+| `restoreguest` | [Retry a reply on a disposable copy](#retry-an-accepted-reply-after-a-restore). Run separately to see what a missing index or receipt can do even with every migration recorded. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Download on a second copy](#read-an-upload-through-a-second-copy) before and after the uploader stops. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
 | `cache` | Compare [memory and SQL](internal/check/cache.go) with warm and cold reads. Verify live snapshots, rollback, privacy, fresh uploads, restart and [delivery across two copies](#keep-a-discussion-current-on-two-servers). |

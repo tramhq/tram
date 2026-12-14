@@ -80,6 +80,8 @@ func run() error {
 			err = growth(ctx)
 		case "related":
 			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, growRelated)
+		case "restoreguest":
+			err = inBlog(ctx, pressure("TestRestoredReply"))
 		case "pressure":
 			err = inBlog(ctx, pressure("TestReplyPressure"))
 		case "backfill":
