@@ -31,6 +31,41 @@ func TestCommentStartupFailure(t *testing.T) {
 	}
 }
 
+func TestBrowserExpiredStartup(t *testing.T) {
+	t.Setenv("CHROME_BIN", filepath.Join(t.TempDir(), "private-executable"))
+	ctx, cancel := context.WithDeadline(t.Context(), time.Time{})
+	defer cancel()
+	err := withBrowser(ctx, func(context.Context) error {
+		t.Fatal("unexpected navigation")
+		return nil
+	})
+	if errors.Unwrap(err) != context.DeadlineExceeded {
+		t.Fatal("expected only the deadline cause")
+	}
+	rest, prefix := strings.CutPrefix(err.Error(), "starting Chrome (browser connection not established) after ")
+	elapsed, suffix := strings.CutSuffix(rest, ": context deadline exceeded")
+	if _, err := time.ParseDuration(elapsed); !prefix || !suffix || err != nil {
+		t.Fatal("expected only the startup step, duration and deadline")
+	}
+}
+
+func TestBrowserStartupDeadline(t *testing.T) {
+	err := fmt.Errorf("private browser output: %w", context.DeadlineExceeded)
+	c := new(chromedp.Context)
+	check := func(want string) {
+		t.Helper()
+		if got := browserStartupStep(c, err); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	check("starting Chrome (browser connection not established)")
+	c.Browser = new(chromedp.Browser)
+	check("starting Chrome (browser connected, finding or attaching tab)")
+	c.Target = new(chromedp.Target)
+	check("starting Chrome (tab attached, setting up tab)")
+}
+
 func TestBrowserStepFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
