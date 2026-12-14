@@ -2578,6 +2578,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Fields saved by the scaffold](REFERENCE.md#check-what-the-scaffold-saved) | 515 / 527 | 603 / 612 | 553 / 555 | 628 / 631 | 443 / 454 | 448 / 457 | 3.914 s |
 | [Two writers and a saved list](REFERENCE.md#notice-a-save-from-another-device) | 516 / 535 | 598 / 604 | 548 / 587 | 631 / 638 | 447 / 449 | 453 / 460 | 3.729 s |
 | [A correction during a MySQL save](internal/check/testdata/mysql/#read-a-saved-title-during-a-rails-correction) | 526 / 527 | 619 / 621 | 569 / 577 | 621 / 636 | 455 / 469 | 449 / 466 | 3.790 s |
+| [Return to a saved search](REFERENCE.md#keep-a-saved-list-open) | 521 / 534 | 615 / 630 | 555 / 571 | 615 / 632 | 443 / 463 | 469 / 504 | 3.789 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

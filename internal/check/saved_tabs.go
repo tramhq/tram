@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -34,7 +35,7 @@ func savedOnTwoCopies(ctx context.Context, writer *server, binary, database, pas
 		pending.Store(d)
 		return d
 	}
-	var navigations atomic.Int32
+	var navigations, reads atomic.Int32
 	proxy := httptest.NewServer(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			target := writer
@@ -45,6 +46,8 @@ func savedOnTwoCopies(ctx context.Context, writer *server, binary, database, pas
 				r.Out.Header.Set("Accept-Encoding", "identity")
 				if r.In.Header.Get("Sec-Fetch-Dest") == "document" {
 					navigations.Add(1)
+				} else {
+					reads.Add(1)
 				}
 			}
 			r.Out.URL.Scheme = "http"
@@ -75,7 +78,7 @@ func savedOnTwoCopies(ctx context.Context, writer *server, binary, database, pas
 	})
 	defer proxy.Close()
 	if err := withBrowser(ctx, func(tab context.Context) error {
-		return savedPosts(tab, &server{url: proxy.URL}, password, email, next, latest, hold)
+		return savedPosts(tab, &server{url: proxy.URL}, password, email, next, latest, hold, reads.Load)
 	}); err != nil {
 		return err
 	}
@@ -114,8 +117,6 @@ func startSavedSearch(tab context.Context, address string) error {
 	}
 	ok, err := chromedp.Run(tab, chromedp.Evaluate[bool](`(() => {
 		window.savedURL = location.href
-		window.savedReads = () => performance.getEntriesByName(savedURL, "resource").length
-		window.reads = savedReads()
 		document.activeElement.setSelectionRange(2, 8, "backward")
 		return document.body.innerText.includes("No matching posts.")
 	})()`))
@@ -140,15 +141,113 @@ func checkSavedSearch(tab context.Context, email, title string) error {
 	}
 	ok, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
 		const q = document.activeElement
-		if (location.href !== window.savedURL || savedReads() <= window.reads) return false
-		window.reads = savedReads()
-		return document.body.innerText.includes("Signed in as " + %q) &&
+		return location.href === window.savedURL && document.body.innerText.includes("Signed in as " + %q) &&
 			document.querySelector('input[name=replies]')?.value === "open" &&
 			q.matches("input[name=q]") && q.value === "unfinished query" &&
 			q.selectionStart === 2 && q.selectionEnd === 8 && q.selectionDirection === "backward"
 	})()`, email)))
 	if err != nil || !ok {
 		return browserFailure(tab, "expected a fresh read of the saved URL with account, filters, focused edit and backward selection intact")
+	}
+	return nil
+}
+
+// A separate client can save to this account without sending a browser hint.
+// Open a tab in the same window. A new Chrome window can leave both visible.
+func returnToSavedSearch(tab context.Context, s *server, email, password, post, title string, hold func(string) *delayedList, reads func() int32) error {
+	other, err := login(tab, s, email, password)
+	if err != nil {
+		return browserFailure(tab, "signing in to save outside the browser")
+	}
+	path := post + "/saves"
+	token, err := other.formToken(tab, path)
+	if err != nil {
+		return err
+	}
+	switchTab := func(hidden bool) error {
+		wait, cancel := context.WithTimeout(tab, 4*time.Second)
+		defer cancel()
+		ok, err := chromedp.Run(wait, chromedp.Evaluate[bool](fmt.Sprintf(`new Promise(resolve => {
+			const hide = %t
+			if (document.hidden === hide) return resolve(false)
+			document.addEventListener("visibilitychange", event => {
+				resolve(event.isTrusted && document.hidden === hide)
+			}, {once: true})
+			if (hide) window.away = window.open("about:blank", "_blank")
+			else away.close()
+		})`, hidden), chromedp.EvalAwaitPromise))
+		if err != nil || !ok {
+			return browserFailure(tab, fmt.Sprintf("expected the saved search to switch to hidden=%t", hidden))
+		}
+		return nil
+	}
+	changeAndReturn := func(saved string) error {
+		if _, err := other.post(tab, path, url.Values{"_csrf": {token}, "saved": {saved}}); err != nil {
+			return err
+		}
+		return switchTab(false)
+	}
+	if n := reads(); n != 2 {
+		return fmt.Errorf("expected two filtered reads for the save and removal hints, got %d", n)
+	}
+	if err := switchTab(true); err != nil {
+		return err
+	}
+	if err := changeAndReturn("true"); err != nil {
+		return err
+	}
+	if err := checkSavedSearch(tab, email, title); err != nil {
+		return fmt.Errorf("returning to the saved search after an independent save: %w", err)
+	}
+	if n := reads(); n != 3 {
+		return fmt.Errorf("expected one more filtered read on return, got %d total", n)
+	}
+
+	// Simulate a cached history restoration while the tab is still hidden.
+	// The visibility transitions are real. Hold the restored list across removal.
+	if err := switchTab(true); err != nil {
+		return err
+	}
+	restore := hold("restore")
+	defer restore.release()
+	const hide = `dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true}))`
+	const show = `dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}))`
+	if _, err := chromedp.Run(tab, chromedp.Evaluate[bool](hide+"\n"+show)); err != nil {
+		return browserFailure(tab, "simulating a restored saved search")
+	}
+	if err := restore.wait(tab, email, post); err != nil {
+		return err
+	}
+	if err := changeAndReturn("false"); err != nil {
+		return err
+	}
+	if err := checkSavedRemoval(tab, restore, email, "unfinished query"); err != nil {
+		return err
+	}
+	if n := reads(); n != 5 {
+		return fmt.Errorf("expected two more filtered reads for history and return, got %d total", n)
+	}
+
+	// On a foreground Back, Chrome makes the tab visible before pageshow.
+	// Only pageshow should read. Wait for the results it replaces.
+	if _, err := chromedp.Run(tab, chromedp.Evaluate[bool](hide)); err != nil {
+		return browserFailure(tab, "hiding the saved page before Back")
+	}
+	if err := switchTab(true); err != nil {
+		return err
+	}
+	if err := switchTab(false); err != nil {
+		return err
+	}
+	if _, err := chromedp.Run(tab, chromedp.Evaluate[bool](`window.beforeBack = document.getElementById("saved-results")
+	`+show)); err != nil {
+		return browserFailure(tab, "restoring the visible saved page")
+	}
+	if _, err := chromedp.Run(tab, chromedp.Poll[bool](`!beforeBack.isConnected`, chromedp.WithPollingTimeout(4*time.Second))); err != nil {
+		return browserFailure(tab, "expected the restored page to replace its results")
+	}
+	if n := reads(); n != 6 {
+		return fmt.Errorf("expected just one more filtered read on foreground Back, got %d total", n)
 	}
 	return nil
 }
@@ -183,35 +282,35 @@ func checkPreviousReaderGone(tab context.Context, email string) error {
 	}
 }
 
-// The returning reader removed the only match before the sign-in read finished.
+// The reader removed the only match before an earlier read finished.
 // Wait for that response to reach Chrome before checking the title stays gone.
-func checkRemovalDuringLogin(tab context.Context, login *delayedList) error {
+func checkSavedRemoval(tab context.Context, delayed *delayedList, email, query string) error {
 	empty := fmt.Sprintf(`location.href === window.savedURL &&
 		document.body.innerText.includes("Signed in as " + %q) &&
 		document.querySelector("input[name=q]")?.value === %q &&
-		!document.querySelector("article") && document.body.innerText.includes("No matching posts.")`, authorEmail, searchTerm)
+		!document.querySelector("article") && document.body.innerText.includes("No matching posts.")`, email, query)
 	if _, err := chromedp.Run(tab, chromedp.Poll[bool](empty, chromedp.WithPollingTimeout(4*time.Second))); err != nil {
-		return browserFailure(tab, "removal did not reach the returning reader while the sign-in response was delayed")
+		return browserFailure(tab, "removal did not reach the returning reader while a list response was delayed")
 	}
 	// A superseded read may discard the body. Watch for its tagged headers.
 	pending, received := context.WithCancel(tab)
 	defer received()
 	if err := chromedp.Listen(pending, func(event any) {
-		if e, ok := event.(*network.EventResponseReceived); ok && e.Response.Headers["X-Tram-Check"] == login.label {
+		if e, ok := event.(*network.EventResponseReceived); ok && e.Response.Headers["X-Tram-Check"] == delayed.label {
 			received()
 		}
 	}); err != nil {
-		return browserFailure(tab, "watching the delayed sign-in response")
+		return browserFailure(tab, "watching the delayed list response")
 	}
-	login.release()
+	delayed.release()
 	select {
 	case <-pending.Done():
 	case <-time.After(4 * time.Second):
-		return browserFailure(tab, "expected Chrome to receive the delayed sign-in response")
+		return browserFailure(tab, "expected Chrome to receive the delayed list response")
 	}
 	shown := `new Promise(resolve => requestAnimationFrame(() => resolve(` + empty + `)))`
 	if ok, err := chromedp.Run(tab, chromedp.Evaluate[bool](shown, chromedp.EvalAwaitPromise)); err != nil || !ok {
-		return browserFailure(tab, "delayed sign-in response replaced the returning reader's empty search")
+		return browserFailure(tab, "delayed list response replaced the returning reader's empty search")
 	}
 	return nil
 }

@@ -10,7 +10,7 @@ import (
 
 // Both readers save the same post. Removing it from the second reader's
 // list must leave it in the first reader's list.
-func savedPosts(tab context.Context, s *server, password, email, next, latest string, hold func(string) *delayedList) error {
+func savedPosts(tab context.Context, s *server, password, email, next, latest string, hold func(string) *delayedList, reads func() int32) error {
 	const title = searchTerm + " part 0"
 	if err := loginInChrome(tab, s, password); err != nil {
 		return browserFailure(tab, "signing in to save a post")
@@ -133,6 +133,10 @@ func savedPosts(tab context.Context, s *server, password, email, next, latest st
 		return err
 	}
 
+	if err := returnToSavedSearch(reader, s, email, next, post, title, hold, reads); err != nil {
+		return err
+	}
+
 	// The late response contains a different title, saved only by this reader.
 	if err := chromedp.Do(tab, chromedp.Navigate(s.url+latest)); err != nil {
 		return browserFailure(tab, "opening the latest post")
@@ -177,7 +181,7 @@ func savedPosts(tab context.Context, s *server, password, email, next, latest st
 	if err := change("Remove from saved posts", authorEmail, 0, post, title); err != nil {
 		return err
 	}
-	if err := checkRemovalDuringLogin(reader, login); err != nil {
+	if err := checkSavedRemoval(reader, login, authorEmail, searchTerm); err != nil {
 		return err
 	}
 	// Leave a saved title in the history entry visited by Back.
