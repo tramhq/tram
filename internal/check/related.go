@@ -65,8 +65,8 @@ func growRelated(ctx context.Context, parent, tram string, n int) error {
 		}
 		delta := growthChanges(before, edited, controllerEdit.file, viewEdit.file, "app/views/posts/index_gen.go")
 
-		// Warm the focused test after the heading edits. Only the shared
-		// comment view changes between here and the next test run.
+		// Warm the focused test after the heading edits. The temporary test
+		// is gone before the next run, leaving just the shared view edit.
 		test, relation := "TestCreateBookmark", "same parent"
 		if n > 4 {
 			test, relation = "TestCreateBookmark01", "unrelated parent"
@@ -173,11 +173,8 @@ func checkCommentSaves(ctx context.Context, dir string, s *server, log string) (
 	if err != nil {
 		return err
 	}
-	fmt.Println("tram dev save to parent HTTP:", commentButton.file)
 	var totals []time.Duration
-	defer func() { err = errors.Join(commentButton.report(totals), err) }()
-	for i := range 5 {
-		changed, want := commentButton.change(original)
+	measure := func(file string, changed []byte, want string) error {
 		save := time.Now()
 		if err := os.WriteFile(file, changed, 0644); err != nil {
 			return err
@@ -187,8 +184,9 @@ func checkCommentSaves(ctx context.Context, dir string, s *server, log string) (
 			return err
 		}
 		end := time.Now()
-		totals = append(totals, end.Sub(save))
-		fmt.Printf("  %d: %v\n", i+1, totals[i].Round(time.Millisecond))
+		elapsed := end.Sub(save)
+		totals = append(totals, elapsed)
+		fmt.Printf("  %d: %v\n", len(totals), elapsed.Round(time.Millisecond))
 		if detail := slowLiveSave(log, save, written, end); detail != "" {
 			fmt.Println(detail)
 		}
@@ -200,6 +198,75 @@ func checkCommentSaves(ctx context.Context, dir string, s *server, log string) (
 				return err
 			}
 		}
+		return nil
+	}
+
+	fmt.Println("tram dev save to parent HTTP:", commentButton.file)
+	var lastGood string
+	for range 5 {
+		changed, want := commentButton.change(original)
+		if err := measure(file, changed, want); err != nil {
+			return errors.Join(commentButton.report(totals), err)
+		}
+		lastGood = want
+	}
+	timing := commentButton.report(totals)
+	totals = nil
+
+	// Leave a sixth label pending. Only the test file may change after
+	// the failed build, until the new label reaches both pages.
+	repair := edit{file: "app/views/comments/repair_test.go"}
+	defer func() { err = errors.Join(timing, repair.report(totals), err) }()
+	test := filepath.Join(dir, repair.file)
+	if err := os.WriteFile(test, nil, 0644); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.Remove(test)) }()
+	changed, want := commentButton.change(original)
+	if err := os.WriteFile(file, changed, 0644); err != nil {
+		return err
+	}
+	if err := awaitBrokenTest(ctx, log, filepath.Base(test)); err != nil {
+		return err
+	}
+	if err := s.get(ctx, post, lastGood); err != nil {
+		return fmt.Errorf("last good post with broken test: %w", err)
+	}
+	fmt.Println("tram dev test repair to parent HTTP:", repair.file)
+	if err := measure(test, []byte("package comments\n"), want); err != nil {
+		return fmt.Errorf("after repairing only %s: %w", repair.file, err)
 	}
 	return nil
+}
+
+func awaitBrokenTest(ctx context.Context, log, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		output, err := os.ReadFile(log)
+		if err != nil {
+			return err
+		}
+		if brokenTestReported(output, name) {
+			// Let the watcher return to idle before saving the fix.
+			select {
+			case <-time.After(time.Second):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for a build failure on %s: %w", name, ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func brokenTestReported(output []byte, name string) bool {
+	_, diagnostic, found := bytes.Cut(output, []byte(name+":"))
+	line, rest, _ := bytes.Cut(diagnostic, []byte("\n"))
+	return found && bytes.Contains(line, []byte("expected 'package'")) &&
+		bytes.Contains(rest, []byte("(waiting for an edit)"))
 }

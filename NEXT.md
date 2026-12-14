@@ -4,28 +4,26 @@
 
 | Where we are | What a developer can show |
 | --- | --- |
-| New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a [pinned CLI](REFERENCE.md#run-a-command-from-a-subdirectory), [wait for an invoice](REFERENCE.md#wait-for-an-invoice-to-appear), [show a count](REFERENCE.md#show-how-many-comments-are-on-this-page), [save twice while Go builds](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
+| New app | [Create a blog](REFERENCE.md#start-from-an-empty-directory) with a [pinned CLI](REFERENCE.md#run-a-command-from-a-subdirectory), [wait for an invoice](REFERENCE.md#wait-for-an-invoice-to-appear), [show a count](REFERENCE.md#show-how-many-comments-are-on-this-page), [repair a test while the app runs](REFERENCE.md#save-and-refresh) and [find an action](REFERENCE.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Find an old order](REFERENCE.md#look-up-an-old-order), [count calls](REFERENCE.md#count-sql-calls-on-a-page) and [check work per page](REFERENCE.md#check-a-private-list-as-other-accounts-grow) on a saved list, [keep it open across two tabs](REFERENCE.md#keep-a-saved-list-open), [merge migrations](REFERENCE.md#check-merged-migrations), [upgrade generated models](REFERENCE.md#upgrade-generated-models) and [test one job](REFERENCE.md#test-a-job-without-building-the-web-pages) during an unrelated edit. |
-| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. [Compare the idle cost](DEV_LOOP.md#leaving-a-large-app-open) between saves. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
+| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. [Compare the idle cost](DEV_LOOP.md#leaving-a-large-app-open) between saves. [Edit the shared form](REFERENCE.md#edit-a-post-with-three-child-collections) and [measure a test repair](DEV_LOOP.md#fixing-one-test-in-a-large-app). All 64 saves passed. In separate 128-resource trials a repair and a later view edit each exceeded one second. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep serving guests during a backfill](REFERENCE.md#keep-serving-guests-during-a-backfill). On two servers [follow a discussion](REFERENCE.md#keep-a-discussion-current-on-two-servers), [measure overlap](REFERENCE.md#count-sql-across-reading-servers) and [read the same file](REFERENCE.md#read-an-upload-through-a-second-copy). [Read a cancellation](REFERENCE.md#read-a-cancellation-in-the-server-log) and [upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs). [Queue work for one post](REFERENCE.md#queue-work-for-one-post), [start a second worker](REFERENCE.md#start-another-copy-during-a-job) and [read while replies wait](REFERENCE.md#read-a-story-while-replies-wait). After a restore, [retry a reply](REFERENCE.md#retry-an-accepted-reply-after-a-restore) and [save a second story](REFERENCE.md#save-a-second-story-after-a-restore). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
 | MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [keep an invoice link](internal/check/testdata/mysql/#follow-a-rails-invoice-link-across-the-signed-limit), [save the next invoice](internal/check/testdata/mysql/#save-a-rails-invoice-and-hand-the-next-back) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Recover from a broken test file in the running app](#try-next). |
+| Next | [Stop before the next migration when a version disappears](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-In a new directory with the [matching CLI](REFERENCE.md#start-from-an-empty-directory), try
+From the repository root with `TRAM_TEST_POSTGRES_URL` unset, run
 
 ```sh
-tram new diary
-cd diary
-go tool tram dev
+go test -count=1 -v ./db -run '^TestMigrateChangedHistory$'
 ```
 
-At `/pages`, expect “Welcome to Tram”. Create an empty `noise_test.go` in the app root, then change the [welcome heading](internal/project/starter/app/views/pages/index.html). After Go reports the empty file, put `package main` in it and refresh. The [last good page](DECISIONS.md#d169-leave-a-large-app-open) can stay on screen until you restart.
+Expect a pass. In [this recovery test](db/migrate_test.go) version 03 disappears during step 02. Tram detects the missing record and leaves the old dump alone. [Step 04 still commits](DECISIONS.md#d126-use-the-checked-migration-history) before the error reaches the operator.
 
-Can the next refresh show the new heading without another source edit? Try a fix before the failed build returns, a file deletion and a blocked first startup. Keep ordinary test saves quiet and recheck [the cost in a large app](DEV_LOOP.md#leaving-a-large-app-open).
+Can Tram stop before running 04, preserve the saved post and finish after repair? Try the same failure on [disposable PostgreSQL](REFERENCE.md#checks). Check the cost with 1,000 versions. Keep the [single migration process](REFERENCE.md#check-merged-migrations) and the same database permissions.
 
 ## Which app goes where
 

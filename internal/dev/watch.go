@@ -143,6 +143,65 @@ func settledInputs(ctx context.Context, dir string, last snapshot) (snapshot, er
 	return now, err
 }
 
+// Go checks test package declarations even when it never compiles the
+// tests. Take these hints after generation, which can itself touch a
+// package directory. They must never stop an otherwise good build.
+type testFile struct {
+	before, pending fs.FileInfo
+}
+
+type testFiles map[string]testFile
+
+func (files testFiles) observe(ctx context.Context, dir string) {
+	source := os.DirFS(dir)
+	_ = walkSources(ctx, source, func(name string, entry fs.DirEntry) error {
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		parent := path.Dir(name)
+		if _, seen := files[parent]; !seen {
+			if info, err := fs.Stat(source, parent); err == nil {
+				files[parent] = testFile{before: info}
+			}
+		}
+		if _, seen := files[name]; !seen && strings.HasSuffix(name, "_test.go") {
+			if info, err := entry.Info(); err == nil {
+				files[name] = testFile{before: info, pending: info}
+			}
+		}
+		return nil
+	})
+}
+
+// Distinguish a test edit from a possible edit seen only in directory
+// metadata. A SQLite journal can also touch the directory on every build.
+func (files testFiles) changed(dir string) (test, directory, confirm bool) {
+	for name, file := range files {
+		after, err := os.Lstat(filepath.Join(dir, name))
+		if file.before.IsDir() {
+			delete(files, name)
+			directory = directory || err != nil || !sameTestInput(file.before, after)
+			continue
+		}
+		// Don't retry on every write to a busy test. Confirm just this
+		// file on the next pass, without delaying other repairs.
+		if err != nil {
+			// Two consecutive missing observations confirm a deletion.
+			if file.pending == nil {
+				return true, false, false
+			}
+			confirm = true
+		} else if !sameTestInput(file.before, after) {
+			if file.pending != nil && sameTestInput(file.pending, after) {
+				return true, false, false
+			}
+			confirm = true
+		}
+		files[name] = testFile{before: file.before, pending: after}
+	}
+	return false, directory, confirm
+}
+
 func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer, open func(context.Context, string) sourceEvents) {
 	changes := open(ctx, dir)
 	defer changes.stop()
@@ -151,6 +210,7 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer,
 	var env builder
 	defer os.RemoveAll(filepath.Join(work, ".src"))
 	var last snapshot
+	var retriedDirectory bool
 	var readError string
 	var previewShown bool
 	var exited <-chan error
@@ -162,6 +222,11 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer,
 	}()
 	first := proxy.firstBuild
 	for {
+		previous := last
+		test, directory, confirm := env.failedTests.changed(dir)
+		if test || directory && !retriedDirectory {
+			last = nil
+		}
 		now, err := settledInputs(ctx, dir, last)
 		// Check promptly after a build too. A save may have landed during startup.
 		dirty := err != nil || last == nil || !last.sameContents(now)
@@ -176,6 +241,7 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer,
 			// during the build will cause another pass, even on failure.
 			last, readError = now, ""
 			next, err := env.build(ctx, dir, work, proxy.public, log, &removals, now)
+			retriedDirectory = directory && previous.sameContents(now)
 			if err == errSuperseded {
 				// Settle again even after an undo. The first GET keeps waiting
 				// and a running app stays in place until a build finishes.
@@ -200,8 +266,8 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer,
 			close(first)
 			first = nil
 		}
-		// Notifications only bring the next comparison forward. Check at
-		// least every five ticks for lost events and writes via other links.
+		// Events can advance a scan and restart confirmation for one test.
+		// Scan at least every five ticks for missed events and hard-link writes.
 		var refresh bool
 	wait:
 		for ticks := 0; ; {
@@ -220,7 +286,7 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer,
 					changes.stop()
 					break wait
 				}
-				wake, reset := changes.changed(dir, event)
+				wake, reset := changes.changed(dir, event, env.failedTests)
 				dirty = dirty || wake
 				refresh = refresh || reset
 			case <-changes.errors:
@@ -228,7 +294,8 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer,
 				break wait
 			case <-tick.C:
 				ticks++
-				if changes.events == nil || dirty || ticks >= 5 {
+				// Confirm a test repair on the next tick, even without a second event.
+				if changes.events == nil || dirty || confirm || ticks >= 5 {
 					break wait
 				}
 			}

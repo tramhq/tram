@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -116,5 +117,68 @@ func TestGenerationWithUnwatchedInputs(t *testing.T) {
 	var env builder
 	if err := env.generate(t.Context(), dir, sources); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWatchTestPackageRepair(t *testing.T) {
+	dir := t.TempDir()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(dir, "page_test.go")
+	stamp := time.Unix(1700000000, 0)
+	check(os.WriteFile(file, []byte("package typo"), 0600))
+	check(os.Chtimes(file, stamp, stamp))
+	check(os.Chtimes(dir, stamp, stamp))
+	first := testFiles{}
+	first.observe(t.Context(), dir)
+	// The empty file was only there while Go was running.
+	transient := filepath.Join(dir, "empty_test.go")
+	check(os.WriteFile(transient, nil, 0600))
+	check(os.Remove(transient))
+	if edit, hint, _ := first.changed(dir); edit || !hint {
+		t.Fatal("missed temporary test")
+	}
+	check(os.Chtimes(dir, stamp, stamp))
+	retry := testFiles{}
+	retry.observe(t.Context(), dir)
+	check(os.WriteFile(filepath.Join(dir, "journal"), nil, 0600))
+	if edit, hint, _ := retry.changed(dir); edit || !hint {
+		t.Fatal("directory activity mistaken for a test edit")
+	}
+	if edit, hint, _ := retry.changed(dir); edit || hint {
+		t.Fatal("directory activity repeated without another edit")
+	}
+	// The final save preserves size, inode and modification time. Give
+	// the prior observation an earlier change time even on a coarse clock.
+	prior := retry[filepath.Base(file)].before
+	if prior == nil {
+		t.Fatal("stopped watching tests after the directory retry")
+	}
+	prior.Sys().(*syscall.Stat_t).Ctim.Sec--
+	for _, code := range []string{"package editing", "package page"} {
+		check(os.WriteFile(file, []byte(code), 0600))
+		check(os.Chtimes(file, stamp, stamp))
+		if edit, _, confirm := retry.changed(dir); edit || !confirm {
+			t.Fatal("expected another observation of the changing test before retrying")
+		}
+	}
+	if edit, _, _ := retry.changed(dir); !edit {
+		t.Fatal("missed in-place test repair")
+	}
+	// A second test arrives during the retry. Even without a directory
+	// hint its later repair must wake the app.
+	retry = testFiles{}
+	retry.observe(t.Context(), dir)
+	check(os.WriteFile(transient, nil, 0600))
+	retry.observe(t.Context(), dir)
+	retry.changed(dir)
+	check(os.WriteFile(transient, []byte("package page"), 0600))
+	retry.changed(dir)
+	if edit, _, _ := retry.changed(dir); !edit {
+		t.Fatal("missed repair to the second test")
 	}
 }
