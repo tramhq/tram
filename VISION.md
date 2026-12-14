@@ -19,6 +19,8 @@ Give teams with large, long-lived Rails applications a path to the same advantag
 ### The Core Promise
 Build, test, and deploy a full-stack web application—database, migrations, background jobs, mailers, file storage, real-time UI updates, and auth—as a **single static binary** with sub-second dev reloads.
 
+**Scale horizontally.** Start with one binary and one database. As traffic grows, a team should be able to run more copies of that same binary against a shared database that can handle the load, without redesigning the app. Keep extra services to a minimum. Make each copy earn its cost in useful work.
+
 ---
 
 ## 2. The Central Problem
@@ -160,8 +162,10 @@ Each invariant states a promise and the reason for it. The reason is the part to
 3. **The tools work when the app doesn't build.** Generated code and hand-written code fall out of step all the time: after a scaffold, after a migration, after a dropped column. The commands that bring them back in step never depend on the app compiling. After they run, anything still broken is a compile error in the user's own code, pointing at the line to fix.
    *Why:* if the command that fixes the build needs the build, the user is stuck. Rails never had this problem; a compiled framework has it every day.
 
-4. **Single-binary deployment by default.** HTTP routing, Turbo Streams/WebSockets, scheduled cron jobs, and the database-backed job queue run inside one Go binary using goroutines. External brokers (Redis, Sidekiq) are optional adapters, never V1 requirements.
-   *Why:* "copy one file to a server" is the deployment story. Anything that needs a second process, a C toolchain on the build machine, or a shared library at runtime breaks it.
+4. **Single-binary deployment by default. Horizontal scalability by design.** HTTP routing, Turbo Streams/WebSockets, scheduled cron jobs, and the database-backed job queue run inside one Go binary using goroutines. External brokers (Redis, Sidekiq) are optional adapters, never V1 requirements.
+   *Why:* "copy one file to a server" is the deployment story. For one copy, anything that needs a second process, a C toolchain on the build machine, or a shared library at runtime breaks it.
+
+   When a team chooses to add copies, requests and jobs may land on different machines. Show what must be shared and what can stay local. A file uploaded through one copy should be readable through another even when their local disks are separate. Before adding a dependency or complicating the default, reproduce the limit and compare the gain with the cost of running and recovering the app.
 
 5. **Idiomatic Go boundaries.** Every I/O call accepts `context.Context` and returns an explicit `error`. Never hide request state in goroutine-local hacks or panic for expected control flow (like 404s or validation failures).
    *Why:* a Go developer should be able to read and debug app code with the habits they already have. Hidden state and surprise panics are what make Go developers distrust frameworks.
@@ -308,6 +312,7 @@ Section 10 asks how quickly one person can start. This companion asks whether th
 * **Inherit it.** Give a fresh maintainer the app, its own tools and a feature request. Can they find the rule, change it and demonstrate the relevant failure and fix without the original author's explanation? Try this with people and with agents. Turn recurring points of confusion into checks of the app, tooling or documentation.
 * **Grow the codebase.** Repeat the same small change as unrelated features accumulate. Track what must be understood, regenerated, rebuilt and retested. Measure edit-to-response time separately from a cold build. Investigate unrelated files or packages that the change forces the maintainer to touch.
 * **Run it under pressure.** Exercise web requests and background work together. State the dataset, workload, environment and budgets before claiming capacity. Compare baseline, steady traffic, a burst and recovery from a failure. Check correctness, completed work, tail latency, queue delay and resource use. Examine how one busy customer affects others.
+* **Add a copy, then lose one.** Compare one copy with several on the same database. Measure completed work per second and the CPU, memory and database work it costs. Find where adding copies stops helping. Route successive requests to different copies and stop one mid-job. Check what users see and account for lost or repeated work. Claim support only for the operations and configurations proved.
 * **Evolve it in place.** Upgrade with existing data and active work. Show which operations can return to the previous version safely and what happens to changes already accepted. Prove recovery.
 * **Join it from Rails.** Move a feature while the old app keeps shipping. Prove the handoff in both directions. Then complete the move on disposable data, remove the temporary path and make the next change. Compare that work with the same change in a feature built directly in Tram.
 * **Keep MySQL.** Exercise both a native Tram application and a feature moving from Rails on existing MySQL data. Test the next change, an interrupted upgrade and recovery in each. On an actual Aurora MySQL cluster, verify what happens to active writes and pending work when the writer changes.
