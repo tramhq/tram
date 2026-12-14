@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -36,15 +37,29 @@ func (d *diagnostics) String() string {
 	return d.text.String()
 }
 
+func newWatchStarter(t *testing.T, parent string) string {
+	t.Helper()
+	if err := project.New(t.Context(), parent, "starter"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "starter")
+	// The watcher builds without cgo or -race, even under go test -race.
+	// Build the router and its dependencies before the live test timeout starts.
+	cmd := exec.CommandContext(t.Context(), "go", "build", "./internal/router")
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build starter router: %v\n%s", err, out)
+	}
+	return dir
+}
+
 func TestWatch(t *testing.T) {
 	t.Setenv("DATABASE_URL", ":memory:")
 	t.Setenv("_TRAM_DEV_LOCAL", "1")
 	parent := t.TempDir()
-	if err := project.New(t.Context(), parent, "starter"); err != nil {
-		t.Fatal(err)
-	}
+	staging := newWatchStarter(t, parent)
 	root := filepath.Join(parent, "moved")
-	staging := filepath.Join(parent, "starter")
 	main := filepath.Join(staging, "main.go")
 	src, err := os.ReadFile(main)
 	if err != nil {
@@ -67,7 +82,7 @@ func TestWatch(t *testing.T) {
 	work := t.TempDir()
 	go func() {
 		defer close(done)
-		watch(ctx, root, work, proxy, &log)
+		watch(ctx, root, work, proxy, &log, subscribe)
 	}()
 	defer func() {
 		stop()
@@ -333,7 +348,8 @@ func TestWatchCoalescesPartialSaves(t *testing.T) {
 		defer cancel()
 		var log diagnostics
 		proxy := newHandler(ctx, nil)
-		go watch(ctx, dir, work, proxy, &log)
+		// Keep the fake clock independent of kernel notifications.
+		go watch(ctx, dir, work, proxy, &log, func(context.Context, string) sourceEvents { return sourceEvents{} })
 		page := httptest.NewRecorder()
 		go proxy.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
 		advance(50 * time.Millisecond)
