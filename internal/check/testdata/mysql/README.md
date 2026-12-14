@@ -60,6 +60,24 @@ Only the last row matched the generated application on SQLite and PostgreSQL in 
 
 Now total the open invoices in cents using a signed `BIGINT` column. Require zero for an empty or fully paid account and exactly `9007199254740993` for one large invoice. Add a cent to `9223372036854775807` in a separate invoice. Expect the exact sum from MySQL and a range error in Go. In a [generator trial](../../../../DECISIONS.md#d154-choose-what-tram-must-maintain), wrapping `COALESCE(SUM(i.amount_cents), 0)` in `CAST(… AS SIGNED)` silently returned the previous total on MySQL 8.4.13. Converting through floating point also lost a cent on the large invoice.
 
+## Follow a Rails invoice link across the signed limit
+
+Use the [Rails and MySQL setup](#read-a-rails-post-during-two-corrections). From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestInvoiceLinks$' .
+```
+
+[Rails](invoice_links.rb) creates two fixtures in turn. Each has the same first 41 invoices for one account, including the largest signed ID. Both read back as `int64`. Before any larger ID exists, [the Go check](invoice_links_test.go) sees `BIGINT` on the ordinary table and `UNSIGNED BIGINT` on the second. Rails explicitly set that second type. Both use a single positive invoice number as the primary key.
+
+1. Let Rails add 21 larger IDs for that account. Starting the list at the largest signed ID silently leaves out all 21. Without the cap, scanning into `int64` must fail.
+2. Parse the decimal path as `uint64`. Ask for 21 rows from this account. Display 20. The first page ends at `9223372036854775809`. Start the next page strictly below that. It should begin with `9223372036854775808` and `9223372036854775807`.
+3. Follow the Rails links in Go, then again in Rails. Require the same account, ID, cents and status for every invoice, and 404 for the other account. The test supplies the current account separately. The database grants the Go reader only `SELECT`.
+
+**Try a wrong result with HTTP 200.** In a disposable copy of `invoiceReader`, replace the final `id=?` with `id=CAST(? AS UNSIGNED)` and pass `strconv.FormatUint(id, 10)` as the last argument to `QueryRowContext`. On MySQL 8.4.13, asking for `18446744073709551615` returned invoice `9223372036854775807` for 1,040 cents instead of 1,061. With plain `id=?` the decimal string and the Go integer both worked.
+
+See [D161](../../../../DECISIONS.md#d161-keep-the-original-invoice-number). This checks fixed data, a Go HTTP handler and Rails through Rack. It leaves the Rails schema and writes with Rails. It does not connect a generated Tram reader to MySQL or exercise Aurora.
+
 ## Publish while two jobs are running
 
 Use the [same Go and server setup](#interrupt-a-migration-and-save-a-reply). From the repository root run
