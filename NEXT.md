@@ -6,21 +6,22 @@
 | --- | --- |
 | First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [use the pinned CLI](REFERENCE.md#run-a-command-from-a-subdirectory) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Change a form](REFERENCE.md#give-a-form-its-own-fields), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
-| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [upgrade a worker](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Catch a skipped migration before a guest tries to reply](#try-next). |
+| Next | [Keep the app’s version when a maintainer runs tram](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can an operator catch a skipped migration with just the deployed binary and data? From the repository root run
+Which generator will edit your app? From the repository root run
 
 ```sh
-go test -count=1 -v ./db -run '^TestMigrationStatus$'
+go -C blog list -m github.com/tramhq/tram
+go -C blog tool tram generate --check
 ```
 
-Expect pending versions until the test records them. An extra app version stops the check. Now [deploy the blog](REFERENCE.md#deploy-one-file) on a disposable copy from just before [reply receipts](blog/db/migrate/2026121401_reply_receipts.go). Open a post and submit the form. Can the operator spot the missing migration before taking traffic, without applying changes? Try the previous binary after a compatible upgrade too. Reject a check that would prevent a working rollback or claim that matching versions prove the app can write.
+Expect the checkout’s local replacement and a clean check. Now [start a disposable app](REFERENCE.md#start-from-an-empty-directory). Leave an [old CLI](https://github.com/tramhq/tram/commit/7ecde694adb97a70bc272eeed1f4463cb93c98f6) on the path while the app [updates](https://github.com/tramhq/tram/commit/2e1068e14aad26b5dee1f8030b589a84601d62c6). Compare `tram generate` and `go tool tram generate`. Check the test adapter, build and tests after each. Try a parent Go workspace that selects another app. Reject a command that silently writes the wrong files, changes databases or needs working controllers to recover.
 
 ## Which app goes where
 
