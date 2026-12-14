@@ -4,24 +4,23 @@
 
 | Journey | What you can try on main |
 | --- | --- |
-| First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [use the pinned CLI](REFERENCE.md#run-a-command-from-a-subdirectory) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
+| First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Change a form](REFERENCE.md#give-a-form-its-own-fields), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [upgrade a worker](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep the app’s version when a maintainer runs tram](#try-next). |
+| Next | [Keep reading during a rush of replies with eight PostgreSQL connections](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Which generator will edit your app? From the repository root run
+Can a guest keep reading while replies to one busy story tie up the database? From the repository root on SQLite run
 
 ```sh
-go -C blog list -m github.com/tramhq/tram
-go -C blog tool tram generate --check
+go run ./internal/check queued
 ```
 
-Expect the checkout’s local replacement and a clean check. Now [start a disposable app](REFERENCE.md#start-from-an-empty-directory). Leave an [old CLI](https://github.com/tramhq/tram/commit/7ecde694adb97a70bc272eeed1f4463cb93c98f6) on the path while the app [updates](https://github.com/tramhq/tram/commit/2e1068e14aad26b5dee1f8030b589a84601d62c6). Compare `tram generate` and `go tool tram generate`. Check the test adapter, build and tests after each. Try a parent Go workspace that selects another app. Reject a command that silently writes the wrong files, changes databases or needs working controllers to recover.
+Expect [two story pages and the list to load](REFERENCE.md#read-a-story-while-replies-wait) in under two seconds each while four replies wait, then each reply to appear once. Repeat on a [dedicated PostgreSQL test database](REFERENCE.md#checks). Now give one, two and four copies eight PostgreSQL connections **in total**. Hold a title correction open, submit more replies and start a replacement. Count connections, time a second story, let the editor finish and check submitted text, receipts and mail after retrying. Reject a plan that needs extra slots to recover or strands a quiet reader behind the editor.
 
 ## Which app goes where
 

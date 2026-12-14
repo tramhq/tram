@@ -46,7 +46,7 @@ func TestCustomMigrationCommand(t *testing.T) {
 	if err := os.WriteFile("cmd/migrate/upgrade.go", []byte("package main\nfunc main() {}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := requireMigrationCommand("db:migrate"); err != nil {
+	if err := requireMigrationCommand(t.Context(), "db:migrate"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -190,7 +190,7 @@ func TestMigrationModuleLinks(t *testing.T) {
 	if err := os.WriteFile("go.mod", []byte("module example.com/journal\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := requireAppRoot("db:migrate"); err != nil {
+	if err := requireAppRoot(t.Context(), "db:migrate"); err != nil {
 		t.Fatalf("linked app directory: %v", err)
 	}
 	if err := os.Rename("go.mod", "../shared.mod"); err != nil {
@@ -199,10 +199,10 @@ func TestMigrationModuleLinks(t *testing.T) {
 	if err := os.Symlink("../shared.mod", "go.mod"); err != nil {
 		t.Fatal(err)
 	}
-	if err := requireAppRoot("db:status"); err != nil {
+	if err := requireAppRoot(t.Context(), "db:status"); err != nil {
 		t.Fatalf("status can still read the linked module: %v", err)
 	}
-	if err := requireAppRoot("db:migrate"); err == nil {
+	if err := requireAppRoot(t.Context(), "db:migrate"); err == nil {
 		t.Fatal("expected refusal before migration when generation cannot read go.mod")
 	}
 }

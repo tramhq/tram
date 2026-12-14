@@ -458,3 +458,62 @@ func TestOutsideAppRoot(t *testing.T) {
 		t.Fatalf("unexpected files after refusal: %v (%v)", files, err)
 	}
 }
+
+func TestAppOutsideWorkspace(t *testing.T) {
+	t.Setenv("GOENV", "off")
+	t.Setenv("GOWORK", "") // Discover the parent go.work.
+	t.Setenv("GOFLAGS", "")
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("new copy/config", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("old", 0755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const module = "module example.com/news\n\ngo 1.26.0\n"
+	write("old/go.mod", module)
+	write("new copy/go.mod", module)
+	write("new copy/config/routes.go", "package config\n")
+	write("go.work", "go 1.26.0\nuse ./old\n")
+	t.Chdir("new copy")
+
+	for _, command := range []string{"generate dockerfile", "generate --check", "db:status", "db:migrate"} {
+		err := run(t.Context(), strings.Fields(command))
+		if err == nil || !strings.Contains(err.Error(), "go list -m") || !strings.Contains(err.Error(), "GOWORK=off go tool tram") ||
+			(strings.HasPrefix(command, "db:") && !strings.Contains(err.Error(), "DATABASE_URL")) {
+			t.Errorf("%s: expected workspace recovery advice, got %v", command, err)
+		}
+	}
+	write("../go.work", "go 1.26.0\nuse ./private\n")
+	args := []string{"generate", "dockerfile"}
+	if err := run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "cannot verify") || strings.Contains(err.Error(), "private") {
+		t.Errorf("unreadable member: %v", err)
+	}
+	// Go sees both folders but resolves the on-disk module path to old.
+	const library = "module example.com/library\n\ngo 1.26.0\n"
+	write("../go.work", "go 1.26.0\nuse ./old\nuse \"./new copy\"\n")
+	write("alternate.mod", library)
+	write("overlay.json", `{"Replace":{"go.mod":"alternate.mod"}}`)
+	t.Setenv("GOFLAGS", "-overlay=overlay.json")
+	if err := run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "module path") {
+		t.Errorf("overlaid module: %v", err)
+	}
+	if _, err := os.Stat("Dockerfile"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("unexpected Dockerfile after refusal: %v", err)
+	}
+
+	t.Setenv("GOFLAGS", "")
+	write("../old/go.mod", library)
+	if err := run(t.Context(), args); err != nil {
+		t.Fatalf("included app: %v", err)
+	}
+	if _, err := os.Stat("Dockerfile"); err != nil {
+		t.Fatal(err)
+	}
+}
