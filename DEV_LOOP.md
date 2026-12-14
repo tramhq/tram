@@ -2474,3 +2474,14 @@ From an empty directory to a saved browser reply took 3.819 seconds with the mat
 | Before adding the optional checks | 540 / 550 | 605 / 620 | 564 / 583 | 622 / 640 | 455 / 465 | 458 / 471 | 3.879 s |
 | [Migration and reply](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply) | 558 / 621 | 619 / 638 | 566 / 569 | 624 / 641 | 460 / 468 | 447 / 470 | 4.329 s |
 | [Rails handoff](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) | 536 / 540 | 611 / 629 | 566 / 577 | 683 / 823 | 450 / 453 | 455 / 465 | 3.844 s |
+
+## Queueing a digest on publication
+
+[The blog](REFERENCE.md#queue-a-digest-when-a-draft-is-published) can queue a digest with a reviewed draft. The daily schedule remains the default. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog and `go run ./internal/check benchmark` separately. WSL2, Go 1.27.5, SQLite. Both trials used the same job and controller code. The second included the optional MySQL exercises in a separate module. The check sets `BLOG_DIGEST_CRON=@every 24h` to keep the digest outside the measurement window.
+
+All 60 edits passed the first time. Median / worst milliseconds over five edits in each cell follow. The last column gives the elapsed time from an empty directory to a saved browser reply with the matching CLI installed.
+
+| Trial | Controller | View | Live controller | Live view | New app live controller | New app live view | First reply |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Before the MySQL exercises | 532 / 535 | 630 / 636 | 571 / 582 | 622 / 644 | 454 / 471 | 465 / 483 | 3.823 s |
+| With both exercises | 529 / 547 | 601 / 612 | 568 / 582 | 647 / 661 | 453 / 465 | 456 / 458 | 3.976 s |

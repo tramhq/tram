@@ -72,6 +72,7 @@ func (a *testApp) newBrowser(t testing.TB) *Session {
 // rollback. The leading underscore is outside the migration DSL's app names.
 type testQueue struct {
 	failMail atomic.Bool
+	failJobs atomic.Bool
 }
 
 func newTestQueue(t *testing.T, database *db.Database) *testQueue {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/testsmtp"
 )
 
 const authorEmail = "author@example.test"
@@ -85,7 +86,13 @@ func authors(ctx context.Context, dir string) error {
 		if err := saveDrafts(ctx, binary, database, password); err != nil {
 			return fmt.Errorf("before restart: %w", err)
 		}
-		s, err := start(ctx, filepath.Dir(binary), binary, database)
+		inbox, err := testsmtp.Listen()
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, inbox.Close()) }()
+		s, err := start(ctx, filepath.Dir(binary), binary, database,
+			"TRAM_SMTP_ADDR="+inbox.Addr(), "BLOG_DIGEST_CRON=publication")
 		if err != nil {
 			return err
 		}
@@ -134,7 +141,8 @@ func authors(ctx context.Context, dir string) error {
 		if _, err := author.expect(ctx, "POST", "/posts", form, http.StatusUnauthorized); err != nil {
 			return fmt.Errorf("reusing a signed-out session: %w", err)
 		}
-		if err := saveReply(ctx, s, path, "A guest reply"); err != nil {
+		const reply = "A guest reply"
+		if err := saveReply(ctx, s, path, reply); err != nil {
 			return err
 		}
 		if err := withBrowser(ctx, func(tab context.Context) error {
@@ -154,6 +162,10 @@ func authors(ctx context.Context, dir string) error {
 			return publishDraft(tab, s, password)
 		}); err != nil {
 			return err
+		}
+		// Wait before the search adds more posts to the worker's count.
+		if err := publicationDigest(ctx, database, inbox, reply); err != nil {
+			return fmt.Errorf("digest after two reviews: %w", err)
 		}
 		// Run the search after publishDraft counts the posts on one page.
 		if err := postHistory(ctx, s, binary, database, password); err != nil {

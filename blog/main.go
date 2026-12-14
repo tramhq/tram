@@ -78,10 +78,13 @@ func run(ctx context.Context, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stop()
 	return jobs.Serve(ctx, os.Getenv("ADDR"), database, handler,
-		digestSchedule(os.Getenv("BLOG_DIGEST_CRON")))
+		digestSchedule(blogjobs.DigestTrigger()))
 }
 
 func digestSchedule(expression string) jobs.Schedule {
+	if expression == blogjobs.OnPublication {
+		return jobs.OnDemand(blogjobs.EditorDigest)
+	}
 	if expression == "drain" {
 		return jobs.Drain(blogjobs.EditorDigest)
 	}
