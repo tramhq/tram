@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/cachectx"
 )
 
 const (
@@ -88,7 +89,7 @@ func fetch[T any](ctx db.Context, key Key, ttl time.Duration, load func(db.Conte
 	if err := ctx.Err(); err != nil {
 		return zero, "", err
 	}
-	store, _ := ctx.Value(storeKey{}).(Store)
+	store, _ := cachectx.Store(ctx).(Store)
 	if ttl <= 0 {
 		store = nil
 	}

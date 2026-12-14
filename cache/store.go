@@ -1,12 +1,12 @@
 package cache
 
 import (
-	"context"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/tramhq/tram/db"
+	"github.com/tramhq/tram/internal/cachectx"
 )
 
 // Store holds disposable public values for one application database.
@@ -16,16 +16,22 @@ type Store interface {
 	write(db.Context, byte, entry) error
 }
 
-type storeKey struct{}
-
 // WithStore makes store available to Fetch during requests to handler.
+// Install it once per app. Public streams can share reads within this
+// handler when using Memory or Database. Wrapped stores are request-only.
 func WithStore(handler http.Handler, store Store) http.Handler {
 	if store == nil {
 		return handler
 	}
+	// A wrapper embedding Store could carry arbitrary request state.
+	var public bool
+	switch store.(type) {
+	case *memoryStore, databaseStore:
+		public = true
+	}
+	scope := cachectx.New(store, public)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), storeKey{}, store)
-		handler.ServeHTTP(w, r.WithContext(ctx))
+		handler.ServeHTTP(w, r.WithContext(scope.Bind(r.Context())))
 	})
 }
 

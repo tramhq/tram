@@ -888,7 +888,7 @@ calls := s.CountSQLCalls(func() {
 })
 ```
 
-Run `go -C blog test -count=1 -v ./app/controllers -run '^TestGuestReplyDelivery$'`. The [test](blog/app/controllers/live_guest_test.go) measures a save with and without a reader. Expect a new reply. With the test app’s memory cache the refresh adds at most four calls for one waiting guest. An extra post lookup during the refresh should break the test. Remove the [broadcast](blog/app/controllers/comments.go) and the guest should time out waiting for the update.
+Run `go -C blog test -count=1 -v ./app/controllers -run '^TestGuestReplyDelivery$'`. The [test](blog/app/controllers/live_guest_test.go) compares no guests, one guest and 96 guests. After everyone has seen the opening message, upload the first file and save a reply. Require the same download link and escaped reply at each connection. With the test app’s memory cache and no competing changes, delivery adds at most two SQL calls for the upload and four for the reply, even with 96 readers. An extra post lookup during the refresh should break the test. Remove the [broadcast](blog/app/controllers/comments.go) and the guest should time out waiting for the update.
 
 The guest connects over loopback with no cookies, even when the writer has signed in. Read one message at a time. Allow five seconds and 1 MiB per message. Cleanup closes the stream. This checks the HTML sent to the guest. Use [the browser check](#watch-replies-arrive) for what happens to the form.
 
@@ -1172,7 +1172,7 @@ ctx.Broadcast(routes.PostCommentsPath(post.ID))
 
 Use `data-tram-append-only` only on a list that can grow but never shrink. Mark each entry with `data-tram-item`. A late response with fewer entries cannot replace a longer list. Mark a public textarea with `data-tram-draft` to keep edits made while a submission is in flight. Never put credentials or private controls in a shared stream.
 
-The blog broadcasts within one process. Preserve the browser’s Host, including its port, and support WebSocket upgrades through your reverse proxy. The browser origin must match the host over HTTPS, with HTTP allowed for local loopback. Each subscriber renders the latest page.
+The blog broadcasts within one process. Preserve the browser’s Host, including its port, and support WebSocket upgrades through your reverse proxy. The browser origin must match the host over HTTPS, with HTTP allowed for local loopback. Each new subscriber gets the latest page. A second server sharing the same database will see a committed change on the next read. It does not receive the first server’s broadcast.
 
 The post and its live **Comments** page show the latest 25 replies, oldest first. With 26 replies, follow **Earlier comments** to read the first in a new tab. Keep a draft in the original tab. Another live reply should move the window forward without moving focus or losing the draft. Further history links stay in the new tab. **Latest comments** opens a live page there. A saved link selects replies by ID, so a new reply doesn’t shift the starting position.
 
@@ -1184,6 +1184,18 @@ for i in $(seq 1 26); do
   curl -fsS --data-urlencode "body=Reply $i" "$post/comments" -o /dev/null || break
 done
 ```
+
+### Share a public refresh
+
+In [the comments controller](blog/app/controllers/comments.go), check the request and load the post as usual. For the live request the controller returns
+
+```go
+return app.StreamPublic(ctx, routes.PostCommentsPath(post.ID), publicDiscussion(post.ID))
+```
+
+`publicDiscussion` is an `int64` with a [`PublicUpdates` method](blog/app/controllers/comments.go). It starts with just the ID. Load the fields the view needs using the supplied `db.Context`. Use a distinct type for each public view. Keep the form in the page that opened the stream. The method must honor cancellation and give the same result to anyone reading that public data.
+
+A new reader gets a fresh snapshot. After a broadcast, established readers on that router with the same topic, type, ID and built-in cache share a refresh. Install [cache middleware](cache/store.go) once. A wrapped store is left out of the refresh. Each public read gets five seconds. On failure affected streams close and the browser can reconnect. A slow reader may skip intermediate changes. Every connection still needs its own write. See [D152](DECISIONS.md#d152-share-a-public-refresh-on-one-router).
 
 ### Check the work behind 25 replies
 
