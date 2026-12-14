@@ -18,10 +18,7 @@ func TestFirstPageDuringEdit(t *testing.T) {
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("DATABASE_URL", ":memory:")
 	parent := t.TempDir()
-	if err := project.New(t.Context(), parent, "starter"); err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(parent, "starter")
+	root := newWatchStarter(t, parent)
 	// Replace the view after generation but before Go compiles the old
 	// generated file. Then undo a Go edit after compiling it, restoring even
 	// the timestamp. All three builds can succeed. Only the last may start.

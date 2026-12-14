@@ -2558,6 +2558,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Read while replies wait](REFERENCE.md#read-a-story-while-replies-wait) | 520 / 528 | 605 / 610 | 551 / 554 | 639 / 648 | 431 / 437 | 446 / 460 | 3.751 s |
 | [Show a count](REFERENCE.md#show-how-many-comments-are-on-this-page) | 528 / 540 | 600 / 606 | 543 / 557 | 629 / 629 | 442 / 457 | 454 / 459 | 3.738 s |
 | [Leave the dev server running](DECISIONS.md#d169-leave-a-large-app-open) | 512 / 513 | 594 / 596 | 546 / 552 | 624 / 637 | 443 / 443 | 442 / 460 | 3.799 s |
+| [First build in watcher tests](#waiting-for-the-first-compiler-error) | 516 / 518 | 597 / 608 | 548 / 561 | 605 / 626 | 441 / 457 | 439 / 448 | 3.792 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
@@ -2624,3 +2625,17 @@ All 66 timed saves passed on the first attempt. Median and worst cover the ten r
 In a separate blog trial on `f9bcf9d`, C reduced the median idle cost from 5.25% to 1.5% of one CPU over three four-second samples. Source checks fell from 160 to 32 per sample. A fixed 125 ms poll also made 32 checks but missed the final empty file in the time allowed by `TestWatchCoalescesPartialSaves`. The first test for B expected a diagnostic on the first tick. Allowing the second read that confirms an edit fixed the test. No save timings were discarded.
 
 **With the app’s pinned tool.** We built both fixtures again with [the same watcher as the blog](internal/dev/watch.go) and required the running executable to match `go tool -n tram`. In the related app the median / worst was 836 / 857 ms, with 827 ms for the replacement with the same size and timestamp. In the unrelated app it was 782 / 807 ms and 753 ms respectively. Idle CPU early / late was 80 / 64 and 71 / 67 ms/s. All 22 passed on the first timing run. Each app made 12 build attempts after startup, including the expected failed build. An earlier setup check of scratch space stopped when a temporary directory disappeared during the count. It ran again before creating either app.
+
+### Waiting for the first compiler error
+
+On `1b967cd0`, the [first hosted race job](https://github.com/tramhq/tram/actions/runs/49281465848/job/151625091361) hit the minute limit waiting for `undefined: badFirstEdit` in [TestWatch](internal/dev/dev_test.go). It printed only the expected missing directory error. The runner reported a cache miss. Its log cannot tell us what was running at the deadline.
+
+On WSL2 with Go 1.27.5, we kept the module cache and started each trial with an [empty build cache](CONTRIBUTING.md#repeated-local-builds). The framework’s SQLite race suite passed on four CPUs. Sampling showed the first watcher build running for at least 26 seconds. To make four cold builds compete for two CPUs, use two allowed CPU numbers here.
+
+```sh
+GOMAXPROCS=4 CGO_ENABLED=1 TRAM_TEST_POSTGRES_URL= taskset -c 0-1 go test -race -count=1 \
+  -run '^(TestGenerateMigrationAdd|TestWatch|TestViewDiagnostics|TestBookmark)$' \
+  ./cmd/tram ./internal/dev ./internal/generate ./internal/project
+```
+
+At 60.81 s the original test failed with the same message. Sampling the child processes showed the broken source in both `main.go` and Go’s overlay. Four builds were still compiling `modernc.org/libc` just before the timeout. On the same command after the [setup change](DECISIONS.md#d169-leave-a-large-app-open), the router build took about 91 seconds. We saw the build of the repaired app 658 ms after the first sample of the broken one. The test passed, including the 503 while the app was broken. The whole command took 144 seconds. These are cold test runs with competing builds. Measure [warm edits](#following-a-live-reply) separately.
