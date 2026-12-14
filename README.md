@@ -1,6 +1,8 @@
-# Tram
-
-Rails, dubbed into Go.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/tram-banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/tram-banner-light.svg">
+  <img width="100%" alt="Tram — Rails, dubbed into Go." src=".github/assets/tram-banner-light.svg">
+</picture>
 
 Tram is a full-stack web framework for Go. It keeps the Rails conventions, generators and integrated tests while compiling the app into a single binary. No Node or C toolchain is needed to build or run the app.
 
