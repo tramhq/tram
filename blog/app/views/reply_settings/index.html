@@ -1,8 +1,9 @@
-{{ view Index(post models.Post, token string) }}
+{{ view Index(post models.ReplySettings, token string) }}
 {{ layout layouts.Page("Manage replies") }}
 <div class="story">
   <a href="{{ routes.PostPath(post.ID) }}">← Back to post</a>
   <h1>{{ post.Title }}</h1>
+  <p>Total replies: {{ post.Replies }}</p>
   <p>Everyone can still read existing replies.</p>
   <form method="post" action="{{ routes.PostReplySettingsPath(post.ID) }}" autocomplete="off">
     <input type="hidden" name="_csrf" value="{{ token }}">

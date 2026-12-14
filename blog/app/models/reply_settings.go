@@ -2,9 +2,44 @@ package models
 
 import (
 	"database/sql"
+	"errors"
 
 	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
 )
+
+type ReplySettings struct {
+	ID            int64
+	Title         string
+	RepliesClosed bool
+	Replies       int64
+}
+
+// ReplySettings reads the owner, title, setting and total in one snapshot.
+func (PostQuery) ReplySettings(ctx db.Context, id int64, accountID string) (ReplySettings, error) {
+	var post Post
+	var total sql.NullInt64
+	// CASE skips counting for other readers. OwnedBy decides access.
+	err := ctx.DB().QueryRowContext(ctx, `
+		SELECT id, author_id, title, replies_closed,
+		       CASE WHEN author_id = $2 AND author_id <> '' THEN
+		           (SELECT COUNT(*) FROM comments WHERE post_id = $1)
+		       END
+		FROM posts WHERE posts.id = $1`, id, accountID).
+		Scan(&post.ID, &post.AuthorID, &post.Title, &post.RepliesClosed, &total)
+	if err != nil {
+		return ReplySettings{}, err
+	}
+	if !post.OwnedBy(accountID) {
+		return ReplySettings{}, app.Forbidden
+	}
+	if !total.Valid {
+		return ReplySettings{}, errors.New("reply count skipped for the post's owner")
+	}
+	return ReplySettings{
+		ID: post.ID, Title: post.Title, RepliesClosed: post.RepliesClosed, Replies: total.Int64,
+	}, nil
+}
 
 // SetRepliesClosed applies an explicit choice to a post owned by the current author.
 // Call it first in the transaction. The form's post may already be stale.

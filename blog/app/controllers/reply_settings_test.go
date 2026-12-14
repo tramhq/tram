@@ -1,6 +1,7 @@
 package controllers_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -86,6 +87,53 @@ func TestCloseAndReopenReplies(t *testing.T) {
 	s.AssertEmailEnqueued(mailers.CommentNotification(post, apptest.Last(s, post.Comments())))
 }
 
+func TestManageRepliesTotal(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewWithSQLCounts(t)
+	s.Fixtures().Comment("first") // A reply to another post.
+	author := s.LoginAccount("first")
+	post, err := models.Posts().Create(s, models.PostParams{
+		AuthorID: author.ID, Title: "Morning", Body: "A walking tour",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.As(author)
+	settings := routes.PostReplySettingsPath(post.ID)
+	check := func(title string, total int, action string) {
+		t.Helper()
+		page := s.Get(settings).AssertStatus(http.StatusOK)
+		page.AssertContains("<h1>" + title + "</h1>")
+		page.AssertContains(fmt.Sprintf("<p>Total replies: %d</p>", total))
+		page.AssertContains(action)
+		// One session lookup and one read of the author's settings.
+		if got := page.SQLCalls(); got != 2 {
+			t.Errorf("got %d SQL calls with %d replies, want 2", got, total)
+		}
+	}
+	check("Morning", 0, "Close replies")
+	for range 26 {
+		if _, err := post.Comments().Create(s, models.CommentParams{Body: "I was there"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guest := s.NewBrowser()
+	page, comments := routes.PostPath(post.ID), routes.PostCommentsPath(post.ID)
+	for _, path := range []string{page, comments} {
+		public := guest.Get(path)
+		public.AssertContains("Showing the latest 25 comments.")
+		public.AssertNotContains("Total replies:")
+	}
+	check("Morning", 26, "Close replies")
+
+	s.Post(routes.PostCorrectionsPath(post.ID), apptest.Form{"title": "Morning & noon", "revision": "0"}).AssertRedirect(page)
+	check("Morning &amp; noon", 26, "Close replies")
+	guest.Post(comments, apptest.Form{"body": "One more"}).AssertRedirect(page)
+	check("Morning &amp; noon", 27, "Close replies")
+	s.Post(settings, apptest.Form{"closed": "true"}).AssertRedirect(page)
+	check("Morning &amp; noon", 27, "Reopen replies")
+}
+
 func TestOnlyAuthorControlsReplies(t *testing.T) {
 	t.Parallel()
 	s := apptest.New(t)
@@ -106,6 +154,7 @@ func TestOnlyAuthorControlsReplies(t *testing.T) {
 	s.Get(path).AssertStatus(http.StatusForbidden).AssertNotContains(`name="_csrf"`)
 	s.Post(path, forged).AssertStatus(http.StatusForbidden)
 	s.As(author).Post(path, apptest.Form{"closed": "true", "_csrf": "bad"}).AssertStatus(http.StatusForbidden)
+	s.Get(routes.PostReplySettingsPath(post.ID + 1)).AssertStatus(http.StatusNotFound)
 	s.Post(routes.PostReplySettingsPath(post.ID+1), forged).AssertStatus(http.StatusNotFound)
 	for _, invalid := range []any{
 		"", "1", "0", "TRUE", "on", []string{"true", "true"}, []string{"true", "false"},
@@ -116,6 +165,7 @@ func TestOnlyAuthorControlsReplies(t *testing.T) {
 	s.Post(path+"?closed=true", nil).AssertStatus(http.StatusBadRequest)
 	s.Get(page).AssertContains("Add comment")
 	legacy := s.Fixtures().Post("first")
+	s.Get(routes.PostReplySettingsPath(legacy.ID)).AssertStatus(http.StatusForbidden)
 	s.Post(routes.PostReplySettingsPath(legacy.ID), forged).AssertStatus(http.StatusForbidden)
 	s.Post(routes.PostCommentsPath(legacy.ID), apptest.Form{"body": "Still open"}).AssertRedirect(routes.PostPath(legacy.ID))
 }

@@ -18,7 +18,7 @@ var DiscussionDigest = jobs.DefineWithID("discussion_digest", func(tx *app.Tx, p
 	var title string
 	var replies int64
 	err := tx.DB().QueryRowContext(tx, `
-		SELECT title, (SELECT COUNT(*) FROM comments WHERE post_id = posts.id)
+		SELECT title, (SELECT COUNT(*) FROM comments WHERE post_id = $1)
 		FROM posts WHERE id = $1`, postID).Scan(&title, &replies)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // The post was removed before the job ran.

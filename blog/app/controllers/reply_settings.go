@@ -1,19 +1,25 @@
 package controllers
 
 import (
+	"example.com/blog/app/models"
 	"example.com/blog/app/views/reply_settings"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/auth"
 )
 
 type ReplySettingsController struct{}
 
 func (c *ReplySettingsController) Index(ctx *app.Context, postID int64) error {
-	post, token, err := ownedPost(ctx, postID)
+	session, err := auth.Require(ctx)
 	if err != nil {
 		return err
 	}
-	return ctx.HTML(reply_settings.Index(post, token))
+	settings, err := models.Posts().ReplySettings(ctx, postID, session.ID)
+	if err != nil {
+		return err
+	}
+	return ctx.HTML(reply_settings.Index(settings, session.FormToken))
 }
 
 func (c *ReplySettingsController) Create(ctx *app.Context, postID int64) error {

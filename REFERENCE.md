@@ -705,7 +705,7 @@ The [controller](blog/app/controllers/corrections.go) checks the account on both
 ### Close replies on an older post
 
 1. As the author, open a post. In a second browser, type a reply without submitting it.
-2. Choose **Manage replies**, then **Close replies**. Existing comments stay public. A new visitor sees “Replies are closed.”
+2. Choose **Manage replies**. Check the [total for this post](#count-a-quiet-story-after-five-busy-reads), then choose **Close replies**. Existing comments stay public. A new visitor sees “Replies are closed.”
 3. Submit the open form in the second browser. The server returns HTTP 409 with the unsent reply ready to copy. If the reader typed something new while waiting, that text appears separately. Copy it before leaving. The page does not save a private draft for the reader.
 4. As the author, reopen replies. Reload the reader’s page and submit a new comment. Only a saved comment queues mail.
 
@@ -1484,6 +1484,21 @@ go -C blog test -count=1 -v ./testdata/pressure -run '^TestLiveReaders$'
 Keep the same 258 guests in pairs on 129 stories. First give one router every guest. Then give each of two routers one guest per story. Finally keep pairs together and split the stories across the two routers. A separate writer on the same database saves a reply on story 129 while story 1 is busy, then one on every story. Expect both guests to see each story’s replies in order through the last save. Intermediate snapshots can coalesce. After everyone leaves, expect zero SQL calls for 1.25 seconds.
 
 Compare idle SQL and the extra work during the burst. In a trial the two routers watching every story used about twice as many calls as either other layout. The [estimate](DECISIONS.md#d155-count-the-stories-on-each-reader) subtracts a burst with no guests. The test uses real loopback sockets in one process with one database pool. Use [two deployed copies](#keep-a-discussion-current-on-two-servers) to check the browser experience.
+
+### Count a quiet story after five busy reads
+
+Before closing replies, check the title and **Total replies**. This is the total when the [settings page](blog/app/views/reply_settings/index.html) was read. Reload to see later changes. Changing the title alone should update the heading without changing the number. The [guest page](#check-the-work-behind-25-replies) still shows at most 25.
+
+From the repository root, run the [form check](blog/app/controllers/reply_settings_test.go) and the [optional query exercise](blog/app/models/reply_settings_read_test.go) on SQLite and again with the [PostgreSQL test URL](#checks).
+
+```sh
+go -C blog test ./app/controllers -run '^TestManageRepliesTotal$' -count=1 -v
+go -C blog test ./app/models -run '^TestReplySettingsRead$' -count=1 -v -reply-skew
+```
+
+Expect two SQL calls including the session. The author sees 0, 26 and then 27 after a guest replies. The second command loads two stories and 100,026 synthetic replies without optional systems. After five reads of Busy, Quiet must still show 26. The other account gets no settings.
+
+On PostgreSQL, compare the app’s normal read with a [prepared statement](https://go.dev/doc/database/prepared-statements) in the same transaction. Look for the Quiet lines. With [statistics](https://www.postgresql.org/docs/18/monitoring-stats.html) on, compare sequential rows in comments and entries in the paired index. The [sixth call](DECISIONS.md#ask-for-the-quiet-story-sixth) can visit 100,026 rows. The last run starts with Quiet. The test checks the results and statement use. It rejects observed comment work for a denied request. An expensive read for the owner can still pass. Plans vary. The two counters cannot see work through a different index. SQLite checks values and query capture only.
 
 ### Check the work behind 25 replies
 
