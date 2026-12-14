@@ -3,6 +3,7 @@ package pressure
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -76,12 +77,19 @@ func displayed(t *testing.T, page, heading string) []string {
 
 func submit(t *testing.T, base, path string, form url.Values) {
 	t.Helper()
-	res, err := guest.PostForm(base+path+"/comments", form)
-	check(t, err)
+	check(t, postReply(guest, base, path, form))
+}
+
+func postReply(client *http.Client, base, path string, form url.Values) error {
+	res, err := client.PostForm(base+path+"/comments", form)
+	if err != nil {
+		return err
+	}
 	res.Body.Close()
 	if res.StatusCode != 303 || res.Header.Get("Location") != path {
-		t.Fatalf("POST %s: %s redirect %q", form.Get("body"), res.Status, res.Header.Get("Location"))
+		return fmt.Errorf("POST %s: %s redirect %q", form.Get("body"), res.Status, res.Header.Get("Location"))
 	}
+	return nil
 }
 
 func reply(t *testing.T, base, msg string, all map[string]int) trip {

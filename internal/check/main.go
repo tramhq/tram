@@ -39,8 +39,10 @@ func run() error {
 	if slices.Contains(names, "phase3") && strings.TrimSpace(os.Getenv("TRAM_TEST_POSTGRES_URL")) == "" {
 		return errors.New("set TRAM_TEST_POSTGRES_URL to run phase3 on both databases")
 	}
-	if slices.Contains(names, "copies") && strings.TrimSpace(os.Getenv("TRAM_TEST_POSTGRES_URL")) == "" {
-		return errors.New("set TRAM_TEST_POSTGRES_URL to a dedicated PostgreSQL test database to run copies")
+	for _, name := range []string{"copies", "overlap"} {
+		if slices.Contains(names, name) && strings.TrimSpace(os.Getenv("TRAM_TEST_POSTGRES_URL")) == "" {
+			return fmt.Errorf("set TRAM_TEST_POSTGRES_URL to a dedicated PostgreSQL test database to run %s", name)
+		}
 	}
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && slices.ContainsFunc(names, func(name string) bool {
 		return name != "container" && name != "growth" && name != "related" && name != "modelgrowth"
@@ -82,6 +84,8 @@ func run() error {
 			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, func(ctx context.Context, parent, tram string, n int) error {
 				return growRelated(ctx, parent, tram, n, name == "modelgrowth")
 			})
+		case "overlap":
+			err = inBlog(ctx, pressure("TestReplyOverlap"))
 		case "queued":
 			err = inBlog(ctx, pressure("TestQueuedReplies"))
 		case "restoreaccount":
