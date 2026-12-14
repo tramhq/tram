@@ -241,6 +241,22 @@ For a recovery rehearsal, keep a known synthetic submission and its expected res
 
 Use a separate throwaway copy for writes. Rehearse the earlier submission and a new one. Check the page, saved rows and which messages the worker could claim. Discard that copy, including its new mail. This exercise cannot verify a live site, its entire backup or delivery.
 
+#### Save a second story after a restore
+
+From the repository root, run both rehearsals together or as part of `go run ./internal/check test`.
+
+```sh
+go run ./internal/check restoreguest restoreaccount
+```
+
+The [account check](blog/testdata/pressure/restore_account_test.go) uses fresh disposable data on the same engines as the guest exercise. Two readers each have a saved story and a private draft at revision 2. Expect three results.
+
+1. Despite a complete migration history, an extra unique index on `bookmarks(reader_id)` blocks a second story. Both lists and drafts stay intact.
+2. After removing just the test index, saving Busy twice leaves Busy then Quiet in one list and only Busy in the other. Each bookmark keeps its place.
+3. One author resumes the draft, saves revision 3 and tries the older edit. The app refuses it. The other draft stays at revision 2.
+
+When rehearsing on a disposable copy, compare both accounts with known records before writing and again after each change. [In a trial a successful save hid the loss of the earlier story](DECISIONS.md#d162-save-a-second-story-after-a-restore). If either account differs, keep the site offline and investigate the records and schema against a known good copy. This check exercises the models. Check [sign-in and open tabs](#keep-a-saved-list-open) separately.
+
 #### When the backup is older than the live site
 
 Rehearse on an isolated host with no public traffic or delivery. Keep the old address [in maintenance](#keep-a-guest-reply-during-maintenance) or offline. Do not redirect it to an earlier snapshot. Record numbers, discussion revisions, account state and pending jobs can go backwards. A new process alone cannot tell which operations were accepted after the backup.
@@ -1464,7 +1480,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 
 | Name | What it checks |
 | --- | --- |
-| `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. |
+| `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. Rehearses both restores below. |
 | `d3` | Confirms a stale field breaks compilation, then introduces a syntax error. Detects a stale view without touching it. Checks failed migration, deleted outputs, byte-for-byte regeneration, recovery from a broken view, a no-op migration, a working build and a failing app test through the CLI. [Both migration commands](internal/check/refusal.go) must leave an untracked app table, its row and the generated files untouched. |
 | `cgo` | Builds with cgo disabled, checks the executable metadata and exercises migration, forms and both discussion views from the standalone binary. On Linux it [stops the server during a reply](internal/check/shutdown.go) and checks the saved reply after restart. |
 | `devloop` | Times five controller saves through the changed HTTP response. Every Linux sample must be under one second. For a slow controller or view edit, [read the build breakdown](DECISIONS.md#account-for-time-after-linking). |
@@ -1476,7 +1492,8 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go) and [check its digest](internal/check/scheduled.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. [Keep a saved list open](#keep-a-saved-list-open) through a change and sign-out on a second copy. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
-| `restoreguest` | [Retry a reply on a disposable copy](#retry-an-accepted-reply-after-a-restore). Run separately to see what a missing index or receipt can do even with every migration recorded. |
+| `restoreguest` | [Retry a reply on a disposable copy](#retry-an-accepted-reply-after-a-restore). Check a missing index and a lost receipt. |
+| `restoreaccount` | [Save a second story after a restore](#save-a-second-story-after-a-restore) and resume a private draft. |
 | `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Download on a second copy](#read-an-upload-through-a-second-copy) before and after the uploader stops. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
 | `cache` | Compare [memory and SQL](internal/check/cache.go) with warm and cold reads. Verify live snapshots, rollback, privacy, fresh uploads, restart and [delivery across two copies](#keep-a-discussion-current-on-two-servers). |

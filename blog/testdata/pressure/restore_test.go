@@ -19,7 +19,7 @@ import (
 
 // Only internal/check supplies this fixture. Never accept an existing SQLite
 // file or write outside a fresh schema made by internal/testdb.
-func restoredBlog(t *testing.T) (string, url.Values) {
+func restoredBlog(t *testing.T, seed func(*db.Database, string)) string {
 	ctx := t.Context()
 	input, err := io.ReadAll(os.Stdin)
 	check(t, err)
@@ -51,33 +51,34 @@ func restoredBlog(t *testing.T) (string, url.Values) {
 	d, err := db.Open(ctx, dsn)
 	checkDB(t, "open source", err)
 	defer d.Close()
-	for _, q := range []string{
-		"INSERT INTO posts (title,body) VALUES ('Busy','Earlier story'),('Quiet','Another story')",
-		"INSERT INTO _tram_jobs (queue,name,available_at,attempts) VALUES ('smtp','editor_digest',1,2)",
-		"INSERT INTO _tram_schedules (queue,name,expression,next_at) VALUES ('smtp','editor_digest','0 8 * * *',1)",
-	} {
-		_, err = d.ExecContext(ctx, q)
-		checkDB(t, "seed earlier work", err)
-	}
-	// Keep the guest's original form across shutdown and restoration.
-	var earlier url.Values
-	if !t.Run("source", func(t *testing.T) {
-		base, _ := start(t, dsn, "")
-		earlier = emptyForm(t, base, held)
-		submit(t, base, paths["Busy"], earlier)
-		follow(t, base, "Busy", earlier)
-	}) {
-		t.FailNow()
-	}
-	_, err = d.ExecContext(ctx, "UPDATE _tram_mail SET available_at=1, attempts=3")
-	checkDB(t, "mark earlier mail for retry", err)
+	_, err = d.ExecContext(ctx, "INSERT INTO posts (title,body) VALUES ('Busy','Earlier story'),('Quiet','Another story')")
+	checkDB(t, "seed stories", err)
+	seed(d, dsn)
 	if !d.IsPostgres() {
 		dsn = filepath.Join(t.TempDir(), "copy.sqlite3")
 		_, err = d.ExecContext(ctx, "VACUUM INTO $1", dsn)
 		checkDB(t, "copy SQLite source", err)
 	}
 	// PostgreSQL starts with equivalent synthetic rows in its own schema.
-	return dsn, earlier
+	t.Setenv("DATABASE_URL", dsn)
+	return dsn
+}
+
+func recordedMigrations(t *testing.T, required ...string) int {
+	t.Helper()
+	versions, err := db.MigrationStatus(t.Context())
+	checkDB(t, "read recorded versions", err)
+	for _, v := range versions {
+		if !v.Applied {
+			t.Fatalf("missing app migration %s", v.Version)
+		}
+	}
+	for _, name := range required {
+		if !slices.Contains(versions, db.MigrationVersion{Version: name, Applied: true}) {
+			t.Fatalf("missing app migration %s", name)
+		}
+	}
+	return len(versions)
 }
 
 func TestRestoredReply(t *testing.T) {
@@ -85,27 +86,33 @@ func TestRestoredReply(t *testing.T) {
 		t.Skip("run go run ./internal/check restoreguest from the repository root")
 	}
 	ctx := t.Context()
-	dsn, earlier := restoredBlog(t)
-	t.Setenv("DATABASE_URL", dsn)
+	// Keep the guest's original form across shutdown and restoration.
+	var earlier url.Values
+	dsn := restoredBlog(t, func(d *db.Database, dsn string) {
+		for _, q := range []string{
+			"INSERT INTO _tram_jobs (queue,name,available_at,attempts) VALUES ('smtp','editor_digest',1,2)",
+			"INSERT INTO _tram_schedules (queue,name,expression,next_at) VALUES ('smtp','editor_digest','0 8 * * *',1)",
+		} {
+			_, err := d.ExecContext(ctx, q)
+			checkDB(t, "seed earlier work", err)
+		}
+		if !t.Run("source", func(t *testing.T) {
+			base, _ := start(t, dsn, "")
+			earlier = emptyForm(t, base, held)
+			submit(t, base, paths["Busy"], earlier)
+			follow(t, base, "Busy", earlier)
+		}) {
+			t.FailNow()
+		}
+		_, err := d.ExecContext(ctx, "UPDATE _tram_mail SET available_at=1, attempts=3")
+		checkDB(t, "mark earlier mail for retry", err)
+	})
 	d, err := db.Open(ctx, dsn)
 	checkDB(t, "reopen fixture", err)
 	_, err = d.ExecContext(ctx, "DROP INDEX index_reply_receipts_on_request_key")
 	checkDB(t, "close before checking history", d.Close())
 	checkDB(t, "remove retry index", err)
-	versions, err := db.MigrationStatus(ctx)
-	checkDB(t, "read recorded versions", err)
-	var recorded bool
-	for _, v := range versions {
-		if !v.Applied {
-			t.Fatal("missing app migration")
-		}
-		if v.Version == "2026121401_reply_receipts" {
-			recorded = true
-		}
-	}
-	if !recorded {
-		t.Fatal("missing receipt migration")
-	}
+	versions := recordedMigrations(t, "2026121401_reply_receipts")
 	d, err = db.Open(ctx, dsn)
 	checkDB(t, "open copy", err)
 	defer d.Close()
@@ -187,7 +194,7 @@ func TestRestoredReply(t *testing.T) {
 	verify()
 	post("Quiet", form, http.StatusInternalServerError)
 	verify()
-	t.Logf("all %d app migrations recorded, missing index caused %d HTTP 500 responses without saving", len(versions), refused)
+	t.Logf("all %d app migrations recorded, missing index caused %d HTTP 500 responses without saving", versions, refused)
 
 	// Replay the pre-restore request. Then retry the rejected form twice.
 	_, err = d.ExecContext(ctx, "CREATE UNIQUE INDEX index_reply_receipts_on_request_key ON reply_receipts(request_key)")
