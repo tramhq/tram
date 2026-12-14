@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestActionErrors(t *testing.T) {
@@ -34,12 +36,21 @@ func TestActionErrors(t *testing.T) {
 	}
 }
 
-func TestActionErrorLogs(t *testing.T) {
+func captureActionLogs(t *testing.T) *strings.Builder {
+	t.Helper()
 	var output strings.Builder
-	defer log.SetOutput(log.Writer())
-	defer log.SetFlags(log.Flags())
+	writer, flags := log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
 	log.SetOutput(&output)
 	log.SetFlags(0)
+	return &output
+}
+
+func TestActionErrorLogs(t *testing.T) {
+	output := captureActionLogs(t)
 
 	for _, test := range []struct {
 		started bool
@@ -70,6 +81,63 @@ func TestActionErrorLogs(t *testing.T) {
 		if got := output.String(); got != test.line {
 			t.Errorf("HTTP %d log = %q, want %q", test.status, got, test.line)
 		}
+	}
+}
+
+func TestActionCancellationLogs(t *testing.T) {
+	output := captureActionLogs(t)
+	const (
+		failure  = "controller error on \"POST /posts/{slug}\": HTTP 500\n"
+		during   = "controller error on \"POST /posts/{slug}\": HTTP 500 (request canceled)\n"
+		canceled = "request canceled on \"POST /posts/{slug}\": HTTP 500\n"
+		late     = "request canceled on \"POST /posts/{slug}\" after response started\n"
+	)
+	active := t.Context()
+	ended, cancel := context.WithCancelCause(active)
+	cancel(errors.New("private cause"))
+	expired, stop := context.WithDeadline(active, time.Time{})
+	defer stop()
+	broken := errors.New("private database details")
+	child := func(c *Context) error {
+		var stop context.CancelFunc
+		c.Context, stop = context.WithCancel(c.Context)
+		stop()
+		return c.Err()
+	}
+	partial := func(c *Context) error {
+		if err := c.TextStatus(202, "accepted"); err != nil {
+			return err
+		}
+		return c.Err()
+	}
+	for _, test := range []struct {
+		name   string
+		ctx    context.Context
+		action func(*Context) error
+		status int
+		log    string
+	}{
+		{"direct", ended, (*Context).Err, 500, canceled},
+		{"wrapped", ended, func(c *Context) error { return fmt.Errorf("private details: %w", c.Err()) }, 500, canceled},
+		{"after write", ended, partial, 202, late},
+		{"unrelated failure", ended, func(*Context) error { return broken }, 500, during},
+		{"joined", ended, func(c *Context) error { return fmt.Errorf("save: %w", errors.Join(c.Err(), broken)) }, 500, during},
+		{"mapped", ended, func(*Context) error { return sql.ErrNoRows }, 404, ""},
+		{"healthy", active, func(*Context) error { return context.Canceled }, 500, failure},
+		{"child", active, child, 500, failure},
+		{"deadline", expired, (*Context).Err, 500, failure},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			output.Reset()
+			r := NewRouter(nil)
+			r.Handle("POST /posts/{slug}", test.action)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequestWithContext(test.ctx, "POST", "/posts/private-title?q=private-query", nil))
+			body := map[int]string{202: "accepted", 404: "404 page not found\n", 500: "Internal Server Error\n"}[test.status]
+			if w.Code != test.status || w.Body.String() != body || output.String() != test.log {
+				t.Errorf("got %d %q, log %q; want %d %q, log %q", w.Code, w.Body, output.String(), test.status, body, test.log)
+			}
+		})
 	}
 }
 

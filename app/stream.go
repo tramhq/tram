@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -164,9 +166,14 @@ func (c *Context) stream(topic string, projection publicProjection, snapshot fun
 	// data or select another topic over an established stream.
 	ctx, cancel := c.Context, c.cancelStream
 	defer cancel()
+	var closed atomic.Bool
 	go func() {
 		defer cancel()
-		_, _, _ = conn.Reader(ctx)
+		_, _, err := conn.Reader(ctx)
+		status := websocket.CloseStatus(err)
+		if errors.Is(err, io.EOF) || status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway {
+			closed.Store(true)
+		}
 	}()
 	var scope *cachectx.Scope
 	if projection != nil {
@@ -195,6 +202,7 @@ func (c *Context) stream(topic string, projection publicProjection, snapshot fun
 		}
 		var message []byte
 		var digest [sha256.Size]byte
+		shared := group != nil && !first
 		switch {
 		case group == nil:
 			message, err = streamMessage(snapshot())
@@ -224,6 +232,17 @@ func (c *Context) stream(topic string, projection publicProjection, snapshot fun
 			message, err, digest = result.message, result.err, result.digest
 		}
 		if err != nil {
+			// Shared refreshes never use the request context. For a
+			// per-reader snapshot, check before cleanup or a late cancellation.
+			canceled := !shared && ctx.Err() == context.Canceled
+			switch {
+			case canceled && closed.Load():
+				c.failureScope = closedStream
+			case canceled && c.request.Context().Err() == context.Canceled:
+				c.failureScope = requestFailure
+			default:
+				c.failureScope = independentRead
+			}
 			return err
 		}
 		if group != nil && group.owner != nil {
