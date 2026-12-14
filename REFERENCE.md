@@ -1219,6 +1219,18 @@ If a check fails, look for `public stream check or read failed` and then `public
 
 Keep tracking triggers enabled. The repeatable cache loader must read only public data covered by that group and ID. Only the first immutable upload is tracked. A view with several inputs can read them at different times. Expect it to catch up after writes settle. [D153](DECISIONS.md#d153-follow-the-public-reads-on-each-server) explains the limits.
 
+### Count SQL across reading servers
+
+From the repository root run this [exercise](blog/testdata/pressure/readers_test.go) on SQLite and again with the [PostgreSQL test URL](#checks).
+
+```sh
+go -C blog test -count=1 -v ./testdata/pressure -run '^TestLiveReaders$'
+```
+
+Keep the same 258 guests in pairs on 129 stories. First give one router every guest. Then give each of two routers one guest per story. Finally keep pairs together and split the stories across the two routers. A separate writer on the same database saves a reply on story 129 while story 1 is busy, then one on every story. Expect both guests to see each story’s replies in order through the last save. Intermediate snapshots can coalesce. After everyone leaves, expect zero SQL calls for 1.25 seconds.
+
+Compare idle SQL and the extra work during the burst. In a trial the two routers watching every story used about twice as many calls as either other layout. The [estimate](DECISIONS.md#d155-count-the-stories-on-each-reader) subtracts a burst with no guests. The test uses real loopback sockets in one process with one database pool. Use [two deployed copies](#keep-a-discussion-current-on-two-servers) to check the browser experience.
+
 ### Check the work behind 25 replies
 
 From the repository root run the same [query check](blog/app/models/reply_page_test.go) on SQLite and again with the [PostgreSQL test URL](#checks).

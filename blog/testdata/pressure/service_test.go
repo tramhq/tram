@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"example.com/blog/db/setup"
 	"example.com/blog/internal/router"
 	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/apptest"
 	"github.com/tramhq/tram/cache"
 	"github.com/tramhq/tram/db"
 	"github.com/tramhq/tram/jobs"
@@ -40,6 +42,41 @@ func checkDB(t *testing.T, step string, err error) {
 	if err != nil {
 		t.Fatalf("%s failed (%T)", step, err)
 	}
+}
+
+// The writer uses the session defaults. Each reader gets an independent
+// router, polling loop and memory cache, all on the same counted pool.
+func liveBlog(t *testing.T, readers []audience) *apptest.Session {
+	return apptest.NewWithSQLCounts(t, func(d *db.Database) http.Handler {
+		if d.IsPostgres() {
+			d.SetMaxOpenConns(4)
+		}
+		mux := http.NewServeMux()
+		mux.Handle("/", router.New(d))
+		for i, want := range readers {
+			prefix := readerPaths[i]
+			h := cache.WithStore(app.PollPublic(router.New(d)), cache.Memory())
+			var mu sync.Mutex
+			paths := make(map[string]int)
+			mux.Handle(prefix+"/", http.StripPrefix(prefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				paths[r.URL.Path]++
+				mu.Unlock()
+				h.ServeHTTP(w, r)
+			})))
+			// Check what reached each router after all socket handlers have returned.
+			t.Cleanup(func() {
+				var guests int
+				for _, count := range paths {
+					guests += count
+				}
+				if guests != want.guests || len(paths) != want.stories {
+					t.Errorf("reader %s got %d guests on %d stories, want %d on %d", prefix, guests, len(paths), want.guests, want.stories)
+				}
+			})
+		}
+		return mux
+	}, setup.Systems...)
 }
 
 func fixture(t *testing.T) string {
