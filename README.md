@@ -603,6 +603,25 @@ go -C blog test -count=1 ./app/controllers ./app/models \
 
 [The tests](blog/app/controllers/comments_test.go) add triggers in a disposable database. The author and guest use [the same locking read](blog/app/models/reply_settings.go) as the first operation in a transaction. Repeating the same setting leaves the post alone. Changing it requires a successful write. See [why the second guest waits](DECISIONS.md#d133-keep-guest-replies-out-of-the-post-history).
 
+### Read before a write
+
+Keep a decision and the write it controls in [one transaction](blog/app/controllers/comments.go). Pass `tx` to every query and queued action. Keep network calls outside it. On SQLite, [`db.Open`](db/db.go) now reserves the single writer before the callback. A second writer may have to wait. If it cannot start, the callback never runs. Tram does not replay it. On PostgreSQL choose the row lock or conditional write that protects your rule.
+
+For several reads that need to agree, use [a snapshot](app/transaction.go). The [archive](blog/app/controllers/archives.go) needs the titles for just the posts selected by date.
+
+```go
+var page monthly.Page
+err := ctx.Snapshot(func(tx *app.Snapshot) error {
+    var err error
+    page, err = monthly.ReadPage(tx, date, before)
+    return err
+})
+```
+
+Check the error before rendering. The snapshot rejects writes to application tables. It takes a consistent view of them without reserving the SQLite writer. A single query already has a consistent view. Use the request itself for that.
+
+**When upgrading.** A callback that only reads but uses `Transaction` now waits for other writers on SQLite. Change it to `Snapshot` if its queries must agree. Test with another process writing the same file. A waiting writer can still occupy the only connection. [The tests and tradeoffs](DECISIONS.md#d145-start-a-sqlite-write-before-the-first-read) cover cancellation, rollback and switching back.
+
 ### Download the post source
 
 On a post, choose **Download Markdown**. Open the saved `post-<id>.md` in a text editor. It contains the original body, including spaces, line breaks and markup. The page still escapes the text for HTML. The download has no title, replies, account details or attachment. Correcting the title leaves the download’s address and contents unchanged.

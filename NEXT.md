@@ -7,20 +7,20 @@
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Find one customer’s orders](README.md#check-an-index-for-one-customer). [Keep a deleted story’s link and form from reaching another story](DECISIONS.md#d135-keep-a-saved-address-with-one-record). [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Submit a blank reply](DEV_LOOP.md#finish-a-validation-response-in-development) and see the error. [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [upgrade a table with replies and files](README.md#keep-older-links-valid-after-deletes), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job](README.md#test-a-job-without-building-the-web-pages) or [export](README.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
-| Operations | [Reconnect after a broken stream](README.md#watch-replies-arrive), [keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](README.md#time-one-reply-behind-a-burst), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
+| Operations | [Read before a write](README.md#read-before-a-write), [reconnect after a broken stream](README.md#watch-replies-arrive), [keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](README.md#time-one-reply-behind-a-burst), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Save a reply while another process is writing](#try-next). |
+| Next | [Keep guests replying during a large import](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-go -C blog test -count=1 ./app/models -run '^TestReplyHoldsPostUntilCommit$'
+go run ./internal/check pressure
 ```
 
-[The blog](blog/app/models/reply_settings.go) already protects its own guest reply. Try the same kind of save in an app that uses [an ordinary transaction](app/transaction.go). Hold an unrelated write open for 125 ms from a second SQLite connection. Count replies on another post, then insert one.
+[Run the guest workload](README.md#keep-replying-while-mail-is-stuck) on disposable data. A reply and its mail must survive a stopped worker. Now interrupt a second process filling missing reading times on an imported archive. Keep the guest traffic running through the restart.
 
-[Test Track saw saves fail immediately](https://github.com/tramhq/test-track/blob/a0b715e08fa8d3b03ceb56ab6cb87beec906dccc52a34d18481cb8aaea5e1414/trials/quiet/observations.md#a-transaction-that-reads-first-fails-at-once). Two local processes reproduced that failure despite a five-second busy timeout. Both rows should commit, without running either callback twice. Keep [the monthly archive](blog/app/controllers/archives.go) readable while another process holds the writer. Reject an approach that silently changes data through the read path.
+In one trial with 32,000 posts on SQLite, short batches finished quickly but some readers waited over two seconds. Pausing between batches helped. Compare the same traffic with no maintenance, batches of 50 and the same batches with a pause. Fail the exercise if work never overlaps, any acknowledged reply or notification goes missing or an editor’s estimate changes. Keep [the blog’s existing meaning of zero](DECISIONS.md#d79-let-an-editor-supply-a-reading-time) outside the fixture.
 
 ## Which app goes where
 

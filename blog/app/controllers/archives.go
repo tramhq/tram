@@ -24,7 +24,7 @@ func (c *ArchivesController) Show(ctx *app.Context, year, month string) error {
 	}
 
 	var page monthly.Page
-	err := ctx.Transaction(func(tx *app.Tx) error {
+	err := ctx.Snapshot(func(tx *app.Snapshot) error {
 		var err error
 		page, err = monthly.ReadPage(tx, date, before)
 		return err

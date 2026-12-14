@@ -3,14 +3,19 @@ package controllers_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"example.com/blog/app/controllers"
 	"example.com/blog/app/models"
 	"example.com/blog/apptest"
 	"example.com/blog/internal/archive"
 	"example.com/blog/routes"
+	"github.com/tramhq/tram/app"
+	"github.com/tramhq/tram/db"
 )
 
 func TestMonthlyArchive(t *testing.T) {
@@ -130,5 +135,44 @@ func TestMonthlyArchivePages(t *testing.T) {
 	for _, query := range []string{"before", "before=", "before=%2B1", "before=x", "before=9223372036854775808",
 		"before=-9223372036854775809", "before=1&before=1", "before=1&before=%zz"} {
 		reader.Get(path + "?" + query).AssertStatus(http.StatusBadRequest)
+	}
+}
+
+func TestArchiveReadsWhileSQLiteWriterActive(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "archive.sqlite3")
+	web, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer web.Close()
+	if _, err := web.ExecContext(ctx, `
+		PRAGMA busy_timeout = 1;
+		CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT, created_at TIMESTAMP);
+		INSERT INTO posts VALUES (83, 'Leap day', '2024-02-29 12:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	other, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	writer, err := other.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, "UPDATE posts SET title = 'Draft'"); err != nil {
+		t.Fatal(err)
+	}
+	page := httptest.NewRecorder()
+	r := app.NewRouter(web)
+	r.Handle("GET /archive/2024/02", func(c *app.Context) error {
+		return new(controllers.ArchivesController).Show(c, "2024", "02")
+	})
+	r.ServeHTTP(page, httptest.NewRequestWithContext(ctx, "GET", "/archive/2024/02", nil))
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `href="/posts/83">Leap day</a>`) {
+		t.Fatalf("expected the committed archive entry during an edit, status %d", page.Code)
 	}
 }
