@@ -1674,6 +1674,24 @@ The [exercise](blog/testdata/pressure/import_test.go) starts two discussions. On
 
 Compare the four lines for 10,000 replies. Each uses a fresh database or schema. `app_only` omits tracking. `tracked` adds the blog’s revision triggers. `ten_statements` splits the same insert inside one transaction. `ten_commits` commits each part separately. The check verifies all 10,000 bodies in order after measuring the writes. A shorter run with more commits can leave a [partial import](DECISIONS.md#d176-import-a-discussion-in-batches).
 
+### Reply during a Rails import
+
+Set `TRAM_TEST_POSTGRES_URL` to a [dedicated PostgreSQL test database](#checks). From the repository root run
+
+```sh
+TRAM_TEST_POSTGRES_URL="${TRAM_TEST_POSTGRES_URL:?set a dedicated PostgreSQL test URL}" \
+  go -C blog test -count=1 -v ./testdata/pressure -run '^TestReplyOrder$'
+```
+
+A guest replies while a second writer imports 26 comments. The importer pauses after its first insert. The [check](blog/testdata/pressure/reply_order_test.go) waits for PostgreSQL to confirm the guest is waiting on the importer, then lets the import finish. The guest commits last. Both cases reach discussion revision 27.
+
+| Importer’s first operation | Guest has a comment ID while waiting | Importer can lock the post to update its timestamp | Where to find Guest |
+| --- | --- | --- | --- |
+| Insert a comment | Yes | No | Last on the earlier page |
+| Lock the post | No | Yes | Last on the current page |
+
+This uses SQL for the import, a pool limited to two connections, the blog’s default PostgreSQL sequence and the real discussion triggers. It tries the lock a [Rails touch](DECISIONS.md#d186-lock-the-post-before-a-rails-import) would need without making both connections wait. It skips Rails callbacks, receipts, HTTP and mail. The command requires a nonempty URL and passes it to Go. Without that guard, Go skips both cases on SQLite and can still report success.
+
 ## Deploy one file
 
 From the repo root, run `go -C blog tool tram generate --check` [before testing](#check-a-change-before-testing-it). After a clean check and passing tests, run `CGO_ENABLED=0 go -C blog build -o blog .`. Copy just `blog/blog` to the deployment directory. [Check the migration target](#choose-a-migration-target) and run `./blog migrate` then `./blog author:add` for each new deployment author. Start `./blog` there with the same database settings. Supply credentials at the prompts. A non-interactive invocation reads an email address and password on successive lines from stdin. Keep credentials out of shell arguments and logs. Development and deployed accounts are separate even at the same email address. Use HTTPS outside local loopback. Deployment migration does not write a source dump.

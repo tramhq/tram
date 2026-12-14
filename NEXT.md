@@ -7,20 +7,20 @@
 | First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [use the pinned CLI](REFERENCE.md#run-a-command-from-a-subdirectory) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Change a form](REFERENCE.md#give-a-form-its-own-fields), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [upgrade a worker with pending jobs](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
-| Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
+| Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Let a guest reply while Rails updates the same discussion](#try-next). |
+| Next | [Catch a skipped migration before a guest tries to reply](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can Rails and Tram accept replies to the same post during a handoff? Set `TRAM_TEST_POSTGRES_URL` to a [dedicated PostgreSQL test database](REFERENCE.md#checks) and run
+Can an operator catch a skipped migration with just the deployed binary and data? From the repository root run
 
 ```sh
-go -C blog test -count=1 -v ./app/models -run '^TestReplyHoldsPostUntilCommit$'
+go test -count=1 -v ./db -run '^TestMigrationStatus$'
 ```
 
-Expect a reply to hold its post until commit while another guest can lock a different post. Now let Rails insert a comment and [touch its parent](https://github.com/basecamp/fizzy/blob/64df0b6fdd348923989161c127be383ab020779c/app/models/comment.rb#L4) on commit. Submit a guest reply before the touch. Check both responses, saved replies, receipts and queued mail. Reject a handoff that loses a reply, accepts one after closure or requires a guest to guess whether to submit again.
+Expect pending versions until the test records them. An extra app version stops the check. Now [deploy the blog](REFERENCE.md#deploy-one-file) on a disposable copy from just before [reply receipts](blog/db/migrate/2026121401_reply_receipts.go). Open a post and submit the form. Can the operator spot the missing migration before taking traffic, without applying changes? Try the previous binary after a compatible upgrade too. Reject a check that would prevent a working rollback or claim that matching versions prove the app can write.
 
 ## Which app goes where
 
