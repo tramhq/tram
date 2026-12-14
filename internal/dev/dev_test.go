@@ -67,7 +67,7 @@ func TestWatch(t *testing.T) {
 	work := t.TempDir()
 	go func() {
 		defer close(done)
-		watch(ctx, root, work, proxy, &log)
+		watch(ctx, root, work, proxy, &log, subscribe)
 	}()
 	defer func() {
 		stop()
@@ -333,7 +333,8 @@ func TestWatchCoalescesPartialSaves(t *testing.T) {
 		defer cancel()
 		var log diagnostics
 		proxy := newHandler(ctx, nil)
-		go watch(ctx, dir, work, proxy, &log)
+		// Keep the fake clock independent of kernel notifications.
+		go watch(ctx, dir, work, proxy, &log, func(context.Context, string) sourceEvents { return sourceEvents{} })
 		page := httptest.NewRecorder()
 		go proxy.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
 		advance(50 * time.Millisecond)

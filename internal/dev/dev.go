@@ -31,7 +31,7 @@ func Run(ctx context.Context, dir, addr string) (err error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watch(ctx, dir, work, proxy, os.Stderr)
+		watch(ctx, dir, work, proxy, os.Stderr, subscribe)
 	}()
 	err = serve.Run(ctx, listener, proxy)
 	stop()

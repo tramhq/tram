@@ -72,28 +72,35 @@ func addedSource(dir, name string) bool {
 	return true
 }
 
-// Compare names and contents. An editor may replace a file without changing
-// its timestamp or size. Never wake up on our own generated outputs.
-func inputs(ctx context.Context, dir string, recordInfo bool) (snapshot, error) {
-	source := os.DirFS(dir)
-	files := make(snapshot)
-	err := fs.WalkDir(source, ".", func(name string, entry fs.DirEntry, err error) error {
+// The default upload directory can hold thousands of objects.
+func skipSource(name string) bool {
+	return name != "." && (name == "var/storage" || ignoredEntry(path.Base(name)))
+}
+
+func walkSources(ctx context.Context, source fs.FS, visit func(string, fs.DirEntry) error) error {
+	return fs.WalkDir(source, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// The default upload directory can hold thousands of objects.
-		if name == "var/storage" && entry.IsDir() {
-			return fs.SkipDir
-		}
-		if name != "." && ignoredEntry(entry.Name()) {
+		if skipSource(name) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
+		return visit(name, entry)
+	})
+}
+
+// Compare names and contents. An editor may replace a file without changing
+// its timestamp or size. Never wake up on our own generated outputs.
+func inputs(ctx context.Context, dir string, recordInfo bool) (snapshot, error) {
+	source := os.DirFS(dir)
+	files := make(snapshot)
+	err := walkSources(ctx, source, func(name string, entry fs.DirEntry) error {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
@@ -136,7 +143,9 @@ func settledInputs(ctx context.Context, dir string, last snapshot) (snapshot, er
 	return now, err
 }
 
-func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer) {
+func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer, open func(context.Context, string) sourceEvents) {
+	changes := open(ctx, dir)
+	defer changes.stop()
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	var env builder
@@ -154,13 +163,15 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer)
 	first := proxy.firstBuild
 	for {
 		now, err := settledInputs(ctx, dir, last)
+		// Check promptly after a build too. A save may have landed during startup.
+		dirty := err != nil || last == nil || !last.sameContents(now)
 		if err != nil {
 			if ctx.Err() == nil && err.Error() != readError {
 				readError = err.Error()
 				fmt.Fprintln(log, "tram dev: reading sources:", err)
 			}
 			last = nil
-		} else if last == nil || !last.sameContents(now) {
+		} else if dirty {
 			// Remember the inputs *before* generation and compilation. An edit
 			// during the build will cause another pass, even on failure.
 			last, readError = now, ""
@@ -189,16 +200,42 @@ func watch(ctx context.Context, dir, work string, proxy *handler, log io.Writer)
 			close(first)
 			first = nil
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case err := <-exited:
-			proxy.use(ctx, nil)
-			exited = nil
-			if ctx.Err() == nil {
-				fmt.Fprintln(log, "tram dev: app exited:", err, "(waiting for an edit)")
+		// Notifications only bring the next comparison forward. Check at
+		// least every five ticks for lost events and writes via other links.
+		var refresh bool
+	wait:
+		for ticks := 0; ; {
+			select {
+			case <-ctx.Done():
+				return
+			case err := <-exited:
+				proxy.use(ctx, nil)
+				exited = nil
+				if ctx.Err() == nil {
+					fmt.Fprintln(log, "tram dev: app exited:", err, "(waiting for an edit)")
+				}
+				break wait
+			case event, ok := <-changes.events:
+				if !ok {
+					changes.stop()
+					break wait
+				}
+				wake, reset := changes.changed(dir, event)
+				dirty = dirty || wake
+				refresh = refresh || reset
+			case <-changes.errors:
+				changes.stop()
+				break wait
+			case <-tick.C:
+				ticks++
+				if changes.events == nil || dirty || ticks >= 5 {
+					break wait
+				}
 			}
-		case <-tick.C:
+		}
+		if refresh && changes.events != nil {
+			changes.stop()
+			changes = open(ctx, dir)
 		}
 	}
 }

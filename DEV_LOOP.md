@@ -2557,6 +2557,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Start another worker](REFERENCE.md#start-another-copy-during-a-job) | 517 / 549 | 608 / 618 | 543 / 568 | 611 / 615 | 426 / 448 | 454 / 466 | 3.826 s |
 | [Read while replies wait](REFERENCE.md#read-a-story-while-replies-wait) | 520 / 528 | 605 / 610 | 551 / 554 | 639 / 648 | 431 / 437 | 446 / 460 | 3.751 s |
 | [Show a count](REFERENCE.md#show-how-many-comments-are-on-this-page) | 528 / 540 | 600 / 606 | 543 / 557 | 629 / 629 | 442 / 457 | 454 / 459 | 3.738 s |
+| [Leave the dev server running](DECISIONS.md#d169-leave-a-large-app-open) | 512 / 513 | 594 / 596 | 546 / 552 | 624 / 637 | 443 / 443 | 442 / 460 | 3.799 s |
 
 On `bcf85a9` the local run from an empty directory reached a saved reply in Chrome in 3.825 seconds. The [hosted benchmark](https://github.com/tramhq/tram/actions/runs/49248399553/job/151512029976) stopped before recording a time. Checking a correction in the original frame timed out after 5.013 seconds. Two local trials [lost text to the validation alert](DECISIONS.md#d159-wait-for-a-saved-order-to-appear). The revised run checks focus during replacement with the same timeout.
 
@@ -2602,3 +2603,24 @@ In a private comparison on `51b2e6a` we scaffolded Post and Comment in a new Dia
 | A | 447 / 457 | 472 / 508 |
 
 All 40 passed on the first timing run after [repairing the watcher](DECISIONS.md#d168-show-the-size-of-a-list). The earlier trial without that repair missed a view-only save. With `go build -buildvcs=false -trimpath` the small app went from 21,922,515 to 18,888,184 bytes. The original linked 103 text symbols from `html/template`, the port five. The trial covers this one small app with a warm cache.
+
+## Leaving a large app open
+
+Run [growth](REFERENCE.md#time-the-same-edit-as-an-app-grows) and [related](REFERENCE.md#edit-a-post-with-three-child-collections) separately. For this comparison on `1439b7a` we used the two 128-resource SQLite apps and changed only the CLI. A read sources every 25 ms. B switched to 125 ms after two quiet seconds. C used [fsnotify](DECISIONS.md#d169-leave-a-large-app-open) to request an earlier read and still checked every fifth tick. WSL2, Go 1.27.5, warm cache and cgo off.
+
+After the first response leave the app alone for 5.47 s. Make five controller and five view edits, including a repair after a broken build. Pause about 2.5 s before each later edit. Wait for the new heading over HTTP and check the last good page during failure. Then replace a view with one of the same length and modification time and try a second rename with identical bytes. Require one reload for the new heading and none for the unchanged content.
+
+| App and run order | Median / worst save (ms) | First (ms) | Same time and size (ms) | Idle CPU early / late (ms/s) |
+| --- | ---: | ---: | ---: | ---: |
+| Related A | 826 / 858 | 831 | 808 | 350 / 352 |
+| Related B | 886 / 916 | 885 | 830 | 332 / 65 |
+| Related C | 827 / 871 | 871 | 820 | 74 / 74 |
+| Unrelated C | 784 / 807 | 792 | 777 | 68 / 70 |
+| Unrelated B | 822 / 890 | 823 | 802 | 298 / 60 |
+| Unrelated A | 771 / 823 | 823 | 743 | 314 / 312 |
+
+All 66 timed saves passed on the first attempt. Median and worst cover the ten regular saves in each row. Each C run used 146 directory watches. Sum user and system time for the dev CLI alone from `/proc/<pid>/stat`. Split each idle interval at 2.15 s and divide each total by its own elapsed time. At 100 ticks per second, small differences carry little weight. One run per combination. No requests, builds or child CPU in the idle windows.
+
+In a separate blog trial on `f9bcf9d`, C reduced the median idle cost from 5.25% to 1.5% of one CPU over three four-second samples. Source checks fell from 160 to 32 per sample. A fixed 125 ms poll also made 32 checks but missed the final empty file in the time allowed by `TestWatchCoalescesPartialSaves`. The first test for B expected a diagnostic on the first tick. Allowing the second read that confirms an edit fixed the test. No save timings were discarded.
+
+**With the app’s pinned tool.** We built both fixtures again with [the same watcher as the blog](internal/dev/watch.go) and required the running executable to match `go tool -n tram`. In the related app the median / worst was 836 / 857 ms, with 827 ms for the replacement with the same size and timestamp. In the unrelated app it was 782 / 807 ms and 753 ms respectively. Idle CPU early / late was 80 / 64 and 71 / 67 ms/s. All 22 passed on the first timing run. Each app made 12 build attempts after startup, including the expected failed build. An earlier setup check of scratch space stopped when a temporary directory disappeared during the count. It ran again before creating either app.
