@@ -1700,6 +1700,22 @@ From the repo root, run `go -C blog tool tram generate --check` [before testing]
 
 **Upgrading a discussion.** [Migrate before enabling older links](#upgrade-a-long-discussion). Use a Linux shell for these builds, including on WSL2.
 
+### Check the deployed blog’s migration records
+
+After `./blog migrate` succeeds, use the same blog executable, directory and database settings to check the recorded app versions before taking traffic.
+
+```sh
+./blog migrate --check
+```
+
+Expect `App migration records match this build.` followed by the limits of the check. A pending version, an extra app version or a history the command cannot read stops it with a nonzero exit. For example, with [reply receipts](blog/db/migrate/2026121401_reply_receipts.go) still pending, a post can open normally and a guest’s reply can fail. The check names `2026121401_reply_receipts` before a guest needs that table.
+
+* If you expected the pending step, verify the target, build and backup. Follow the [migration procedure](#choose-a-migration-target) and check again. For an unexpected gap, [compare the history with your backup](#inspect-migrations-before-applying-them) before retrying.
+* If the build [lacks a recorded migration](#when-a-build-lacks-an-applied-migration), stop the upgrade. Rehearse rollback separately with reads and writes on a restored copy. The previous server can still start.
+* A match checks records alone. It can follow a [failed framework installer](DECISIONS.md#d187-check-app-migrations-in-the-deployed-blog). Resolve any failed migration and exercise the upgraded app before serving.
+
+The [deployed check](blog/main.go) requires no Go installation, applies no migrations and skips the installers. SQLite can create WAL side files. Run in a separate process and keep the target stable during inspection. In a source checkout, [`go tool tram db:status`](#inspect-migrations-before-applying-them) lists pending steps as a normal result.
+
 ### Stop a Linux service
 
 Route new traffic away first. If a gateway already [assigned requests to the old server](internal/check/testdata/rails/README.md#when-a-request-is-already-on-its-way), let those requests reach it before sending SIGTERM. Wait for the server process to exit. The server closes its listener and [connections still waiting for their first headers](DECISIONS.md#d106-stop-with-an-unused-connection-open). It gives active HTTP requests up to five seconds to finish. Allow time for the rest of shutdown before forcing a stop. Check the exit status. Stop all writers before [taking a backup](#verify-a-backup). A long upload can outlast the deadline. If the response is interrupted, check what was saved before retrying.

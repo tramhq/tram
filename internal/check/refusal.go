@@ -28,8 +28,56 @@ func checkRefusal(ctx context.Context, dir, tram, blog string) error {
 		if err := buildNewerBlog(ctx, next, newer); err != nil {
 			return err
 		}
-		return check(newer)
+		return errors.Join(check(newer), databases(ctx, next, func(url string) error {
+			return checkDeploymentMigrations(ctx, next, blog, newer, url)
+		}))
 	}))
+}
+
+func checkDeploymentMigrations(ctx context.Context, dir, blog, newer, url string) error {
+	migrate := func(binary string) error {
+		cmd := command(ctx, dir, binary, "migrate")
+		cmd.Env = append(cmd.Env, "DATABASE_URL="+url)
+		return cmd.Run()
+	}
+	check := func(binary, wantError string) error {
+		cmd := command(ctx, dir, binary, "migrate", "--check")
+		cmd.Env = append(cmd.Env, "DATABASE_URL="+url)
+		var out, diagnostic strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &diagnostic
+		err := cmd.Run()
+		if strings.Contains(out.String(), url) || strings.Contains(diagnostic.String(), url) {
+			return errors.New("migrate --check exposed DATABASE_URL")
+		}
+		if binary == blog && strings.Contains(diagnostic.String(), "create_labels") {
+			return errors.New("migrate --check exposed an unknown stored version")
+		}
+		if wantError != "" {
+			if err == nil || out.Len() != 0 || !strings.Contains(diagnostic.String(), wantError) {
+				return fmt.Errorf("migrate --check failed to report %q", wantError)
+			}
+		} else if err != nil || diagnostic.Len() != 0 || !strings.Contains(out.String(), "App migration records match") {
+			return errors.New("migrate --check did not confirm matching app versions")
+		}
+		return nil
+	}
+	if err := migrate(blog); err != nil {
+		return fmt.Errorf("migrate original blog: %w", err)
+	}
+	if err := check(newer, `pending app migration "9999123101_create_labels"`); err != nil {
+		return err
+	}
+	// A check that applied the pending version would now stop the old build.
+	if err := check(blog, ""); err != nil {
+		return err
+	}
+	if err := migrate(newer); err != nil {
+		return fmt.Errorf("upgrade blog: %w", err)
+	}
+	if err := check(newer, ""); err != nil {
+		return err
+	}
+	return check(blog, "lacks an applied migration")
 }
 
 func checkTarget(ctx context.Context, dir, binary, action, newer string) error {

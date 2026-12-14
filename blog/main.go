@@ -46,13 +46,16 @@ func run(ctx context.Context, args []string) error {
 		defer stop()
 		return app.Serve(ctx, os.Getenv("ADDR"), http.HandlerFunc(maintenance))
 	}
+	if slices.Equal(args, []string{"migrate", "--check"}) {
+		return checkMigrations(ctx, os.Stdout)
+	}
 	if slices.Equal(args, []string{"migrate"}) {
 		return db.Migrate(ctx, "", setup.Systems...)
 	}
 	development := slices.Equal(args, []string{"author:add", "--dev"})
 	addAuthor := development || slices.Equal(args, []string{"author:add"})
 	if len(args) != 0 && !addAuthor {
-		return fmt.Errorf("usage: blog [maintenance | migrate | author:add [--dev] | archive YYYY-MM | attachments:check | digest:remaining]")
+		return fmt.Errorf("usage: blog [maintenance | migrate [--check] | author:add [--dev] | archive YYYY-MM | attachments:check | digest:remaining]")
 	}
 	live := os.Getenv("BLOG_LIVE")
 	if !addAuthor && live != "" && live != "database" {
@@ -86,6 +89,23 @@ func run(ctx context.Context, args []string) error {
 	defer stop()
 	return jobs.Serve(ctx, os.Getenv("ADDR"), database, handler,
 		digestSchedule(blogjobs.DigestTrigger()))
+}
+
+func checkMigrations(ctx context.Context, stdout io.Writer) error {
+	versions, err := db.MigrationStatus(ctx)
+	if err != nil {
+		return fmt.Errorf("migrate --check: %w", err)
+	}
+	if len(versions) == 0 {
+		return fmt.Errorf("migrate --check: this build has no registered app migrations")
+	}
+	for _, version := range versions {
+		if !version.Applied {
+			return fmt.Errorf("pending app migration %q. Verify DATABASE_URL, the build and the migration history. If this step is expected, run ./blog migrate and retry ./blog migrate --check", version.Version)
+		}
+	}
+	_, err = fmt.Fprintln(stdout, "App migration records match this build. Schema and framework installers were not checked.")
+	return err
 }
 
 func digestSchedule(expression string) jobs.Schedule {
