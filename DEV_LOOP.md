@@ -2513,3 +2513,11 @@ The [browser check](REFERENCE.md#retry-a-guest-reply) sends one form twice and t
 | New app | — | — | 438 / 452 | 447 / 476 |
 
 From an empty directory to a saved browser reply took 3.752 seconds with the matching CLI already installed.
+
+## Following a live reply
+
+Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `go run ./internal/check benchmark` separately with the matching CLI installed. Each cell gives the median / worst milliseconds over five edits on WSL2, Go 1.27.5 and SQLite. The last column measures the time from an empty directory to a saved reply in Chrome. Each edit below passed on the first run.
+
+| Trial | Controller | View | Live controller | Live view | New app live controller | New app live view | First reply |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [Chrome startup](DECISIONS.md#tell-which-browser-action-stopped) | 516 / 539 | 580 / 589 | 574 / 592 | 617 / 891 | 450 / 504 | 447 / 457 | 3.874 s |

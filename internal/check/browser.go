@@ -32,13 +32,29 @@ func withBrowser(ctx context.Context, check func(context.Context) error) error {
 	// Chrome starts lazily on the first action. Charge startup to the same
 	// deadline, but distinguish it from the first navigation.
 	if err := chromedp.Do(tab); err != nil {
-		return browserStepFailure(tab, start, "starting Chrome (set CHROME_BIN for a custom executable)", err)
+		step := browserStartupStep(chromedp.FromContext(tab), err)
+		return browserStepFailure(tab, start, step, err)
 	}
 	startup := time.Since(start)
 	if err := check(tab); err != nil {
 		return fmt.Errorf("browser elapsed %s (startup %s): %w", time.Since(start).Round(time.Millisecond), startup.Round(time.Millisecond), err)
 	}
 	return nil
+}
+
+// Read these milestones only after the first Do returns. chromedp sets
+// Browser after connecting and Target before configuring the attached tab.
+func browserStartupStep(c *chromedp.Context, err error) string {
+	switch {
+	case c.Target != nil:
+		return "starting Chrome (tab attached, setting up tab)"
+	case c.Browser != nil:
+		return "starting Chrome (browser connected, finding or attaching tab)"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "starting Chrome (browser connection not established)"
+	default:
+		return "starting Chrome (set CHROME_BIN for a custom executable)"
+	}
 }
 
 // Never print or wrap the original error. Even a timeout can carry a URL,
