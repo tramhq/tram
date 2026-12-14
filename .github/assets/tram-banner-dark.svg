@@ -59,11 +59,11 @@
       .beam { animation-name: beam }
       .collector { animation-name: collector }
       .brace { animation-name: brace }
-      .solar { animation-name: solar }
-      .lunar { animation-name: lunar }
-      .cloud { animation-name: cloud; animation-duration: 48s }
-      .peaks { animation-name: peaks; animation-duration: 48s }
-      .foothills { animation-name: foothills; animation-duration: 48s }
+      .solar { animation-name: orbit }
+      .lunar { animation-name: orbit; animation-delay: 0s }
+      .cloud { animation-name: cloud }
+      .peaks { animation-name: peaks }
+      .foothills { animation-name: foothills }
       .village { animation-name: village; animation-duration: 24s }
       .spans { animation-name: spans; animation-duration: 12s }
     }
@@ -182,7 +182,7 @@
       23%, 77% { stroke: #774957 }
       40%, 60% { stroke: #638385 }
     }
-    @keyframes solar {
+    @keyframes orbit {
       0% { transform: translate(0px, 0px) }
       8% { transform: translate(30px, 3px) }
       16% { transform: translate(59px, 12px) }
@@ -197,23 +197,6 @@
       84% { transform: translate(-59px, 12px) }
       92% { transform: translate(-30px, 3px) }
       100% { transform: translate(0px, 0px) }
-    }
-    @keyframes lunar {
-      0% { transform: translate(0px, 87px) }
-      19% { transform: translate(-102px, 87px) }
-      22% { transform: translate(-97px, 75px) }
-      26% { transform: translate(-86px, 42px) }
-      30% { transform: translate(-73px, 22px) }
-      34% { transform: translate(-59px, 12px) }
-      42% { transform: translate(-30px, 3px) }
-      50% { transform: translate(0px, 0px) }
-      58% { transform: translate(30px, 3px) }
-      66% { transform: translate(59px, 12px) }
-      70% { transform: translate(73px, 22px) }
-      74% { transform: translate(86px, 42px) }
-      78% { transform: translate(97px, 75px) }
-      81% { transform: translate(102px, 87px) }
-      100% { transform: translate(0px, 87px) }
     }
     @keyframes cloud { to { transform: translateX(-248px) } }
     @keyframes peaks { to { transform: translateX(-273px) } }
@@ -336,7 +319,7 @@
       </g>
       <g class="village">
         <g id="village-tile">
-          <path fill="url(#paint-slope)" d="M282 102Q324 118 368 107T468 123Q574 165 660 135T800 85Q830 78 860 103V165H282Z"/>
+          <path id="village-slope" fill="url(#paint-slope)" d="M282 102Q324 118 368 107T468 123Q574 165 660 135T800 85Q830 78 860 103V165H282Z"/>
 
           <!-- Campanile -->
           <path fill="url(#paint-stucco)" d="M364 118V79h12v39z"/>
@@ -384,10 +367,13 @@
             <use xlink:href="#cypress" transform="translate(738 165) scale(1.2 1.36)"/>
             <use xlink:href="#cypress" transform="translate(728 164) scale(.76 .86)"/>
             <use xlink:href="#cypress" transform="translate(790 162) scale(1.4 1.5)"/>
-            <path d="M282 143Q310 158 326 148q5-3 9-2 7-7 15-2 12-2 17 7 9-1 17-6 12-7 23 1 9-6 28-4q41 23 138 20 78-1 119-11q11-7 20-2 9-5 19 1 5-4 12-2 10-8 19-4 9-7 18-3 8-10 20-9q14-6 23 3 13-3 21 7 7-4 16 1V165H282Z"/>
+            <path id="village-grove" d="M282 143Q310 158 326 148q5-3 9-2 7-7 15-2 12-2 17 7 9-1 17-6 12-7 23 1 9-6 28-4q41 23 138 20 78-1 119-11q11-7 20-2 9-5 19 1 5-4 12-2 10-8 19-4 9-7 18-3 8-10 20-9q14-6 23 3 13-3 21 7 7-4 16 1V165H282Z"/>
           </g>
         </g>
-        <use xlink:href="#village-tile" x="-576"/><use xlink:href="#village-tile" x="576"/><use xlink:href="#village-tile" x="1152"/>
+        <!-- The left haze hides all but the hillside. -->
+        <use xlink:href="#village-slope" x="-576"/>
+        <use xlink:href="#village-grove" x="-576" fill="url(#paint-grove)"/>
+        <use xlink:href="#village-tile" x="576"/>
       </g>
     </g>
 
@@ -406,7 +392,7 @@
       <path stroke="#091d24" stroke-width="3" d="M0 170h800"/>
       <g class="spans">
         <use xlink:href="#viaduct"/><use xlink:href="#viaduct" x="384"/>
-        <use xlink:href="#viaduct" x="768"/><use xlink:href="#viaduct" x="1152"/>
+        <use xlink:href="#viaduct" x="768"/><use xlink:href="#arch" x="1152"/>
       </g>
     </g>
     <rect width="800" height="200" fill="url(#haze)"/>
