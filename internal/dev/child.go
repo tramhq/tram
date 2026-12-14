@@ -35,6 +35,31 @@ type child struct {
 
 	started                        time.Time
 	generation, buildTime, startup time.Duration
+	goBuild                        *commandTiming
+}
+
+type commandTiming struct {
+	start, end time.Time
+}
+
+func devTimings() (goBuild *commandTiming, trace bool) {
+	mode := os.Getenv("_TRAM_DEV_TIMINGS")
+	if mode == "1" || mode == "trace" {
+		return &commandTiming{}, mode == "trace"
+	}
+	return nil, false
+}
+
+// Measure elapsed time in the whole command, including process startup
+// and waiting for it to exit. Both overlay paths use these boundaries.
+func (t *commandTiming) run(cmd *exec.Cmd) error {
+	if t == nil {
+		return cmd.Run()
+	}
+	t.start = time.Now()
+	err := cmd.Run()
+	t.end = time.Now()
+	return err
 }
 
 func (c *child) stop() {
@@ -108,7 +133,7 @@ func (env *builder) build(ctx context.Context, dir, work string, public net.Addr
 	}
 	binary := filepath.Join(scratch, "app.exe")
 	cmd := exec.CommandContext(ctx, "go", "build", "-ldflags=-s -w", "-o", binary)
-	trace := os.Getenv("_TRAM_DEV_TIMINGS") == "trace"
+	goBuild, trace := devTimings()
 	if trace {
 		cmd.Args = slices.Insert(cmd.Args, 2, "-debug-actiongraph="+binary+".json")
 	}
@@ -117,7 +142,7 @@ func (env *builder) build(ctx context.Context, dir, work string, public net.Addr
 	env.Apply(ctx, cmd)
 	tests := testFiles{}
 	tests.observe(ctx, dir)
-	err = env.compile(ctx, cmd, work, sources, log)
+	err = env.compile(ctx, cmd, work, sources, log, goBuild)
 	if sources.superseded(ctx, dir) {
 		remove()
 		return nil, errSuperseded
@@ -150,6 +175,7 @@ func (env *builder) build(ctx context.Context, dir, work string, public net.Addr
 	app.generation = generated.Sub(start)
 	app.buildTime = built.Sub(generated)
 	app.startup = time.Since(built)
+	app.goBuild = goBuild
 	return app, nil
 }
 
