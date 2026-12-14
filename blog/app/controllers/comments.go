@@ -90,23 +90,7 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 		return ctx.HTML(comments.Index(post, replies, comments.ReplyForm{}))
 	}
 	if ctx.StreamRequested() {
-		return ctx.StreamUpdates(routes.PostCommentsPath(post.ID), func() ([]app.Update, error) {
-			replies, err := post.PublicReplies(ctx)
-			if err != nil {
-				return nil, err
-			}
-			file, err := post.Attachment().Info(ctx)
-			if err != nil {
-				return nil, err
-			}
-			updates := []app.Update{{Target: post.RepliesID(), Content: comments.Replies(post.ID, replies)}}
-			if file.Name != "" {
-				updates = append(updates, app.Update{
-					Target: post.AttachmentID(), Content: partials.Attachment(post.ID, file.Name),
-				})
-			}
-			return updates, nil
-		})
+		return app.StreamPublic(ctx, routes.PostCommentsPath(post.ID), publicDiscussion(post.ID))
 	}
 	return c.discussion(ctx, post, http.StatusOK, comments.ReplyForm{})
 }
@@ -118,4 +102,26 @@ func (c *CommentsController) discussion(ctx *app.Context, post models.Post, stat
 	}
 	ctx.NoStore()
 	return ctx.HTMLStatus(status, comments.Index(post, replies, form))
+}
+
+// publicDiscussion identifies everything a reader of this post may see.
+type publicDiscussion int64
+
+func (id publicDiscussion) PublicUpdates(ctx db.Context) ([]app.Update, error) {
+	post := models.Post{ID: int64(id)}
+	replies, err := post.PublicReplies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	file, err := post.Attachment().Info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	updates := []app.Update{{Target: post.RepliesID(), Content: comments.Replies(post.ID, replies)}}
+	if file.Name != "" {
+		updates = append(updates, app.Update{
+			Target: post.AttachmentID(), Content: partials.Attachment(post.ID, file.Name),
+		})
+	}
+	return updates, nil
 }

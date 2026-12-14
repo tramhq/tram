@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tramhq/tram/internal/cachectx"
 	"github.com/tramhq/tram/view"
 )
 
@@ -16,28 +17,53 @@ import (
 // across a query, render or network operation.
 type streams struct {
 	mu     sync.Mutex
-	topics map[string]map[chan struct{}]struct{}
+	topics map[string]map[chan *publicResult]*publicGroup
 }
 
-func (s *streams) subscribe(topic string) (<-chan struct{}, func()) {
+func (s *streams) subscribe(topic string, projection publicProjection, scope *cachectx.Scope) (chan *publicResult, *publicGroup, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.topics == nil {
-		s.topics = make(map[string]map[chan struct{}]struct{})
+		s.topics = make(map[string]map[chan *publicResult]*publicGroup)
 	}
 	if s.topics[topic] == nil {
-		s.topics[topic] = make(map[chan struct{}]struct{})
+		s.topics[topic] = make(map[chan *publicResult]*publicGroup)
 	}
-	pending := make(chan struct{}, 1)
-	s.topics[topic][pending] = struct{}{}
-	pending <- struct{}{} // The first snapshot follows registration.
-	return pending, func() {
+	pending := make(chan *publicResult, 1)
+	var group *publicGroup
+	if projection != nil {
+		for _, other := range s.topics[topic] {
+			if other != nil && other.projection == projection && other.scope == scope {
+				group = other
+				break
+			}
+		}
+		if group == nil {
+			ctx, cancel := context.WithCancel(scope.Bind(context.Background()))
+			group = &publicGroup{scope: scope, projection: projection, ctx: ctx, cancel: cancel}
+		}
+		group.readers++
+	}
+	s.topics[topic][pending] = group
+	pending <- nil // The first snapshot follows registration.
+	return pending, group, func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		delete(s.topics[topic], pending)
 		if len(s.topics[topic]) == 0 {
 			delete(s.topics, topic)
 		}
+		if group != nil {
+			group.readers--
+			if group.readers == 0 {
+				s.mu.Unlock()
+				group.cancel()
+				if group.running != nil {
+					<-group.running
+				}
+				return
+			}
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -47,9 +73,13 @@ func (c *Context) Broadcast(topic string) {
 	s := c.streams
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for pending := range s.topics[topic] {
+	for pending, group := range s.topics[topic] {
+		if group != nil {
+			group.signal(pending)
+			continue
+		}
 		select {
-		case pending <- struct{}{}:
+		case pending <- nil:
 		default:
 		}
 	}
@@ -96,6 +126,10 @@ func (c *Context) StreamUpdates(topic string, snapshot func() ([]Update, error))
 	if topic == "" || snapshot == nil {
 		return errors.New("app: stream needs a topic and snapshot")
 	}
+	return c.stream(topic, nil, snapshot)
+}
+
+func (c *Context) stream(topic string, projection publicProjection, snapshot func() ([]Update, error)) error {
 	scheme := "http://"
 	if !c.LoopbackHTTP() {
 		scheme = "https://"
@@ -120,11 +154,17 @@ func (c *Context) StreamUpdates(topic string, snapshot func() ([]Update, error))
 		defer cancel()
 		_, _, _ = conn.Reader(ctx)
 	}()
-	pending, remove := c.streams.subscribe(topic)
+	var scope *cachectx.Scope
+	if projection != nil {
+		scope = cachectx.Public(ctx)
+	}
+	pending, group, remove := c.streams.subscribe(topic, projection, scope)
 	defer remove()
 	heartbeat := time.NewTicker(30 * time.Second)
 	defer heartbeat.Stop()
+	first := true
 	for ctx.Err() == nil {
+		var result *publicResult
 		select {
 		case <-ctx.Done():
 			return nil
@@ -135,22 +175,51 @@ func (c *Context) StreamUpdates(topic string, snapshot func() ([]Update, error))
 			if err != nil {
 				return err
 			}
-		case <-pending:
-			updates, err := snapshot()
-			if err != nil {
-				return err
+			continue
+		case result = <-pending:
+		}
+		var message []byte
+		switch {
+		case group == nil:
+			message, err = streamMessage(snapshot())
+		case first:
+			first = false
+			// Never reuse an earlier broadcast for a new connection.
+			message, err = publicMessage(group.scope.Bind(isolatedContext{ctx}), c.database, projection)
+			// A racing broadcast could have sampled before this snapshot.
+			// Request a follow-up that starts after it instead.
+			c.streams.mu.Lock()
+			if len(pending) != 0 {
+				group.signal(pending)
 			}
-			message, err := renderUpdates(updates)
-			if err != nil {
-				return err
+			c.streams.mu.Unlock()
+		default:
+			result = c.publicRefresh(group, pending, result)
+			if result == nil {
+				if ctx.Err() == context.Canceled {
+					return nil
+				}
+				return ctx.Err()
 			}
-			deadline, stop := context.WithTimeout(ctx, 5*time.Second)
-			err = conn.Write(deadline, websocket.MessageText, []byte(message))
-			stop()
-			if err != nil {
-				return err
-			}
+			message, err = result.message, result.err
+		}
+		if err != nil {
+			return err
+		}
+		deadline, stop := context.WithTimeout(ctx, 5*time.Second)
+		err = conn.Write(deadline, websocket.MessageText, message)
+		stop()
+		if err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func streamMessage(updates []Update, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	message, err := renderUpdates(updates)
+	return []byte(message), err
 }

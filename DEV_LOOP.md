@@ -2533,3 +2533,4 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Chrome startup](DECISIONS.md#tell-which-browser-action-stopped) | 516 / 539 | 580 / 589 | 574 / 592 | 617 / 891 | 450 / 504 | 447 / 457 | 3.874 s |
 | [Count through delivery](REFERENCE.md#count-sql-through-delivery) | 523 / 527 | 597 / 613 | 550 / 572 | 597 / 616 | 447 / 448 | 443 / 464 | 3.728 s |
+| [Share a public refresh](REFERENCE.md#share-a-public-refresh) | 543 / 546 | 612 / 636 | 567 / 603 | 648 / 709 | 441 / 468 | 453 / 481 | 3.821 s |
