@@ -897,9 +897,23 @@ From the repository root run `go -C blog test -count=1 ./app/controllers -run '^
 
 **What counts?** [`SQLCalls`](apptest/sql.go) counts attempts to query or execute SQL through this test app’s pool while the handler runs. That includes failed calls, transaction work, prepared statement executions and cache lookups. The form helper’s separate token request, setup and work on other pools are outside the count. For a redirect or error, call `AssertStatus` first.
 
-Use the same database and cache settings when comparing sizes. Keep other work off the test pool and make requests in turn. A driver can try an operation twice. Several statements can also run in one call. A constant count says nothing about the rows read. [Check the query plan](#check-the-work-behind-25-replies) separately.
+Use the same database and cache settings when comparing sizes. Keep other work off the test pool and make requests in turn. A driver can try an operation twice. Several statements can also run in one call. A constant count says nothing about the rows read. Check how much work it takes to read [one person’s list](#check-a-private-list-as-other-accounts-grow) or [25 replies](#check-the-work-behind-25-replies).
 
 Use `apptest.New(t)` unless you need the counter. Only the counted session wraps the driver connection, which changes what `sql.Conn.Raw` receives. After upgrading [regenerate](#upgrade-an-installed-app) to get the new helper. See [D149](DECISIONS.md#d149-count-sql-calls-for-the-whole-request).
+
+### Check a private list as other accounts grow
+
+With `TRAM_TEST_POSTGRES_URL` unset, run this from the repo root for SQLite. Then set it to a [dedicated PostgreSQL test database](#checks) and run it again.
+
+```sh
+go -C blog test -count=1 -v ./app/models -run '^TestPrivateListRead$' -list-skew
+```
+
+The [test](blog/app/models/list_page_test.go) creates 12,100 stories and saves them in a different order. After 80,000 other posts and 130,000 other saves, the same writer and reader must still get the same stories, publication dates and older links. The reader then saves 20 more stories. Following the new older link must bring back the previous first page. The writes roll back.
+
+**Check how much work it took.** On PostgreSQL the unfiltered first page should cost at most 512 shared block accesses for either list. Look for `Rows Removed by Filter` on the older link across the gap. Compare the number of post lookups (`loops`) for the common and rare titles. SQLite shows the access path only. Look for a search by reader **and** position on older pages.
+
+[Two calls](#count-sql-calls-on-a-page) can still hide an expensive search. In [the PostgreSQL trial](DECISIONS.md#d158-count-the-work-behind-one-readers-page) the older link skipped all 130,000 intervening saves. Searching for `oldest` checked 12,100 posts to find one.
 
 ### Count SQL through delivery
 
