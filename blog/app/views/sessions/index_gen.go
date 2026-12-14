@@ -4,6 +4,7 @@ package sessions
 
 import (
 	"example.com/blog/app/views/layouts"
+	"example.com/blog/app/views/partials"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/view"
 )
@@ -49,11 +50,13 @@ func Index(loginToken string, email string, signOutToken string, passwordChanged
 		data1.Text(view.Text(signOutToken))
 		add4(data1)
 	}
+//line index.html:28
+	data0.Include(partials.SavedUpdates())
 //line index.html:2
 	return layouts.Page("Sign in", templateIndex.Render(data0))
 }
 
-var templateIndex = view.MustParse("index.html", `<form class="account-form" method="post" action="{{index . 0}}" aria-labelledby="sign-in">
+var templateIndex = view.MustParse("index.html", `<form class="account-form" method="post" data-saved-change="login" action="{{index . 0}}" aria-labelledby="sign-in">
   <h1 id="sign-in">Sign in</h1>
   {{range index . 1}}
     <p>Signed in as {{index . 0}}. To switch accounts, sign in below.</p>
@@ -73,9 +76,10 @@ var templateIndex = view.MustParse("index.html", `<form class="account-form" met
   </div>
 </form>
 {{range index . 6}}
-  <form class="account-form" method="post" action="{{index . 0}}">
+  <form class="account-form" method="post" data-saved-change="login" action="{{index . 0}}">
     <input type="hidden" name="_csrf" value="{{index . 1}}">
     <button>Sign out</button>
   </form>
 {{end}}
+{{index . 7}}
 `)

@@ -5,7 +5,7 @@
   <section>
     <h1>{{ post.Title }}</h1>
     <p>Only you can see your <a href="{{ routes.BookmarksPath() }}">saved posts</a>.</p>
-    <form method="post" action="{{ routes.PostSavesPath(post.ID) }}" autocomplete="off">
+    <form method="post" data-saved-change="list" action="{{ routes.PostSavesPath(post.ID) }}" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{ token }}">
       {{ if saved }}
         <input type="hidden" name="saved" value="false">
@@ -17,3 +17,4 @@
     </form>
   </section>
 </div>
+{{ render partials.SavedUpdates() }}

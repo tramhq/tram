@@ -26,11 +26,9 @@ func compareAuth(app string) error {
 		"app/controllers/password_resets.go",
 		"app/mailers/passwords.go",
 		"app/views/sessions/index.html",
-		"app/views/sessions/index_gen.go",
 		"app/views/passwords/index.html",
 		"app/views/passwords/index_gen.go",
 		"app/views/password_resets/index.html",
-		"app/views/password_resets/index_gen.go",
 		"apptest/auth.go",
 		"apptest/auth_test.go",
 		"cmd/migrate/main.go",
@@ -44,7 +42,25 @@ func compareAuth(app string) error {
 		if err != nil {
 			return err
 		}
-		want = bytes.ReplaceAll(want, []byte("example.com/blog/"), []byte("example.com/journal/"))
+		if name == "app/views/sessions/index.html" || name == "app/views/password_resets/index.html" {
+			// Only the blog updates Saved posts. Add its exact hooks to the
+			// journal HTML in memory and compare every byte of the result.
+			const form = `<form class="account-form" method="post"`
+			forms := 1
+			if name == "app/views/sessions/index.html" {
+				forms = 2
+			}
+			if bytes.Count(got, []byte(form)) != forms {
+				return fmt.Errorf("generate auth: expected %d account forms in %s", forms, name)
+			}
+			if bytes.Contains(got, []byte("data-saved-change")) || bytes.Contains(got, []byte("SavedUpdates")) {
+				return fmt.Errorf("generate auth: unexpected saved posts code in %s", name)
+			}
+			got = bytes.ReplaceAll(got, []byte(form), []byte(form+` data-saved-change="login"`))
+			got = append(got, "{{ render partials.SavedUpdates() }}\n"...)
+		} else {
+			want = bytes.ReplaceAll(want, []byte("example.com/blog/"), []byte("example.com/journal/"))
+		}
 		if name == "db/setup/setup.go" {
 			want = bytes.Replace(want, []byte("\t\"github.com/tramhq/tram/cache\"\n"), nil, 1)
 			want = bytes.Replace(want, []byte("\t\"github.com/tramhq/tram/storage\"\n"), nil, 1)

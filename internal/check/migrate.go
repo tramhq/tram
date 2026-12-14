@@ -23,6 +23,7 @@ var generatedFiles = []string{
 	"apptest/app_gen.go",
 	"app/views/layouts/page_gen.go",
 	"app/views/partials/attachment_gen.go",
+	"app/views/partials/saved_updates_gen.go",
 	"app/views/archives/show_gen.go",
 	"app/views/comments/discussion_gen.go",
 	"app/views/comments/index_gen.go",

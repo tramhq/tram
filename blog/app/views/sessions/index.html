@@ -1,6 +1,6 @@
 {{ view Index(loginToken string, email string, signOutToken string, passwordChanged bool, messages ...string) }}
 {{ layout layouts.Page("Sign in") }}
-<form class="account-form" method="post" action="{{ routes.SessionsPath() }}" aria-labelledby="sign-in">
+<form class="account-form" method="post" data-saved-change="login" action="{{ routes.SessionsPath() }}" aria-labelledby="sign-in">
   <h1 id="sign-in">Sign in</h1>
   {{ if email != "" }}
     <p>Signed in as {{ email }}. To switch accounts, sign in below.</p>
@@ -20,8 +20,9 @@
   </div>
 </form>
 {{ if email != "" }}
-  <form class="account-form" method="post" action="{{ routes.SignOutsPath() }}">
+  <form class="account-form" method="post" data-saved-change="login" action="{{ routes.SignOutsPath() }}">
     <input type="hidden" name="_csrf" value="{{ signOutToken }}">
     <button>Sign out</button>
   </form>
 {{ end }}
+{{ render partials.SavedUpdates() }}
