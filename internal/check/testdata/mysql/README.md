@@ -54,9 +54,11 @@ A maintainer extended the [account example](../../../../blog/README.md#add-a-fea
 | `utf8mb4_bin` | 2 | 3 | 3 | 3 |
 | `utf8mb4_0900_bin` | 2 | 2 | 2 | 2 |
 
-The second account has only a paid invoice, the third has one open invoice and the last has none. Check the IDs in order, every count and the final bytes and account of each invoice. Moving the paid invoice from the second account to the last keeps every count correct while losing the original case.
+Before the range checks, the second account has only a paid invoice, the third has one open invoice and the last has none. Check the IDs in order, every count and the final bytes and account of each invoice. Moving the paid invoice from the second account to the last keeps every count correct while losing the original case.
 
 Only the last row matched the generated application on SQLite and PostgreSQL in this trial. MySQL’s two binary collations differ on [trailing spaces](https://dev.mysql.com/doc/refman/8.4/en/charset-binary-collations.html). The MySQL test uses hand-written tables and a `VARCHAR(255)` status. It does not prescribe how to compare titles, names or columns inherited from Rails.
+
+Now total the open invoices in cents using a signed `BIGINT` column. Require zero for an empty or fully paid account and exactly `9007199254740993` for one large invoice. Add a cent to `9223372036854775807` in a separate invoice. Expect the exact sum from MySQL and a range error in Go. In a [generator trial](../../../../DECISIONS.md#d154-choose-what-tram-must-maintain), wrapping `COALESCE(SUM(i.amount_cents), 0)` in `CAST(… AS SIGNED)` silently returned the previous total on MySQL 8.4.13. Converting through floating point also lost a cent on the large invoice.
 
 ## Publish while two jobs are running
 

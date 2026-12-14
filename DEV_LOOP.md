@@ -2541,3 +2541,17 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Read an upload on a second copy](REFERENCE.md#read-an-upload-through-a-second-copy) | 512 / 533 | 584 / 616 | 547 / 562 | 602 / 609 | 434 / 438 | 445 / 464 | 3.665 s |
 | [Keep a discussion current on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers) | 525 / 544 | 630 / 659 | 560 / 574 | 603 / 608 | 441 / 448 | 455 / 462 | 3.786 s |
 | [Synchronize the test responses](app/watch_test.go) | 518 / 527 | 591 / 607 | 548 / 562 | 623 / 643 | 431 / 447 | 452 / 457 | 6.962 s |
+| [Compare generators](DECISIONS.md#d154-choose-what-tram-must-maintain) | 515 / 546 | 584 / 589 | 556 / 594 | 612 / 634 | 448 / 462 | 448 / 479 | 3.739 s |
+
+## Trying another generator behind the same HTML
+
+[Compare compiled views](DECISIONS.md#d154-choose-what-tram-must-maintain) on `6671da8`. A used the checked-in compiler. B used a trial adapter to [templ v0.3.1118](https://pkg.go.dev/github.com/a-h/templ@v0.3.1118/generator) for [one partial](blog/app/views/comments/replies.html). Each run used its matching app-pinned tool, a warm Go cache, a new blog copy on SQLite and the same post. Time five controller saves including recovery from a broken edit and five changes to the partial through `tram dev` to the expected HTTP response. WSL2, Go 1.27.5, cgo off. Median / worst in milliseconds.
+
+| Order | Controller | Replies partial |
+| --- | ---: | ---: |
+| A | 550 / 571 | 720 / 731 |
+| B | 574 / 584 | 730 / 769 |
+| B | 551 / 564 | 742 / 773 |
+| A | 569 / 586 | 735 / 761 |
+
+All 40 saves passed the first time. The ranges overlap. The static blog grew from 330 to 334 packages and 27,611,046 to 27,723,892 bytes with the same build flags. These runs cover one translated partial. They cannot predict the cost of switching every view.
