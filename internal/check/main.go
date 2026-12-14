@@ -79,6 +79,8 @@ func run() error {
 			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, growRelated)
 		case "pressure":
 			err = inBlog(ctx, pressure("TestReplyPressure"))
+		case "backfill":
+			err = inBlog(ctx, pressure("backfill"))
 		case "burst":
 			err = inBlog(ctx, pressure("TestMailBurst"))
 		case "notifications":

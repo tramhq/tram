@@ -2434,3 +2434,33 @@ From an empty directory to a saved browser reply took 3.759 seconds with the mat
 | New app | — | — | 464 / 477 | 474 / 491 |
 
 From an empty directory to a saved browser reply took 3.950 seconds with the matching CLI already installed.
+
+## Serving an archive while estimates change
+
+[Run the backfill](README.md#keep-serving-guests-during-a-backfill) separately from other builds and timings. The trial used WSL2, Go 1.27.5, SQLite with Tram’s defaults and PostgreSQL 17.10 on a local socket. The blog and its worker shared one connection on both engines. The maintenance process had a separate pool. Each run started with 32,000 posts of 199–203 words. A maximum of 32 requests could be in flight.
+
+For 30 seconds, schedule 25 reads and five replies per second. Clock each request from its intended start. The trial targets for the 95th percentile were 250 ms for reads and 500 ms for replies. In the table each pair is GET / POST in milliseconds. The overlap columns include requests in flight during any part of the resumed work, including pauses. Mail is the 95th percentile from scheduled reply to the local receiver reading its message.
+
+| Database | Pause after 50 | Resume (s) | Whole run (ms) | Overlap (ms) | Overlap count | Mail (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| SQLite | No work | — | 2.4 / 6.7 | — | — | 941 |
+| SQLite | None | 2.565 | **368.6** / 265.7 | **1,750.3 / 1,633.3** | 52 / 10 | 1,303 |
+| SQLite | 20 ms | 15.090 | 5.2 / 12.9 | 5.4 / 13.6 | 377 / 75 | 955 |
+| PostgreSQL | No work | — | 3.7 / 4.1 | — | — | 954 |
+| PostgreSQL | None | 11.873 | 3.6 / 3.9 | 3.3 / 3.9 | 297 / 59 | 945 |
+| PostgreSQL | 20 ms | 23.604 | 3.5 / 3.7 | 3.4 / 3.6 | 591 / 118 | 954 |
+
+**Three misses.** Without pauses on SQLite, the whole-run GET and both overlapping groups exceeded their targets. The slowest read took 1.868 s. Only ten replies overlapped, so the 95th percentile there is the slowest one. Timing only from dispatch put the whole-run 95th percentiles at 33.0 / 27.4 ms and hid the miss. The busiest moments had already delayed dispatch. The service pool recorded 344 waits totaling 42.28 seconds across callers, compared with 99 totaling 0.17 seconds with pauses. The PostgreSQL runs each totaled under 50 ms of pool waits.
+
+Each run served 750 articles, saved 150 replies, delivered the 150 matching notifications and emptied the queue. The service process used 1.27–1.30 CPU seconds on SQLite and 1.61–1.66 on PostgreSQL, including start and stop. This excludes the database server, maintenance and load generator. The paced runs spent about 11.8 seconds asleep across 575 commits. These are single runs in a fixed order with synthetic data, no other editors during a batch and no remote network. [D146](DECISIONS.md#d146-leave-room-for-readers-between-batches) explains the choice.
+
+## Editing the app after the backfill trial
+
+The [new exercise](DECISIONS.md#d146-leave-room-for-readers-between-batches) runs on request. Separately, the [burst](DECISIONS.md#d139-measure-a-reply-and-its-mail-separately) still missed the 1.5 s delivery target for Quiet. The local receiver read that message 2.682 seconds after release on SQLite and 2.328 seconds on PostgreSQL 17. Both runs verified all 306 requests and 102 deliveries. Run `go run ./internal/check devloop viewloop watchloop` with the warm blog, then `go run ./internal/check benchmark` separately. On WSL2 with Go 1.27.5 and SQLite all 30 edits passed on the first run. Median / worst milliseconds over five edits each follow.
+
+| App | Controller | View | Live controller | Live view |
+| --- | --- | --- | --- | --- |
+| Blog | 530 / 534 | 599 / 613 | 561 / 566 | 614 / 630 |
+| New app | — | — | 452 / 461 | 454 / 469 |
+
+From an empty directory to a saved browser reply took 3.819 seconds with the matching CLI already installed.
