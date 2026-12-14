@@ -263,3 +263,106 @@ func TestGroupFunctionDrift(t *testing.T) {
 		t.Fatal("accepted a no-op trigger function")
 	}
 }
+
+func checkCacheRollback(t *testing.T, d *db.Database) {
+	t.Helper()
+	var clean bool
+	err := d.QueryRowContext(t.Context(), `SELECT NOT EXISTS (SELECT FROM tram_migrations)
+		AND to_regclass('_tram_cache_entries') IS NULL
+		AND to_regclass('_tram_cache_revisions') IS NULL`).Scan(&clean)
+	if err != nil || !clean {
+		t.Errorf("expected rollback of cache tables and markers, got %v, %v", clean, err)
+	}
+}
+
+func TestGroupPostgresParents(t *testing.T) {
+	t.Parallel()
+	d := revisionDB(t)
+	if !d.IsPostgres() {
+		t.Skip("PostgreSQL inheritance and partitioning")
+	}
+	ctx := revisionContext{t.Context(), d}
+	g := Group{"comments", "post_id"}
+	reject := func(group Group, reason string) {
+		t.Helper()
+		_, err := Schema(group)(ctx, d)
+		if err == nil || !strings.Contains(err.Error(), group.name()) || !strings.Contains(err.Error(), reason) {
+			t.Errorf("expected %s error for %s, got %v", reason, group.name(), err)
+		}
+	}
+
+	revisionExec(t, d, "CREATE TABLE archive () INHERITS (comments)")
+	reject(g, "inheritance")
+	checkCacheRollback(t, d)
+	// A past child can leave pg_class.relhassubclass set.
+	revisionExec(t, d, "ALTER TABLE archive NO INHERIT comments")
+	if _, err := Schema(g)(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	revisionExec(t, d, "ALTER TABLE archive INHERIT comments")
+	reject(g, "inheritance")
+	revisionExec(t, d, "ALTER TABLE archive NO INHERIT comments")
+	if _, err := Schema(g)(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+
+	root := Group{"replies", "post_id"}
+	revisionExec(t, d, "CREATE TABLE replies (post_id BIGINT) PARTITION BY LIST (post_id)")
+	reject(root, "partition")
+	revisionExec(t, d, "CREATE TABLE recent PARTITION OF replies DEFAULT")
+	reject(root, "partition")
+	// A group reading the leaf alone can track its own changes.
+	leaf := Group{"recent", "post_id"}
+	if _, err := Schema(leaf)(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	revisionExec(t, d, "INSERT INTO replies VALUES (1)")
+	revisionExec(t, d, "TRUNCATE replies")
+	if got, err := leaf.revision(ctx, 1); err != nil || got != 2 {
+		t.Fatalf("leaf revision = %d, %v, want 2", got, err)
+	}
+
+	revisionExec(t, d, "CREATE TABLE old_revisions () INHERITS (_tram_cache_revisions)")
+	_, err := Schema(g)(ctx, d)
+	if err == nil || !strings.Contains(err.Error(), "_tram_cache_revisions") || !strings.Contains(err.Error(), "reads") {
+		t.Fatalf("expected a warning about reading child revisions, got %v", err)
+	}
+}
+
+func TestGroupPostgresPersistence(t *testing.T) {
+	t.Parallel()
+	d := revisionDB(t)
+	if !d.IsPostgres() {
+		t.Skip("PostgreSQL unlogged tables")
+	}
+	ctx := revisionContext{t.Context(), d}
+	g := Group{"comments", "post_id"}
+	reject := func(name string) {
+		t.Helper()
+		_, err := Schema(g)(ctx, d)
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "logged") {
+			t.Errorf("expected logged table error for %s, got %v", name, err)
+		}
+	}
+
+	revisionExec(t, d, "ALTER TABLE comments SET UNLOGGED")
+	reject(g.name())
+	checkCacheRollback(t, d)
+	revisionExec(t, d, "ALTER TABLE comments SET LOGGED")
+	if _, err := Schema(g)(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	revisionExec(t, d, "INSERT INTO comments VALUES (1, 'existing')")
+	revisionExec(t, d, "ALTER TABLE comments SET UNLOGGED")
+	reject(g.name())
+	revisionExec(t, d, "ALTER TABLE comments SET LOGGED")
+	revisionExec(t, d, "ALTER TABLE _tram_cache_revisions SET UNLOGGED")
+	reject("_tram_cache_revisions")
+	revisionExec(t, d, "ALTER TABLE _tram_cache_revisions SET LOGGED")
+	if _, err := Schema(g)(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := g.revision(ctx, 1); err != nil || got != 1 {
+		t.Fatalf("existing revision = %d, %v, want 1", got, err)
+	}
+}

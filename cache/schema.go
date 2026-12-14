@@ -33,6 +33,13 @@ func (g Group) revision(ctx db.Context, id int64) (int64, error) {
 
 // Schema installs the database cache and tracks writes in the same
 // transaction as the changed rows. Pass it to db.Migrate.
+//
+// On PostgreSQL each tracked table and _tram_cache_revisions must be
+// ordinary, logged tables without inheritance children. Crash recovery can
+// empty an unlogged table without invalidating entries. A partition leaf can
+// track its own rows. Schema checks the layout once for the revisions table
+// and once per group. Keep it stable during migration and while
+// serving. Rechecking after a schema change cannot repair stale entries.
 func Schema(groups ...Group) db.SystemSchema {
 	return func(ctx context.Context, d *db.Database) ([]string, error) {
 		tx, err := d.BeginTx(ctx, nil)
@@ -42,6 +49,11 @@ func Schema(groups ...Group) db.SystemSchema {
 		defer tx.Rollback()
 		if err := installTables(ctx, tx); err != nil {
 			return nil, fmt.Errorf("cache: install tables: %w", err)
+		}
+		if d.IsPostgres() {
+			if _, err := checkPostgresTable(ctx, tx, "_tram_cache_revisions"); err != nil {
+				return nil, fmt.Errorf("cache: check _tram_cache_revisions: %w", err)
+			}
 		}
 		for _, g := range groups {
 			if err := g.install(ctx, tx, d.IsPostgres()); err != nil {
@@ -172,10 +184,37 @@ func (g Group) sqlite(ctx context.Context, tx *sql.Tx, name string, fresh bool) 
 	return nil
 }
 
+// Return the quoted schema for the trigger function's search path.
+// A writer can have a different search path than the migration.
+func checkPostgresTable(ctx context.Context, tx *sql.Tx, table string) (string, error) {
+	const query = `SELECT quote_ident(n.nspname), c.relkind, c.relpersistence = 'p',
+		EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhparent = c.oid)
+		FROM pg_catalog.pg_class c
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = current_schema() AND c.relname = $1 AND pg_table_is_visible(c.oid)`
+	var schema, kind string
+	var logged, children bool
+	err := tx.QueryRowContext(ctx, query, table).Scan(&schema, &kind, &logged, &children)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", fmt.Errorf("expected a visible table in the current schema")
+	case err != nil:
+		return "", err
+	case kind == "p":
+		return "", fmt.Errorf("cannot use a partitioned table because TRUNCATE can clear a partition independently")
+	case kind != "r":
+		return "", fmt.Errorf("expected an ordinary PostgreSQL table")
+	case !logged:
+		return "", fmt.Errorf("expected a logged table because crash recovery can empty an unlogged table")
+	case children:
+		return "", fmt.Errorf("cannot use an inheritance parent because reads can include rows from child tables")
+	}
+	return schema, nil
+}
+
 func (g Group) postgres(ctx context.Context, tx *sql.Tx, name string, fresh bool) error {
-	// A writer can have a different search path than the migration.
-	var schema string
-	if err := tx.QueryRowContext(ctx, "SELECT quote_ident(current_schema())").Scan(&schema); err != nil {
+	schema, err := checkPostgresTable(ctx, tx, g.Table)
+	if err != nil {
 		return err
 	}
 	path := "pg_catalog, " + schema + ", pg_temp"
@@ -235,7 +274,7 @@ func (g Group) postgres(ctx context.Context, tx *sql.Tx, name string, fresh bool
  ON "%[2]s" FOR EACH ROW EXECUTE FUNCTION %[1]s()`, name, g.Table)); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER %[1]s_truncate BEFORE TRUNCATE
+	_, err = tx.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER %[1]s_truncate BEFORE TRUNCATE
  ON "%[2]s" FOR EACH STATEMENT EXECUTE FUNCTION %[1]s()`, name, g.Table))
 	return err
 }

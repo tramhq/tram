@@ -21,7 +21,7 @@ Can a Rails writer import a long discussion while two Tram readers keep seeing t
 go test -count=1 -v ./cache -run '^TestGroup(Revisions|Upsert)$'
 ```
 
-Expect both tests to pass. [Moving a reply](cache/schema_test.go) changes both discussions. Rolling it back restores both revisions. Try inserting 10,000 replies into one discussion in one statement, then ten batches. Compare the cost of keeping the [cache](DECISIONS.md#d67-share-public-replies-across-readers) current with the same insert on the app tables alone. Check one ordinary guest reply and a direct write on a partition too. Reject a faster import if a rollback or a direct write leaves another reader stale.
+Expect both tests to pass. [Moving a reply](cache/schema_test.go) changes both discussions. Rolling it back restores both revisions. Try inserting 10,000 replies into one discussion in one statement, then ten batches. Compare the cost of keeping the [cache](DECISIONS.md#d67-share-public-replies-across-readers) current with the same insert on the app tables alone. Check one ordinary guest reply too. On PostgreSQL [check the table layout](REFERENCE.md#check-the-table-before-caching-replies) first. Earlier setup accepted parents whose cached replies could survive a delete. Reject a faster import if a rollback or a direct write leaves another reader stale.
 
 ## Which app goes where
 
