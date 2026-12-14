@@ -956,7 +956,7 @@ go tool tram generate
 go tool tram generate --check
 ```
 
-The [discussion form](blog/app/views/partials/discussion.html) keeps calling `routes.PostCommentsPath(post.ID)`. For post 7 it submits to `/stories/7/replies`. The post page is `/stories/7`. No table, field or helper needs renaming. No migration is needed.
+The [discussion form](blog/app/views/comments/discussion.html) keeps calling `routes.PostCommentsPath(post.ID)`. For post 7 it submits to `/stories/7/replies`. The post page is `/stories/7`. No table, field or helper needs renaming. No migration is needed.
 
 This moves the collection, its member pages and its nested paths. It leaves custom `Path` declarations alone. Previously shared addresses get no automatic redirect. Check incoming links, forms, redirects and tests that name a path before you switch traffic. The reference blog’s tests deliberately pin its original public addresses.
 
@@ -1008,15 +1008,25 @@ Generated `Create` methods call `Validate` before writing, including `post.Comme
 
 ### Write views as HTML
 
-The [post view](blog/app/views/posts/show.html) and [comments page](blog/app/views/comments/index.html) share a [layout](blog/app/views/layouts/page.html) and a [discussion partial](blog/app/views/partials/discussion.html).
+The [post view](blog/app/views/posts/show.html) and [comments page](blog/app/views/comments/index.html) share a [layout](blog/app/views/layouts/page.html). Edit the [discussion form](blog/app/views/comments/discussion.html) once to change both pages. Here’s a shorter post view with the same arguments.
 
 ```html
-{{ view Show(post models.Post, replies models.Discussion, filename string, owner bool, uploadToken string) }}
+{{ view Show(post models.Post, replies models.Discussion, filename string, signedIn bool, owner bool, uploadToken string) }}
 {{ layout layouts.Page(post.Title) }}
 <h1>{{ post.Title }}</h1>
 <a href="{{ routes.PostCommentsPath(post.ID) }}">Comments</a>
-{{ render partials.Discussion(post, replies) }}
+{{ render discussion(post, replies) }}
 ```
+
+[The helper next to the post view](blog/app/views/posts/discussion.go) is ordinary Go. It supplies an empty message and draft. The comments page calls the same form with its own arguments.
+
+```go
+func discussion(post models.Post, replies models.Discussion) view.HTML {
+    return comments.Discussion(post, replies, "", "")
+}
+```
+
+With a new Comment scaffold, edit `app/views/comments/list.html` and look in `app/views/posts/comment_list.go` for the values the post supplies. The input lives in `app/views/comments/input.go`. Existing apps can keep their files in `app/views/partials`. [Add another collection](DECISIONS.md#d143-keep-a-child-form-with-its-own-page) without moving the earlier ones. Regeneration leaves your sources alone.
 
 Place each file in `app/views/<package>/<name>.html`. The first line declares the typed function. An optional second line selects the layout, which receives the rendered body as its last argument. Use one-line Go expressions returning a `string` or `int64`, `{{ if condition }}` or `{{ for _, item := range items }}` blocks closed with `{{ end }}`. The compiler resolves the conventional names `models`, `routes`, `layouts`, `partials` and `view`. Pass the result to `ctx.HTML`.
 
@@ -1038,13 +1048,13 @@ To rename a view, move its lowercase `.html` source and leave the generated sibl
 
 ### Inline comments
 
-The [layout](blog/app/views/layouts/page.html) loads [Turbo](app/assets/README.md) from `/_tram/turbo.js` on the same server. The standalone binary includes that module. The [discussion](blog/app/views/partials/discussion.html) opts into a named Turbo Frame. On success the normal redirect returns a page containing the updated frame. For invalid input the [controller](blog/app/controllers/comments.go) renders the form and message with HTTP 422. With JavaScript off the same form loads a full page.
+The [layout](blog/app/views/layouts/page.html) loads [Turbo](app/assets/README.md) from `/_tram/turbo.js` on the same server. The standalone binary includes that module. The [discussion](blog/app/views/comments/discussion.html) opts into a named Turbo Frame. On success the normal redirect returns a page containing the updated frame. For invalid input the [controller](blog/app/controllers/comments.go) renders the form and message with HTTP 422. With JavaScript off the same form loads a full page.
 
 ### Watch replies arrive
 
 Open a post in one window and its **Comments** link in a second. Start typing in the second window. Submit a reply in the first. The second window shows the reply and keeps the draft, focus and cursor. A different post stays quiet. When the connection drops, the form can still submit through its frame. Each reconnect fetches the latest saved replies. An author can also attach a file in another tab. Open post pages replace the upload area with the public download link. The form and its private token stay out of the stream.
 
-The blog embeds a small [stream source](app/assets/streams.js) alongside Turbo. The [discussion](blog/app/views/partials/discussion.html) names the ordinary comments path. The [GET action](blog/app/controllers/comments.go) checks the post before opening a stream. Each update renders the same [public reply list](blog/app/views/partials/replies.html) as the first page. If a file is present, the update also renders its [public link](blog/app/views/partials/attachment.html). The [reply form](#inline-comments) stays outside that list. After the transaction commits, one line signals subscribers.
+The blog embeds a small [stream source](app/assets/streams.js) alongside Turbo. The [discussion](blog/app/views/comments/discussion.html) names the ordinary comments path. The [GET action](blog/app/controllers/comments.go) checks the post before opening a stream. Each update renders the same [public reply list](blog/app/views/comments/replies.html) as the first page. If a file is present, the update also renders its [public link](blog/app/views/partials/attachment.html). The [reply form](#inline-comments) stays outside that list. After the transaction commits, one line signals subscribers.
 
 ```go
 ctx.Broadcast(routes.PostCommentsPath(post.ID))
@@ -1103,7 +1113,7 @@ func (p Post) PublicReplies(ctx db.Context) (Discussion, error) {
 }
 ```
 
-For a live list that can shrink, mark the [target](blog/app/views/partials/discussion.html) with `data-tram-versioned` and put its decimal `data-tram-revision` on the first child in the [rendered list](blog/app/views/partials/replies.html). A newer revision wins even if it has fewer replies. A response without a verified revision leaves an already verified list in place until the next update. A miss may call the loader twice if a writer changed the data. Concurrent readers may each run the loader. The database store [keeps the first expiry](DECISIONS.md#avoid-rewriting-a-live-cache-entry) when they supply the same key and bytes while that entry is live. For reads that need no ordering, `cache.Fetch` returns just the value and error.
+For a live list that can shrink, mark the [target](blog/app/views/comments/discussion.html) with `data-tram-versioned` and put its decimal `data-tram-revision` on the first child in the [rendered list](blog/app/views/comments/replies.html). A newer revision wins even if it has fewer replies. A response without a verified revision leaves an already verified list in place until the next update. A miss may call the loader twice if a writer changed the data. Concurrent readers may each run the loader. The database store [keeps the first expiry](DECISIONS.md#avoid-rewriting-a-live-cache-entry) when they supply the same key and bytes while that entry is live. For reads that need no ordering, `cache.Fetch` returns just the value and error.
 
 Use one memory store per application database. Cache only data that every reader of that key may see and that survives a JSON round trip. Change the version in the key whenever the fields, display format, visibility or freshness requirement changes. The original expiry still applies to older entries. Expiry prevents reuse. It does not erase the text. Keep private data out.
 
@@ -1266,9 +1276,9 @@ go run ./internal/check related
 
 Run this separately from other builds. The [check](internal/check/related.go) starts with Post, Comment, Review and Bookmark. It repeats that group to reach 4, 32, 64 and 128 resources in fresh SQLite apps. It uses the same controller and index saves as [growth](#time-the-same-edit-as-an-app-grows), including a repair. Each app also takes a comment, a rating with feedback and a bookmark through HTTP.
 
-Change “Add comment” five times. The timer starts before writing the file and ends when the parent page serves the new label. The child page must catch up too. Look for two changed files, the source and its generated view. Compare the time to test a bookmark on another post before and after the edits and again without changes. The four-resource app has only one parent.
+Change “Add comment” five times in `app/views/comments/list.html`. The timer starts before writing the file and ends when the parent page serves the new label. The child page must catch up too. Look for two changed files, the source and its generated view. Compare the time to test a bookmark on another post before and after the edits and again without changes. The four-resource app has only one parent.
 
-Expect a nonzero exit if **any** Linux save takes a second or longer, even when all 228 creation tests pass. The [first run](DEV_LOOP.md#editing-related-resources) missed 20 of 60 saves. Focused test times are separate. This exercise measures development on one machine. It says nothing about how many readers the deployed app can serve.
+Expect a nonzero exit if **any** Linux save takes a second or longer, even when all 228 creation tests pass. The [first run](DEV_LOOP.md#editing-related-resources) missed 20 of 60 saves. After [reusing the router](DEV_LOOP.md#saving-with-controller-aliases) and [keeping each form with its page](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 passed. Focused test times are separate. This exercise measures development on one machine. It says nothing about how many readers the deployed app can serve.
 
 ### Keep replying while mail is stuck
 

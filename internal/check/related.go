@@ -14,7 +14,7 @@ import (
 	"github.com/tramhq/tram/internal/schema"
 )
 
-var commentButton = edit{"app/views/partials/comments.html", "Add comment", "<button>Add comment</button>", "<button>Add comment</button>"}
+var commentButton = edit{"app/views/comments/list.html", "Add comment", "<button>Add comment</button>", "<button>Add comment</button>"}
 
 // Keep the first family unchanged as more parents and their children arrive.
 func growRelated(ctx context.Context, parent, tram string, n int) error {
@@ -81,7 +81,7 @@ func growRelated(ctx context.Context, parent, tram string, n int) error {
 		if err != nil {
 			return errors.Join(result, err)
 		}
-		return errors.Join(result, growthChanges(edited, after, commentButton.file, "app/views/partials/comments_gen.go"))
+		return errors.Join(result, growthChanges(edited, after, commentButton.file, "app/views/comments/list_gen.go"))
 	})
 	return errors.Join(live, check(), testFamilies(ctx, dir, families))
 }

@@ -121,6 +121,17 @@ func removeViews(ctx context.Context, root *os.Root, obsolete files) error {
 	return nil
 }
 
+// Scaffolding checks both declarations even before a view has been compiled.
+func viewFunction(signature string) string {
+	fn, _, ok := strings.Cut(signature, "(")
+	if !ok || !token.IsIdentifier(fn) || !ast.IsExported(fn) {
+		return ""
+	}
+	return fn
+}
+
+func templateName(fn string) string { return "template" + fn }
+
 // Keep Go expressions in the generated function. The standard HTML template
 // sees only positional slots and ranges, never an application object.
 func compileView(module, name, src string) (string, error) {
@@ -133,8 +144,8 @@ func compileView(module, name, src string) (string, error) {
 	if !ok || !found {
 		return "", fmt.Errorf("expected {{ view Name(parameters) }} on line 1")
 	}
-	fn, _, ok := strings.Cut(signature, "(")
-	if !ok || !token.IsIdentifier(fn) || !ast.IsExported(fn) {
+	fn := viewFunction(signature)
+	if fn == "" {
 		return "", fmt.Errorf("expected exported view name")
 	}
 	var code, markup strings.Builder
@@ -232,7 +243,7 @@ func compileView(module, name, src string) (string, error) {
 	if len(stack) != 1 {
 		return "", fmt.Errorf("missing {{ end }}")
 	}
-	result := "template" + fn + ".Render(" + root + ")"
+	result := templateName(fn) + ".Render(" + root + ")"
 	if layout != "" {
 		fmt.Fprintf(&code, "//line %s:2\n", file)
 		result = layout + result + ")"
@@ -251,7 +262,7 @@ func compileView(module, name, src string) (string, error) {
 	if !strings.ContainsAny(markup.String(), "`\r\x00") {
 		literal = "`" + markup.String() + "`"
 	}
-	fmt.Fprintf(&code, "\nvar template%s = view.MustParse(%q, %s)\n", fn, file, literal)
+	fmt.Fprintf(&code, "\nvar %s = view.MustParse(%q, %s)\n", templateName(fn), file, literal)
 	return viewSource(module, pkg, code.String())
 }
 

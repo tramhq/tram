@@ -58,6 +58,9 @@ func TestScaffoldWorkflow(t *testing.T) {
 	// Don't migrate first. Neither the new models nor a working app exist.
 	write("app/controllers/unfinished.go", []byte("package controllers\nfunc unfinished("))
 	build("tool", "tram", "generate", "scaffold", "Item", "customer:references", "label:string")
+	// The parent also uses routes for links and models for its typed arguments.
+	build("tool", "tram", "generate", "scaffold", "Route", "customer:references", "label:string")
+	build("tool", "tram", "generate", "scaffold", "Model", "customer:references", "label:string")
 	if !bytes.Contains(read(page), []byte(custom)) || !bytes.HasPrefix(read(ctrl), []byte("// Our customer controller.")) {
 		t.Fatal("lost hand-written edits")
 	}
@@ -73,7 +76,10 @@ func TestScaffoldWorkflow(t *testing.T) {
 		name := filepath.Join("db/migrate", migration.Name())
 		files[name] = read(name)
 	}
-	for _, name := range []string{customer, item, page, ctrl, "config/routes.go", "app/models/customer.go", "app/controllers/items_test.go"} {
+	for _, name := range []string{
+		customer, item, page, ctrl, "config/routes.go", "app/models/customer.go", "app/controllers/items_test.go",
+		"app/views/customers/item_list.go", "app/views/items/input.go", "app/views/items/list.html",
+	} {
 		files[name] = read(name)
 	}
 	// Even a syntax error in the fixture definitions must not block migration.

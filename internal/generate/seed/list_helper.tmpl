@@ -1,0 +1,11 @@
+package [[.ParentKey]]s
+
+import (
+	"[[.Module]]/app/models"
+	[[if ne .Pages .Table]][[.Pages]] [[end]]"[[.Module]]/app/views/[[.Table]]"
+	"github.com/tramhq/tram/view"
+)
+
+func [[.ListHelper]](parent models.[[.Parent]], items []models.[[.Name]]) view.HTML {
+	return [[.Pages]].List(parent, items, [[.Pages]].Input{}, "")
+}

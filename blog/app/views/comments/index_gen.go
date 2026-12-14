@@ -5,7 +5,6 @@ package comments
 import (
 	"example.com/blog/app/models"
 	"example.com/blog/app/views/layouts"
-	"example.com/blog/app/views/partials"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/view"
 )
@@ -30,7 +29,7 @@ func Index(post models.Post, replies models.Discussion, message string, draft st
 	if replies.Earlier {
 		var data1 view.Data
 //line index.html:12
-		data1.Include(partials.Replies(post.ID, replies))
+		data1.Include(Replies(post.ID, replies))
 //line index.html:14
 		data1.Text(view.Text(routes.PostCommentsPath(post.ID)))
 		add2(data1)
@@ -39,7 +38,7 @@ func Index(post models.Post, replies models.Discussion, message string, draft st
 		add3 := data0.Group()
 		var data1 view.Data
 //line index.html:16
-		data1.Include(partials.Discussion(post, replies, message, draft))
+		data1.Include(Discussion(post, replies, message, draft))
 		add3(data1)
 	}
 //line index.html:2

@@ -84,7 +84,7 @@ func Show(post models.Post, replies models.Discussion, filename string, signedIn
 //line show.html:41
 	data0.Text(view.Text(routes.PostCommentsPath(post.ID)))
 //line show.html:42
-	data0.Include(partials.Discussion(post, replies, "", ""))
+	data0.Include(discussion(post, replies))
 //line show.html:2
 	return layouts.Page(post.Title, templateShow.Render(data0))
 }
