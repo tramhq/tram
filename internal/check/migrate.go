@@ -16,6 +16,7 @@ var generatedFiles = []string{
 	"app/models/comment_gen.go",
 	"app/models/draft_gen.go",
 	"app/models/bookmark_gen.go",
+	"app/models/reply_receipt_gen.go",
 	"routes/paths_gen.go",
 	"internal/router/internal/controllers/aliases_gen.go",
 	"internal/router/router_gen.go",

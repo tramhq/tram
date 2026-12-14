@@ -9,7 +9,7 @@ import (
 )
 
 //line discussion.html:1
-func Discussion(post models.Post, replies models.Discussion, message string, draft string) view.HTML {
+func Discussion(post models.Post, replies models.Discussion, form ReplyForm) view.HTML {
 	var data0 view.Data
 //line discussion.html:3
 	data0.Text(view.Text(routes.PostCommentsPath(post.ID)))
@@ -19,16 +19,18 @@ func Discussion(post models.Post, replies models.Discussion, message string, dra
 	data0.Include(Replies(post.ID, replies))
 	add1 := data0.Group()
 //line discussion.html:8
-	if !post.RepliesClosed {
+	if !post.RepliesClosed && !form.Conflict {
 		var data1 view.Data
 //line discussion.html:9
 		data1.Text(view.Text(routes.PostCommentsPath(post.ID)))
-		add2 := data1.Group()
 //line discussion.html:10
-		if message != "" {
-			var data2 view.Data
+		data1.Text(view.Text(models.NewReplyID()))
+		add2 := data1.Group()
 //line discussion.html:11
-			data2.Text(view.Text(message))
+		if form.Message != "" {
+			var data2 view.Data
+//line discussion.html:12
+			data2.Text(view.Text(form.Message))
 			add2(data2)
 		}
 		add1(data1)
@@ -38,11 +40,37 @@ func Discussion(post models.Post, replies models.Discussion, message string, dra
 		var data1 view.Data
 		add4 := data1.Group()
 //line discussion.html:18
-		if draft != "" {
+		if post.RepliesClosed {
 			var data2 view.Data
-//line discussion.html:21
-			data2.Text(view.Text(draft))
 			add4(data2)
+		}
+		add5 := data1.Group()
+//line discussion.html:21
+		if form.Conflict {
+			var data2 view.Data
+			add5(data2)
+		}
+		add6 := data1.Group()
+//line discussion.html:24
+		if form.Draft != "" {
+			var data2 view.Data
+			add7 := data2.Group()
+//line discussion.html:25
+			if !form.Conflict {
+				var data3 view.Data
+				add7(data3)
+			}
+//line discussion.html:29
+			data2.Text(view.Text(form.Draft))
+			add6(data2)
+		}
+		add8 := data1.Group()
+//line discussion.html:37
+		if !post.RepliesClosed {
+			var data2 view.Data
+//line discussion.html:38
+			data2.Text(view.Text(routes.PostCommentsPath(post.ID)))
+			add8(data2)
 		}
 		add3(data1)
 	}
@@ -57,18 +85,26 @@ var templateDiscussion = view.MustParse("discussion.html", `<turbo-frame id="com
     </div>
     {{range index . 3}}
       <form method="post" action="{{index . 0}}" autocomplete="off">
-        {{range index . 1}}
+        <input type="hidden" name="reply_id" value="{{index . 1}}">
+        {{range index . 2}}
           <div role="alert">{{index . 0}}</div>
         {{end}}
         <label>New comment<textarea data-tram-draft name="body" rows="3" required></textarea></label>
         <button>Add comment</button>
       </form>
     {{end}}{{range index . 4}}
-      <p>Replies are closed.</p>
       {{range index . 0}}
-        <div role="alert">Your reply wasn’t posted. Copy it before leaving this page.</div>
+        <p>Replies are closed.</p>
+      {{end}}
+      {{range index . 1}}
+        <div role="alert">This form already posted a reply. This attempt didn’t save your edits. Copy them before leaving this page.</div>
+      {{end}}
+      {{range index . 2}}
+        {{range index . 0}}
+          <div role="alert">This attempt didn’t post your reply. Copy it before leaving this page.</div>
+        {{end}}
         <label>Your reply<textarea readonly autocomplete="off" rows="3">
-{{index . 0}}</textarea></label>
+{{index . 1}}</textarea></label>
       {{end}}
       <style>
         #comments label:has(textarea[readonly]:placeholder-shown) { display: none }
@@ -76,6 +112,9 @@ var templateDiscussion = view.MustParse("discussion.html", `<turbo-frame id="com
       <label>Copy your latest edits before leaving this page.
         <textarea data-tram-draft name="body" readonly autocomplete="off" rows="3" placeholder=" "></textarea>
       </label>
+      {{range index . 3}}
+        <a href="{{index . 0}}" target="_blank" rel="noopener" data-turbo="false">Start a new reply in another tab</a>
+      {{end}}
     {{end}}
   </section>
 </turbo-frame>

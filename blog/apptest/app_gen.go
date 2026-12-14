@@ -21,12 +21,13 @@ type Session struct {
 }
 
 type Fixtures struct {
-	t         *testing.T
-	session   *apptest.Session
-	bookmarks *apptest.FixtureSet[models.Bookmark, models.BookmarkParams]
-	comments  *apptest.FixtureSet[models.Comment, models.CommentParams]
-	drafts    *apptest.FixtureSet[models.Draft, models.DraftParams]
-	posts     *apptest.FixtureSet[models.Post, models.PostParams]
+	t              *testing.T
+	session        *apptest.Session
+	bookmarks      *apptest.FixtureSet[models.Bookmark, models.BookmarkParams]
+	comments       *apptest.FixtureSet[models.Comment, models.CommentParams]
+	drafts         *apptest.FixtureSet[models.Draft, models.DraftParams]
+	posts          *apptest.FixtureSet[models.Post, models.PostParams]
+	reply_receipts *apptest.FixtureSet[models.ReplyReceipt, models.ReplyReceiptParams]
 }
 
 func New(t *testing.T) *Session {
@@ -43,12 +44,13 @@ func NewWithSQLCounts(t *testing.T) *Session {
 
 func withFixtures(t *testing.T, s *apptest.Session) *Session {
 	return &Session{Session: s, fixtures: Fixtures{
-		t:         t,
-		session:   s,
-		bookmarks: apptest.NewFixtureSet[models.Bookmark, models.BookmarkParams](s),
-		comments:  apptest.NewFixtureSet[models.Comment, models.CommentParams](s),
-		drafts:    apptest.NewFixtureSet[models.Draft, models.DraftParams](s),
-		posts:     apptest.NewFixtureSet[models.Post, models.PostParams](s),
+		t:              t,
+		session:        s,
+		bookmarks:      apptest.NewFixtureSet[models.Bookmark, models.BookmarkParams](s),
+		comments:       apptest.NewFixtureSet[models.Comment, models.CommentParams](s),
+		drafts:         apptest.NewFixtureSet[models.Draft, models.DraftParams](s),
+		posts:          apptest.NewFixtureSet[models.Post, models.PostParams](s),
+		reply_receipts: apptest.NewFixtureSet[models.ReplyReceipt, models.ReplyReceiptParams](s),
 	}}
 }
 

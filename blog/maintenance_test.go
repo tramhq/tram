@@ -40,6 +40,7 @@ func TestMaintenanceMessage(t *testing.T) {
 func TestMaintenance(t *testing.T) {
 	path := routes.PostCommentsPath(12)
 	form := "body=" + url.QueryEscape("\nMy reply </textarea> & more")
+	const id = "ABCDEFGHIJKLMNOPQRSTUVW234"
 	for _, tc := range []struct {
 		name, method, path, form, frame, origin, mediaType string
 	}{
@@ -47,6 +48,11 @@ func TestMaintenance(t *testing.T) {
 		{"discussion", "GET", path, "", "", "", "text/plain"},
 		{"frame", "POST", path, form, "comments", "", "text/vnd.turbo-stream.html"},
 		{"native", "POST", path + "?body=private", form, "", "", "text/html"},
+		{"keyed", "POST", path, form + "&reply_id=" + id, "", "", "text/html"},
+		{"empty ID", "POST", path, form + "&reply_id=", "", "", "text/plain"},
+		{"invalid ID", "POST", path, form + "&reply_id=private", "", "", "text/plain"},
+		{"repeated ID", "POST", path, form + "&reply_id=" + id + "&reply_id=" + id, "", "", "text/plain"},
+		{"keyed extra", "POST", path, form + "&reply_id=" + id + "&title=private", "", "", "text/plain"},
 		{"author", "POST", routes.PostsPath(), form, "", "", "text/plain"},
 		{"wrong case", "POST", strings.ToUpper(path), form, "", "", "text/plain"},
 		{"escaped slash", "POST", "/posts/12%2Fcomments", form, "", "", "text/plain"},
@@ -75,10 +81,10 @@ func TestMaintenance(t *testing.T) {
 				t.Fatalf("got %d %v", w.Code, h)
 			}
 			body := w.Body.String()
-			if !strings.Contains(body, "maintenance") || strings.Contains(body, "private") {
+			if !strings.Contains(body, "maintenance") || strings.Contains(body, "private") || strings.Contains(body, id) {
 				t.Fatal("missing notice or returned unrelated text")
 			}
-			if tc.mediaType != "text/plain" && (strings.Count(body, `role="alert"`) != 1 || !strings.Contains(body, "not saved. Copy it before leaving")) {
+			if tc.mediaType != "text/plain" && (strings.Count(body, `role="alert"`) != 1 || !strings.Contains(body, "This attempt did not save your reply. Copy it before leaving")) {
 				t.Fatal("expected one warning to copy the unsaved reply")
 			}
 			if tc.mediaType == "text/html" {

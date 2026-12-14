@@ -161,5 +161,28 @@
       "nullable": false,
       "default": "CURRENT_TIMESTAMP"
     }
+  ],
+  "reply_receipts": [
+    {
+      "name": "id",
+      "type": "integer",
+      "nullable": false,
+      "primary_key": true
+    },
+    {
+      "name": "body_hash",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "request_key",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "story_number",
+      "type": "integer",
+      "nullable": false
+    }
   ]
 }

@@ -43,9 +43,13 @@ func TestCommentRollsBackWhenNotificationFails(t *testing.T) {
 	post := s.Fixtures().Post("first")
 	s.FailMailEnqueues()
 
-	s.Post(routes.PostCommentsPath(post.ID), apptest.Form{"body": "A valid reply"}).
+	id := replyID(t, s.Get(routes.PostPath(post.ID)).Body())
+	s.Post(routes.PostCommentsPath(post.ID), apptest.Form{"body": "A valid reply", "reply_id": id}).
 		AssertStatus(http.StatusInternalServerError)
 	s.AssertNoEmailEnqueued()
+	if receipts, err := models.ReplyReceipts().All(s); err != nil || len(receipts) != 0 {
+		t.Fatalf("expected no receipts after failed notification, got %d, %v", len(receipts), err)
+	}
 	replies, err := post.Comments().All(s)
 	if err != nil {
 		t.Fatal(err)

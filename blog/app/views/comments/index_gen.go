@@ -10,7 +10,7 @@ import (
 )
 
 //line index.html:1
-func Index(post models.Post, replies models.Discussion, message string, draft string) view.HTML {
+func Index(post models.Post, replies models.Discussion, form ReplyForm) view.HTML {
 	var data0 view.Data
 //line index.html:4
 	data0.Text(view.Text(routes.PostPath(post.ID)))
@@ -38,7 +38,7 @@ func Index(post models.Post, replies models.Discussion, message string, draft st
 		add3 := data0.Group()
 		var data1 view.Data
 //line index.html:16
-		data1.Include(Discussion(post, replies, message, draft))
+		data1.Include(Discussion(post, replies, form))
 		add3(data1)
 	}
 //line index.html:2

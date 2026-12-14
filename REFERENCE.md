@@ -180,7 +180,7 @@ A guest may be typing when you take the journal down. Stop the [standalone blog]
 ADDR=127.0.0.1:3000 ./blog maintenance
 ```
 
-This mode needs no database, uploads or workers. It returns 503. If you use a proxy, pass through the 503 body and content type. A guest who tries to reply from an open post or discussion sees **Your reply was not saved. Copy it before leaving this page.** With Turbo the original field stays editable. Without Turbo the normal guest form returns a read-only copy of the submitted text. The copy requires a single valid body field and a URL-encoded form of at most 1 MiB. Other forms get a plain notice. Copy long drafts and private edits before submitting. Going Back may lose the draft.
+This mode needs no database, uploads or workers. It returns 503. If you use a proxy, pass through the 503 body and content type. A guest who tries to reply from an open post or discussion sees **This attempt did not save your reply. Copy it before leaving this page.** With Turbo the original field stays editable. Without Turbo the normal guest form returns a read-only copy of the submitted text. The copy requires a URL-encoded form of at most 1 MiB. Send one valid body field and optionally the [reply ID](#retry-a-guest-reply) from the form. The copy omits that ID. Other forms get a plain notice. Copy long drafts and private edits before submitting. Going Back may lose the draft.
 
 Stop maintenance before restarting the journal. Open a fresh tab, check the story and look for an already saved reply before posting once. A request accepted just before shutdown might already have committed. [Try the browser check](internal/check/browser_maintenance.go) on Linux with `go run ./internal/check browser` from the repository root. See [D129](DECISIONS.md#d129-keep-an-unsent-reply-during-maintenance) for the limits of the check.
 
@@ -1086,11 +1086,11 @@ The [post view](blog/app/views/posts/show.html) and [comments page](blog/app/vie
 {{ render discussion(post, replies) }}
 ```
 
-[The helper next to the post view](blog/app/views/posts/discussion.go) is ordinary Go. It supplies an empty message and draft. The comments page calls the same form with its own arguments.
+[The helper next to the post view](blog/app/views/posts/discussion.go) is ordinary Go. It supplies a fresh form with no message or draft. The comments page calls the same form with its own arguments.
 
 ```go
 func discussion(post models.Post, replies models.Discussion) view.HTML {
-    return comments.Discussion(post, replies, "", "")
+    return comments.Discussion(post, replies, comments.ReplyForm{})
 }
 ```
 
@@ -1117,6 +1117,23 @@ To rename a view, move its lowercase `.html` source and leave the generated sibl
 ### Inline comments
 
 The [layout](blog/app/views/layouts/page.html) loads [Turbo](app/assets/README.md) from `/_tram/turbo.js` on the same server. The standalone binary includes that module. The [discussion](blog/app/views/comments/discussion.html) opts into a named Turbo Frame. On success the normal redirect returns a page containing the updated frame. For invalid input the [controller](blog/app/controllers/comments.go) renders the form and message with HTTP 422. With JavaScript off the same form loads a full page.
+
+### Retry a guest reply
+
+From the repository root run
+
+```sh
+go -C blog test -count=1 ./app/controllers -run 'TestRetry|TestCloseAndReopenReplies|TestCommentRollsBackWhenNotificationFails'
+go run ./internal/check live
+```
+
+The [controller test](blog/app/controllers/reply_receipt_test.go) submits the same form twice. Expect one reply and one queued notification. The [browser check](internal/check/live_retry.go) keeps the first form on screen after a successful save, then tries it again. Two readers should see one copy. Type the same words in the fresh form to add a second. Changing the words on a form that already succeeded shows a warning and a copy of the rejected text. Later edits stay separate. If replies are still open, start a new reply in another tab.
+
+The [blog](blog/app/controllers/comments.go) reads a hidden `reply_id` from the submitted fields. Each newly rendered form gets its own ID. Keep forms out of shared caches and broadcasts. An exact retry can still succeed after replies close or a moderator removes the comment. It leaves the discussion as it is. The post must still exist. This [receipt](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost) protects one database transaction. A process can stop before it broadcasts, and a worker can still deliver twice after a crash.
+
+**Upgrade the blog.** Rehearse on a [backup](#verify-a-backup). Stop old writers and let requests finish. Use the new [maintenance page](#keep-a-guest-reply-during-maintenance). The old page cannot return a native draft with the extra field. Run `./blog migrate` with the new binary, then start only the new writers. In development run `go tool tram db:migrate` in the blog to refresh the dump and generated files. A stale dump can leave `ReplyReceiptParams` undefined. Restart watchers after checking the diff.
+
+Earlier forms with just a body still work. They can post twice. A retry can also post twice if it reaches an older writer or a restored database without the receipt. [Check compatibility before switching back](#when-a-build-lacks-an-applied-migration). Keep the table and history, use the earlier server without its migration command and check uncertain submissions against saved replies and queued work before resending.
 
 ### Watch replies arrive
 

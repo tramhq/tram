@@ -17,12 +17,26 @@ import (
 type CommentsController struct{}
 
 func (c *CommentsController) Create(ctx *app.Context, postID int64, params models.CommentParams) error {
+	form, err := ctx.Form()
+	if err != nil {
+		return err
+	}
+	id := form.Get("reply_id")
+	if form.Has("reply_id") && (len(form["reply_id"]) != 1 || !models.ValidReplyID(id)) {
+		return ctx.TextStatus(http.StatusBadRequest, "Invalid reply ID")
+	}
+
+	var replay bool
 	var post models.Post
 	closed := errors.New("replies are closed")
-	err := ctx.Transaction(func(tx *app.Tx) error {
+	err = ctx.Transaction(func(tx *app.Tx) error {
 		var err error
 		post, err = models.Posts().FindForReply(tx, postID)
 		if err != nil {
+			return err
+		}
+		replay, err = post.ReserveReply(tx, id, params.Body)
+		if err != nil || replay {
 			return err
 		}
 		if post.RepliesClosed {
@@ -35,19 +49,22 @@ func (c *CommentsController) Create(ctx *app.Context, postID int64, params model
 		return mailers.CommentNotification(post, comment).DeliverLater(tx)
 	})
 	if err != nil {
-		if errors.Is(err, closed) {
+		conflict := errors.Is(err, models.ErrReplyConflict)
+		if conflict || errors.Is(err, closed) {
 			if err := db.ValidateText(params.Body); err != nil {
 				return err
 			}
-			return c.discussion(ctx, post, http.StatusConflict, "", params.Body)
+			return c.discussion(ctx, post, http.StatusConflict, comments.ReplyForm{Draft: params.Body, Conflict: conflict})
 		}
 		var invalid app.Invalid
 		if errors.As(err, &invalid) {
-			return c.discussion(ctx, post, http.StatusUnprocessableEntity, invalid.Error(), "")
+			return c.discussion(ctx, post, http.StatusUnprocessableEntity, comments.ReplyForm{Message: invalid.Error()})
 		}
 		return err
 	}
-	ctx.Broadcast(routes.PostCommentsPath(post.ID))
+	if !replay {
+		ctx.Broadcast(routes.PostCommentsPath(post.ID))
+	}
 	return ctx.Redirect(routes.PostPath(post.ID))
 }
 
@@ -70,7 +87,7 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 			return err
 		}
 		ctx.NoStore()
-		return ctx.HTML(comments.Index(post, replies, "", ""))
+		return ctx.HTML(comments.Index(post, replies, comments.ReplyForm{}))
 	}
 	if ctx.StreamRequested() {
 		return ctx.StreamUpdates(routes.PostCommentsPath(post.ID), func() ([]app.Update, error) {
@@ -91,14 +108,14 @@ func (c *CommentsController) Index(ctx *app.Context, postID int64) error {
 			return updates, nil
 		})
 	}
-	return c.discussion(ctx, post, http.StatusOK, "", "")
+	return c.discussion(ctx, post, http.StatusOK, comments.ReplyForm{})
 }
 
-func (c *CommentsController) discussion(ctx *app.Context, post models.Post, status int, message, draft string) error {
+func (c *CommentsController) discussion(ctx *app.Context, post models.Post, status int, form comments.ReplyForm) error {
 	replies, err := post.PublicReplies(ctx)
 	if err != nil {
 		return err
 	}
 	ctx.NoStore()
-	return ctx.HTMLStatus(status, comments.Index(post, replies, message, draft))
+	return ctx.HTMLStatus(status, comments.Index(post, replies, form))
 }

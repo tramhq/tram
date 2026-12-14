@@ -1,24 +1,32 @@
-{{ view Discussion(post models.Post, replies models.Discussion, message string, draft string) }}
+{{ view Discussion(post models.Post, replies models.Discussion, form ReplyForm) }}
 <turbo-frame id="comments" data-turbo="true">
   <tram-stream src="{{ routes.PostCommentsPath(post.ID) }}"></tram-stream>
   <section>
     <div id="{{ post.RepliesID() }}" data-tram-versioned>
       {{ render Replies(post.ID, replies) }}
     </div>
-    {{ if !post.RepliesClosed }}
+    {{ if !post.RepliesClosed && !form.Conflict }}
       <form method="post" action="{{ routes.PostCommentsPath(post.ID) }}" autocomplete="off">
-        {{ if message != "" }}
-          <div role="alert">{{ message }}</div>
+        <input type="hidden" name="reply_id" value="{{ models.NewReplyID() }}">
+        {{ if form.Message != "" }}
+          <div role="alert">{{ form.Message }}</div>
         {{ end }}
         <label>New comment<textarea data-tram-draft name="body" rows="3" required></textarea></label>
         <button>Add comment</button>
       </form>
     {{ else }}
-      <p>Replies are closed.</p>
-      {{ if draft != "" }}
-        <div role="alert">Your reply wasn’t posted. Copy it before leaving this page.</div>
+      {{ if post.RepliesClosed }}
+        <p>Replies are closed.</p>
+      {{ end }}
+      {{ if form.Conflict }}
+        <div role="alert">This form already posted a reply. This attempt didn’t save your edits. Copy them before leaving this page.</div>
+      {{ end }}
+      {{ if form.Draft != "" }}
+        {{ if !form.Conflict }}
+          <div role="alert">This attempt didn’t post your reply. Copy it before leaving this page.</div>
+        {{ end }}
         <label>Your reply<textarea readonly autocomplete="off" rows="3">
-{{ draft }}</textarea></label>
+{{ form.Draft }}</textarea></label>
       {{ end }}
       <style>
         #comments label:has(textarea[readonly]:placeholder-shown) { display: none }
@@ -26,6 +34,9 @@
       <label>Copy your latest edits before leaving this page.
         <textarea data-tram-draft name="body" readonly autocomplete="off" rows="3" placeholder=" "></textarea>
       </label>
+      {{ if !post.RepliesClosed }}
+        <a href="{{ routes.PostCommentsPath(post.ID) }}" target="_blank" rel="noopener" data-turbo="false">Start a new reply in another tab</a>
+      {{ end }}
     {{ end }}
   </section>
 </turbo-frame>

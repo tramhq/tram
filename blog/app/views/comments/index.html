@@ -1,4 +1,4 @@
-{{ view Index(post models.Post, replies models.Discussion, message string, draft string) }}
+{{ view Index(post models.Post, replies models.Discussion, form ReplyForm) }}
 {{ layout layouts.Page("Comments on " + post.Title) }}
 <div class="story">
   <a href="{{ routes.PostPath(post.ID) }}">← Read the post</a>
@@ -13,6 +13,6 @@
     </section>
     <a href="{{ routes.PostCommentsPath(post.ID) }}">Latest comments</a>
   {{ else }}
-    {{ render Discussion(post, replies, message, draft) }}
+    {{ render Discussion(post, replies, form) }}
   {{ end }}
 </div>
