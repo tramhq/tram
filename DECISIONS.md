@@ -806,6 +806,12 @@ Require an explicit endpoint, region, private bucket and credentials. Allow loca
 
 Changing a store does not move objects. A switch requires copying and verifying them with writers stopped. Follows from sections 1, 4–6, 8 and 11 and invariants 4–10.
 
+### When the uploader stops
+
+[Open the same post through two running copies](REFERENCE.md#read-an-upload-through-a-second-copy). The old restart check still passed when only the second copy used an empty directory. Its page had the link but the file returned 500 on SQLite and PostgreSQL. The [new check](internal/check/attachments.go) inspects the guest’s original HTML and requests the bytes through that copy. Putting the link in a comment fooled a text search. [Parse the link](internal/check/attachments_test.go) before a live update can repair the page.
+
+Both a shared directory and a single RustFS bucket on loopback served the original file after the uploader stopped. In a separate local trial, stopping RustFS left the link visible and the download failed. Restarting RustFS with its data restored downloads without restarting the reader. This covers two processes on a Linux host. Multiple hosts, network filesystems and managed object stores remain unverified. Follows from sections 5 and 13.
+
 ## D65. Check a whole day at the blog
 
 **Decision for [section 11](VISION.md#11-phase-2-acceptance-in-the-blog).** One author recovers access, signs in again, publishes with a file and receives a reply. The reader can still get the file after a restart. The editor gets the queued notification and recurring summaries. A local preview keeps development mail inside the process. A command claiming this result must exercise both databases.

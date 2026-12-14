@@ -1299,6 +1299,14 @@ The database holds the original name, object key, size and digest. **Back up and
 
 The object is saved first. A failed database commit or an interrupted request can leave a file without a row. With all writers stopped, compare the private directory with `_tram_attachments_posts.object_key` and investigate unmatched entries against your backups. An empty attachment returns 404. If a linked file is missing or its contents differ, the download fails before any file bytes are sent.
 
+### Read an upload through a second copy
+
+**Share the database and the uploaded files.** Point both copies at the same durable directory with `BLOG_STORAGE_ROOT` or the same [private bucket](#use-a-private-s3-bucket). The same directory name on separate local disks leaves each copy with different files. A page can show the right link while the download returns 500.
+
+Run `go run ./internal/check attachments` from the repository root with Chrome. To include PostgreSQL, set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](#checks). Two copies of the same executable start in separate working directories on one host. The second opens the post before upload, then checks the link and downloads the original bytes while the uploader is running and again after it stops. Both stop before the restore check. A fresh process serves the file after restart.
+
+Check a deployment the same way. Start a fresh guest visit through the second copy. Follow the link and compare the file with the original. A [live page](#watch-replies-arrive) on another server can still need a refresh.
+
 ### Use a private S3 bucket
 
 For a local rehearsal, run `python3 internal/check/testdata/s3/check.py` from the repository root with [these prerequisites](internal/check/testdata/s3/). It starts a disposable RustFS server with temporary credentials, exercises the same browser upload and verifies private access, one object per database and the original bytes. It never uses your storage settings.
@@ -1361,7 +1369,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go) and [check its digest](internal/check/scheduled.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
-| `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
+| `attachments` | [Upload as the owner](internal/check/attachments.go) in Chrome. Test access and duplicate submissions. [Download on a second copy](#read-an-upload-through-a-second-copy) before and after the uploader stops. [Check a restored copy](internal/check/attachment_restore.go) with missing, damaged, moved and unlinked uploads. Restart, open the public link and verify the name, headers and exact bytes. |
 | `live` | [Three browser sessions](internal/check/live.go) check one copy per reply, unrelated traffic, drafting, reconnects after maintenance, a delayed form response, a live public download and a development reload. |
 | `cache` | Compare [memory and SQL](internal/check/cache.go) with warm and cold reads. Verify live snapshots, rollback, privacy, fresh uploads and restart. |
 | `container` | [Build and replace](internal/check/container.go) the app on `scratch` with both databases. Run explicitly or as part of `phase3`. |

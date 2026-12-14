@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/chromedp/chromedp"
+	"golang.org/x/net/html"
 )
 
 const notesFile = "app/controllers/testdata/notes.txt"
@@ -75,21 +76,17 @@ func checkAttachments(ctx context.Context, dir string, s3 []string) error {
 			}
 			return start(ctx, cwd, binary, database, env...)
 		}
-		s, err := serve()
-		if err != nil {
-			return err
-		}
 		notes := filepath.Join(dir, notesFile)
-		path, uploadErr := uploadInChrome(ctx, s, binary, database, notes)
-		if err := errors.Join(uploadErr, s.stop(), s.verifyStopped()); err != nil {
-			return err
-		}
-
-		// Leave only the stored copy. A fresh client has no author cookies.
 		want, err := os.ReadFile(notes)
 		if err != nil {
 			return err
 		}
+		path, err := uploadAcrossCopies(ctx, serve, binary, database, notes, want)
+		if err != nil {
+			return err
+		}
+
+		// Both copies have stopped. Leave only the stored file for restore and restart.
 		if err := os.Remove(notes); err != nil {
 			return err
 		}
@@ -114,12 +111,104 @@ func checkAttachments(ctx context.Context, dir string, s3 []string) error {
 		if err := downloadNotes(ctx, reader, path, chromePostBody, want); err != nil {
 			return err
 		}
-		fmt.Println("Verified owner-only upload in Chrome, duplicate rejection and public download after restart")
+		fmt.Println("Verified owner-only upload in Chrome, duplicate rejection and public downloads on a second copy and after restart")
 		return nil
 	})
 }
 
-func uploadInChrome(ctx context.Context, guest *server, binary, database, notes string) (string, error) {
+func uploadAcrossCopies(ctx context.Context, serve func() (*server, error), binary, database, notes string, want []byte) (path string, err error) {
+	// Keep the same reader running from publication through the writer's exit.
+	reader, err := serve()
+	if err != nil {
+		return "", fmt.Errorf("starting the reading copy: %w", err)
+	}
+	defer func() { err = errors.Join(err, reader.stop(), reader.verifyStopped()) }()
+
+	writer, err := serve()
+	if err != nil {
+		return "", fmt.Errorf("starting the uploading copy: %w", err)
+	}
+	path, uploadErr := uploadInChrome(ctx, writer, reader, binary, database, notes, want)
+	if err := errors.Join(uploadErr, writer.stop(), writer.verifyStopped()); err != nil {
+		return "", err
+	}
+	if err := readSharedNotes(ctx, reader, path, want); err != nil {
+		return "", fmt.Errorf("second copy after uploader stopped: %w", err)
+	}
+	return path, nil
+}
+
+func readSharedNotes(ctx context.Context, reader *server, path string, want []byte) error {
+	page, err := reader.page(ctx, path)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(page, html.EscapeString(chromePostBody)) || strings.Contains(page, `name="attachment"`) {
+		return errors.New("expected the published post without upload controls")
+	}
+	endpoint := path + "/attachments"
+	if err := checkNotesLink(page, endpoint, want != nil); err != nil {
+		return err
+	}
+	if want == nil {
+		_, err := reader.expect(ctx, "GET", endpoint, nil, http.StatusNotFound)
+		return err
+	}
+	return checkNotes(ctx, reader, endpoint, want)
+}
+
+// Check the guest response itself, before a live update can change the page.
+func checkNotesLink(page, endpoint string, attached bool) error {
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		return err
+	}
+	found := false
+links:
+	for a := range doc.Descendants() {
+		if a.Type != html.ElementNode || a.Data != "a" {
+			continue
+		}
+		inStory := false
+		for parent := range a.Ancestors() {
+			if parent.Data == "template" {
+				continue links
+			}
+			if parent.Data == "article" {
+				inStory = true
+			}
+		}
+		var href string
+		var download bool
+		for _, attr := range a.Attr {
+			switch attr.Key {
+			case "href":
+				href = attr.Val
+			case "download":
+				download = true
+			}
+		}
+		if href != endpoint {
+			continue
+		}
+		var label strings.Builder
+		for node := range a.Descendants() {
+			if node.Type == html.TextNode {
+				label.WriteString(node.Data)
+			}
+		}
+		if found || !attached || !inStory || !download || strings.Join(strings.Fields(label.String()), " ") != "Download notes.txt" {
+			return errors.New("unexpected attachment link on the guest page")
+		}
+		found = true
+	}
+	if attached && !found {
+		return errors.New("missing notes.txt download link on the guest page")
+	}
+	return nil
+}
+
+func uploadInChrome(ctx context.Context, guest, peer *server, binary, database, notes string, want []byte) (string, error) {
 	password := rand.Text()
 	owner, token, err := signIn(ctx, guest, binary, database, password)
 	if err != nil {
@@ -172,8 +261,14 @@ func uploadInChrome(ctx context.Context, guest *server, binary, database, notes 
 			return err
 		}
 
+		if err := readSharedNotes(tab, peer, path, nil); err != nil {
+			return fmt.Errorf("second copy before upload: %w", err)
+		}
 		if err := attachNotes(tab, endpoint, notes); err != nil {
 			return err
+		}
+		if err := readSharedNotes(tab, peer, path, want); err != nil {
+			return fmt.Errorf("second copy while uploader is running: %w", err)
 		}
 		return rejectUpload(tab, owner, endpoint, token, http.StatusConflict)
 	})
