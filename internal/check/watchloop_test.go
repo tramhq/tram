@@ -1,12 +1,15 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -77,4 +80,49 @@ func TestViewSaveLosesControllerEdit(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "<h1>Posts ") {
 		t.Fatalf("expected missing edited controller heading, got %v", err)
 	}
+}
+
+type slowSave struct {
+	file     string
+	requests int
+}
+
+func (s *slowSave) RoundTrip(*http.Request) (*http.Response, error) {
+	s.requests++
+	switch s.requests {
+	case 1: // Initial page.
+	case 2:
+		time.Sleep(time.Second + time.Nanosecond)
+	default:
+		return nil, errors.New("next request failed")
+	}
+	title, err := os.ReadFile(s.file)
+	if err != nil {
+		return nil, err
+	}
+	w := httptest.NewRecorder()
+	w.Header().Set("Content-Type", "text/html")
+	w.WriteString("<h1>" + strings.Trim(string(title), `"`) + "</h1>")
+	return w.Result(), nil
+}
+
+func TestFailedRequestKeepsEarlierMiss(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, controllerEdit.file)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(controllerEdit.source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s := &server{url: "http://example.invalid", client: &http.Client{Transport: &slowSave{file: file}}}
+		err := liveCheck{}.checkSaves(t.Context(), dir, s, filepath.Join(dir, "dev.log"))
+		if err == nil || !strings.Contains(err.Error(), "next request failed") {
+			t.Fatalf("wanted HTTP failure, got %v", err)
+		}
+		if runtime.GOOS == "linux" && strings.Count(err.Error(), "save 1, 1.000000001s") != 1 {
+			t.Fatalf("wanted exactly one earlier miss, got %v", err)
+		}
+	})
 }
