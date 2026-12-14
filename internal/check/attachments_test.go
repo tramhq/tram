@@ -57,3 +57,31 @@ func TestAttachmentsS3RequiresExplicitLocalSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedNotesLink(t *testing.T) {
+	const endpoint = "/posts/1/attachments"
+	const link = `<a href="/posts/1/attachments" download>Download notes.txt</a>`
+	for _, tc := range []struct {
+		name, markup string
+		attached, ok bool
+	}{
+		{"empty", "", false, true},
+		{"too soon", link, false, false},
+		{"reordered", `<a download  href='/posts/1/attachments'> Download  notes.txt </a>`, true, true},
+		{"missing", "", true, false},
+		{"comment", "<!--" + link + "-->", true, false},
+		{"template", "<template>" + link + "</template>", true, false},
+		{"duplicate", link + link, true, false},
+		{"outside story", "</article>" + link, true, false},
+		{"wrong name", strings.Replace(link, "notes.txt", "other.txt", 1), true, false},
+		{"wrong target", strings.Replace(link, "/1/", "/2/", 1), true, false},
+		{"no download", strings.Replace(link, " download", "", 1), true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkNotesLink("<article>"+tc.markup+"</article>", endpoint, tc.attached)
+			if (err == nil) != tc.ok {
+				t.Fatalf("expected success %t, got %v", tc.ok, err)
+			}
+		})
+	}
+}
