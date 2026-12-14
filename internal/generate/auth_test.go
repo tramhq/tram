@@ -104,7 +104,7 @@ func TestAuthPreflight(t *testing.T) {
 	for _, name := range []string{
 		"app/controllers/password_resets.go", "app/views/passwords/index.html", "app/mailers/passwords.go",
 		"apptest/auth.go", "apptest/auth_test.go", "internal/router/router_gen.go", "app/views/sessions/index_gen.go", "db/schema.json",
-		"config/routes.go", "repeat",
+		"internal/router/internal/controllers/aliases_gen.go", "config/routes.go", "repeat",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := authApp(t)

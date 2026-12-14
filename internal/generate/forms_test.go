@@ -55,6 +55,11 @@ var Routes = route.Map{
 			t.Errorf("missing %q in %s", want, paths)
 		}
 	}
+	aliases := files["internal/router/internal/controllers/aliases_gen.go"]
+	if !strings.Contains(aliases, `appcontrollers "test.example/site/app/controllers"`) ||
+		!strings.Contains(aliases, "type SessionParams = appcontrollers.SessionParams") || strings.Count(aliases, "Params =") != 1 {
+		t.Errorf("expected only the permitted form's params in %s", aliases)
+	}
 	router := files["internal/router/router_gen.go"]
 	for _, want := range []string{
 		`books.Show(ctx, id)`, `chapters.Index(ctx, bookID)`, `chapters.Show(ctx, bookID, id)`,

@@ -6,10 +6,10 @@
 | --- | --- |
 | New app | [Create a blog](README.md#start-from-an-empty-directory) with a pinned CLI. [Find one customer’s orders](README.md#check-an-index-for-one-customer). [Keep a deleted story’s link and form from reaching another story](DECISIONS.md#d135-keep-a-saved-address-with-one-record). [Open the first page](DECISIONS.md#d128-open-the-first-page-when-the-address-appears) when the address appears. [Save twice while Go builds](README.md#save-and-refresh). [Submit a blank reply](DEV_LOOP.md#finish-a-validation-response-in-development) and see the error. [Follow a request](README.md#find-the-action-behind-a-url) with a broken controller. |
 | Inherited app | [Merge migrations](README.md#check-merged-migrations), [upgrade generated models](README.md#upgrade-generated-models), [upgrade a table with replies and files](README.md#keep-older-links-valid-after-deletes), [keep replies out of post history](README.md#keep-the-post-history-accurate) and [test a job](README.md#test-a-job-without-building-the-web-pages) or [export](README.md#test-the-export-during-an-unrelated-edit) during an unrelated edit. |
-| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-a-versioned-dump). All 50 saves passed. [Keep three collections per parent](README.md#edit-a-post-with-three-child-collections). All 228 creation tests passed but 20 of 60 saves took at least a second. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
+| Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#saving-with-controller-aliases), the slowest controller save took 900 ms. All 228 creation tests passed. Ten comment saves still missed. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Keep a guest reply during maintenance](README.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](README.md#time-one-reply-behind-a-burst), [isolate a backup](README.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](README.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](README.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](README.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](README.md#hand-one-correction-back-to-rails). |
-| Next | [Keep controller saves under one second as routes accumulate](#try-next). |
+| Next | [Edit a comment without rebuilding every other view](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
@@ -18,9 +18,9 @@
 go run ./internal/check related
 ```
 
-[Measure alone](README.md#edit-a-post-with-three-child-collections) on Linux. Expect the command to report each save that takes a second or longer. At 128 resources all five controller edits missed. Keep the action in [the same file](blog/app/controllers/posts.go). Can Go reuse the compiled router after changing a heading and still catch a broken call? Reject a faster build that serves the previous text, accepts the wrong form fields or prevents a maintainer from regenerating a broken app.
+[Run it alone](README.md#edit-a-post-with-three-child-collections). Edit the [comment form](internal/generate/seed/partial.tmpl). Both the post and its comments page must show the new button and keep the reply. At 128 resources the five edits took 1,762–1,961 ms. A bookmark test on another parent recompiled 129 view packages in the [first trial](DEV_LOOP.md#editing-related-resources).
 
-The [comment button](internal/generate/seed/partial.tmpl) has a separate cost. After one edit, testing a bookmark on a different parent compiled 129 view packages. Keep checking all three edits at every size.
+Keep the form in one place and verify each save under one second. Upgrade an app that already has three collections and add a fourth. Reject a layout that loses custom changes, hides a type error or sends a rejected value to the wrong form.
 
 ## Which app goes where
 

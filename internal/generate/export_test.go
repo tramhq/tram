@@ -28,19 +28,31 @@ var Routes = route.Map{
 	{Name:"leaf_exports", Only:route.Show, Path:"/{book_id}/{book_slug}/{id}/{slug}.md"},
 	{Name:"books", Only:route.Show, Path:"/{id}/{slug}"},
 }`)
+	// An existing controller helper here must not acquire an import
+	// back to app/controllers when Tram generates its aliases.
+	if err := os.MkdirAll(filepath.Join(dir, "internal/router/controllers"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write("internal/router/controllers/heading.go", `package controllers
+func Heading(id, slug string) string { return id+"|"+slug }
+`)
 	write("app/controllers/books.go", "broken controller")
 	if err := generate.Run(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
 	write("app/controllers/books.go", `package controllers
-import "github.com/tramhq/tram/app"
+import (
+	helpers "example.com/reader/internal/router/controllers"
+	"github.com/tramhq/tram/app"
+)
 type LeafExportsController struct{}
 func (*LeafExportsController) Show(ctx *app.Context, bookID, bookSlug, id, slug string) error {
 	return ctx.TextStatus(200, bookID+"|"+bookSlug+"|"+id+"|"+slug)
 }
 type BooksController struct{}
-func (*BooksController) Show(ctx *app.Context, id, slug string) error {
-	return ctx.TextStatus(200, id+"|"+slug)
+// A direct call accepts a variadic tail even though an exact method type would not.
+func (*BooksController) Show(ctx *app.Context, id, slug string, extras ...string) error {
+	return ctx.TextStatus(200, helpers.Heading(id, slug))
 }`)
 	write("internal/router/export_test.go", `package router
 import (

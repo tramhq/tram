@@ -148,6 +148,20 @@ go tool tram test
 
 The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
 
+### Upgrade the generated router
+
+The [router](blog/internal/router/router_gen.go) now names controller types through [one more generated file](blog/internal/router/internal/controllers/aliases_gen.go). Keep editing actions in `app/controllers`. The directory `internal/router/internal/controllers` belongs to the router.
+
+For an existing app, review this [starter attribute](internal/project/starter/.gitattributes) before checking out the new file on a system that converts line endings.
+
+```gitattributes
+internal/router/internal/controllers/aliases_gen.go text eol=lf
+```
+
+Stop old watchers. Follow the [upgrade steps](#upgrade-an-installed-app), then run `go tool tram generate --check`. For this change alone, expect one new file and one changed import in `internal/router/router_gen.go`. Check both in. If a handwritten file occupies the path, preserve it and move the helper and its callers before regenerating.
+
+To roll back, restore the previous app and pinned tool together, including the absence of the new generated file. Changing only the tool can leave aliases behind. An older `generate --check` can then pass while `go tool tram test` fails after you retire a controller. See [the upgrade trial](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes).
+
 ### Upgrade generated models
 
 A guest should see the title they submitted whichever branch added a column first. After [regeneration](#upgrade-an-installed-app), a model lists `id` first, then columns by name. A database’s physical column order can differ. Review compiler errors in your own code.
