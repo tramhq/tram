@@ -9,19 +9,19 @@
 | Growth | [Grow to 128 unrelated resources](DEV_LOOP.md#growing-with-controller-aliases). All 50 saves passed. With [three collections per parent](DEV_LOOP.md#editing-the-form-in-its-own-package), all 60 saves and 228 creation tests passed. The slowest edit took 884 ms. [An extra count](DECISIONS.md#count-posts-still-waiting-for-a-first-reply) held up a guest on SQLite. |
 | Operations | [Queue a digest on publication](REFERENCE.md#queue-a-digest-when-a-draft-is-published), [pause a backfill between batches](REFERENCE.md#keep-serving-guests-during-a-backfill), [read before a write](REFERENCE.md#read-before-a-write), [reconnect after a broken stream](REFERENCE.md#watch-replies-arrive), [retry a guest reply](REFERENCE.md#retry-a-guest-reply), [keep a draft during maintenance](REFERENCE.md#keep-a-guest-reply-during-maintenance), [time mail behind a burst](REFERENCE.md#time-one-reply-behind-a-burst), [isolate a backup](REFERENCE.md#when-the-backup-is-older-than-the-live-site), [upgrade with pending work](REFERENCE.md#upgrade-a-worker-with-pending-jobs) and [switch back with queued mail](REFERENCE.md#check-a-rollback-with-saved-posts-and-queued-replies). |
 | Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Retire the guest switch and add the next chapter](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). [Interrupt a title correction and verify its history](REFERENCE.md#hand-one-correction-back-to-rails). |
-| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try an [interrupted migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [two Rails corrections](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), [an open invoice count](internal/check/testdata/mysql/#count-open-invoices) and [a publication during two claims](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Retry a reply after switching between Rails and Go](#try-next). |
+| MySQL | [Check a URL](REFERENCE.md#check-a-database-url). [Keep the production database](DECISIONS.md#d147-keep-mysql-in-production). Try a [migration](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply), [invoice count](internal/check/testdata/mysql/#count-open-invoices) and [busy queue](internal/check/testdata/mysql/#publish-while-two-jobs-are-running). Move a [Rails read](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections) and [retry a write](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
+| Next | [Deliver one public reply to 96 readers](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore with a separate app and real distributed versions including a release candidate. Verify access, sessions, links, records and file bytes. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
 ```sh
-GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run Rails .
+go run ./internal/check live
 ```
 
-With the [local Rails and MySQL setup](internal/check/testdata/mysql/#read-a-rails-post-during-two-corrections), expect the correction exercise to pass and report a lost trailing space. Next, model the [guest reply](REFERENCE.md#retry-a-guest-reply) in a separate SQL trial. Suppose Go accepted a form but Rails received the retry. Reverse the order too. Require one receipt, one comment and one pending notification each time.
+The [browser check](internal/check/live.go) should show a new reply in each open discussion, with drafts intact. What happens to the database when 96 people follow the same story? Compare one reader and 96 readers after everyone has seen the first message.
 
-A no-op update on duplicate key reported one affected row when Active Record repeated the insert. Counting that as a new receipt doubled the comment and the notification. In the opposite direction the Go driver’s default gave zero affected rows and the same rule appeared to work.
+In an [earlier blog](https://github.com/tramhq/tram/blob/7ecde694adb97a70bc272eeed1f4463cb93c98f6/blog/app/controllers/comments.go) one public update cost four extra SQL calls with one reader. With 96 it cost 236 to 268 on SQLite and 266 to 284 on PostgreSQL. Keep the work behind a save steady on one router. Check the attachment too. Reconnect after a direct edit and require the latest state. Sharing a private form, keeping old messages after delivery or making a new reader wait on an older stalled query would rule out the change.
 
 ## Which app goes where
 

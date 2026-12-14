@@ -2479,6 +2479,7 @@ From an empty directory to a saved browser reply took 3.819 seconds with the mat
 | [Open invoices](internal/check/testdata/mysql/#count-open-invoices) before guest retries | 538 / 552 | 597 / 619 | 553 / 582 | 605 / 608 | 448 / 457 | 452 / 460 | 3.826 s |
 | [Open invoices](internal/check/testdata/mysql/#count-open-invoices) after guest retries | 529 / 536 | 588 / 609 | 545 / 559 | 619 / 635 | 436 / 461 | 441 / 470 | 3.705 s |
 | [Two workers and a publisher](internal/check/testdata/mysql/#publish-while-two-jobs-are-running) | 516 / 522 | 606 / 615 | 548 / 552 | 605 / 616 | 423 / 446 | 434 / 445 | 3.663 s |
+| [Retry across Rails and Go](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff) | 543 / 546 | 599 / 615 | 547 / 583 | 602 / 631 | 428 / 429 | 437 / 458 | 3.645 s |
 
 ## Queueing a digest on publication
 
