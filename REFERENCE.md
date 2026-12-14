@@ -191,6 +191,22 @@ Stop old watchers. Follow the [upgrade steps](#upgrade-an-installed-app), then r
 
 To roll back, restore the previous app and pinned tool together, including the absence of the new generated file. Changing only the tool can leave aliases behind. An older `generate --check` can then pass while `go tool tram test` fails after you retire a controller. See [the upgrade trial](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes).
 
+### Recover a model after a partial restore
+
+```sh
+go tool tram generate --check
+```
+
+Suppose you tried Citation, then restored the app from before it had citations. The [check](DECISIONS.md#d173-find-a-model-left-behind-after-a-restore) can stop here.
+
+```text
+tram: app/models/citation_gen.go: Tram does not generate this file from db/schema.json. Restore the matching files or move this file outside the app if the model is gone. Rerun go tool tram generate
+```
+
+Stop old watchers. Compare the selected app revision, pinned tool, saved schema and generated files. If you still want Citation, restore them together. Otherwise preserve the leftover outside the module and check for related files such as `app/models/citation.go`. Review callers too. Run `go tool tram generate`, review the diff, then rerun the check and `go tool tram test`. Check your [database copy separately](#compare-two-installations).
+
+The check recognizes Tram’s header and `package models` on regular `*_gen.go` files directly in `app/models`. Changing the suffix or editing the header can hide a leftover. Generated files alone do not trigger a development rebuild. Run the check explicitly after restoring files.
+
 ### Upgrade generated models
 
 A guest should see the title they submitted whichever branch added a column first. After [regeneration](#upgrade-an-installed-app), a model lists `id` first, then columns by name. A database’s physical column order can differ. Review compiler errors in your own code.

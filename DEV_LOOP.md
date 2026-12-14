@@ -2565,6 +2565,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Check before the next migration](DECISIONS.md#d170-stop-before-the-next-migration) | 534 / 536 | 607 / 631 | 556 / 568 | 626 / 650 | 443 / 449 | 442 / 456 | 3.764 s |
 | [Compare two installations](REFERENCE.md#compare-two-installations) | 514 / 530 | 598 / 617 | 551 / 554 | 615 / 649 | 424 / 436 | 448 / 468 | 3.711 s |
 | [Change a model](REFERENCE.md#change-a-date-and-a-validation-rule) | 524 / 538 | 617 / 634 | 563 / 576 | 623 / 634 | 430 / 442 | 449 / 459 | 3.883 s |
+| [Find an extra model](REFERENCE.md#recover-a-model-after-a-partial-restore) | 514 / 527 | 605 / 618 | 547 / 559 | 634 / 643 | 436 / 456 | 454 / 474 | 3.860 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2740,3 +2741,31 @@ Move the four publishing controllers and their tests too. Let the root router ca
 | Unchanged repeat | Validation | 31 | 22 | 1,100 | 11 | 4 | 1,168 |
 
 When the regional controller read the lead story to compare titles, Go compiled the large controller package again in 272 and 279 ms. The root router still took 237 and 241 ms for a redirect and 129 calls including Pages. The 124 other resource views stayed cached. The tested comparison rejected a duplicate, allowed a different title and worked with no lead story. [D172](DECISIONS.md#d172-change-one-model-in-a-large-app) describes the cost of moving the app and moving back.
+
+### Sharing a rule between two editions
+
+Two more private trials on [the same 128-resource app](#reading-the-lead-from-another-edition), WSL2 and Go 1.27.5. The Post01 controller compared a proposed headline with the lead story. A duplicate failed and a different title passed. Each save started from a fresh copy with a warm server. All reached the changed HTTP result. Milliseconds, rounded separately.
+
+| Approach | Edit | To generation | Generate | Build | Startup | After swap | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Group adjacent registrations | Validation | 33 | 22 | 907 | 11 | 7 | 980 |
+| Without graph | Validation | 22 | 21 | 890 | 12 | 3 | 948 |
+| Group adjacent registrations | Date | 41 | 21 | 779 | 11 | 4 | 857 |
+| Shared Go functions | Date | 35 | 18 | 970 | 11 | 6 | 1,039 |
+| Shared Go functions | Validation | 29 | 21 | 2,363 | 11 | 4 | 2,428 |
+| Without graph | Date | 41 | 19 | 945 | 11 | 3 | 1,019 |
+| Without graph | Validation | 32 | 20 | 2,366 | 11 | 2 | 2,431 |
+
+**Group the routes.** Call three functions in the root instead of 129 by grouping consecutive registrations from the same package. All 290 method and path pairs stayed in order, including in a trial with interleaved declarations. Adding Citation preserved the order of all 292. Go had inlined many individual functions into the root. On the rule edit, compiling it fell from 237–241 ms to 29 ms. The [27-file move and rollback problem](DECISIONS.md#d172-change-one-model-in-a-large-app) remain. The narrowest pass had under 20 ms to spare.
+
+**Share the app’s rules instead.** In another copy, let the two models call `housestyle.Published(r.CreatedAt)` and `housestyle.ValidateStory(p.Title, p.Body)` in `app/housestyle/story.go`. All 130 controller tests and the ordinary Citation scaffold passed. All four saves missed a second. The date change rebuilt two packages including 491 ms in models. The validation edit moved the next function by three lines. The compiled model output changed and 134 packages compiled, including all 128 views. The repeats used the same edits without graph tracing. No new convention.
+
+**Try to move fewer files.** In one more trial we moved only four model sources. Generated type aliases in `app/models` kept the original imports. The rule change still compiled all 128 views. At the same path, inserting three comment lines instead of the rule gave the same `app/models` package output and the same build inputs and outputs for every view. Only the moved `publishing` package had different output. The date edit compiled two packages. These were build comparisons only. Methods on a moved query type also had to move.
+
+### Repeating the empty-directory check
+
+On [main after the model exercise](https://github.com/tramhq/tram/commit/edb2dae19cdfbf6d400397b758413d2dd94eaf56) the [first benchmark](https://github.com/tramhq/tram/actions/runs/49309629417/job/151723367758) reached a saved browser reply in 27.319 s and missed four Linux saves. Controller saves 1, 2 and 5 took 1,467, 1,134 and 1,080 ms. The first and fifth builds took 1,415 and 1,052 ms. The second write took 364 ms of the 409 ms before generation and its build took 715 ms. The watcher twice saw an incomplete Go file as well as the deliberate broken heading before the fifth save. View save 2 took 1,112 ms with 575 ms in generation and 515 ms in the build. The same tree on the PR peaked at 543 ms in this job. We could not explain the delays across those steps.
+
+[Repeating the job unchanged](https://github.com/tramhq/tram/actions/runs/49309629417/job/151727722224) took 30.870 s to the saved reply. The second controller save missed again at 1,787 ms. Of the 327 ms before generation, the write alone took 320 ms. Generation took 1 ms, the build 1,452 ms, startup 5 ms and the time from swap to HTTP 2 ms. The other nine passed. This time the log showed only the intended compiler error. The new growth exercise does not run in this job.
+
+[A second unchanged repeat](https://github.com/tramhq/tram/actions/runs/49309629417/job/151730616862) took 4.743 s to the saved reply. All ten edits passed. The slowest controller save took 532 ms and the slowest view save took 512 ms. Even removing the source write from each failure above would leave four misses. The build interval includes preparation and a final check of the source tree. We lack the time spent inside the Go command on these runs.

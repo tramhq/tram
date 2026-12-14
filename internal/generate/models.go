@@ -1,9 +1,12 @@
 package generate
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -47,6 +50,46 @@ func models(in input, out files) error {
 			return err
 		}
 		out["app/models/"+singular(table)+"_gen.go"] = b.String()
+	}
+	return nil
+}
+
+// Even a renamed child model can still add a method to its parent that
+// queries a table missing from the restored schema.
+func checkModelOutputs(ctx context.Context, src fs.FS, out files) error {
+	const dir = "app/models"
+	const marker = header + "package models\n"
+	limit := int64(len(marker) + strings.Count(marker, "\n")) // allow for CRLF
+	if err := checkDirs(src, dir); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(src, dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := dir + "/" + entry.Name()
+		if _, live := out[name]; live || !entry.Type().IsRegular() || !strings.HasSuffix(name, "_gen.go") {
+			continue
+		}
+		f, err := src.Open(name)
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, limit))
+		f.Close()
+		if err != nil {
+			return err
+		}
+		// Recognize a renamed or converted copy without granting ownership.
+		if strings.HasPrefix(strings.ReplaceAll(string(data), "\r\n", "\n"), marker) {
+			return fmt.Errorf("%s: Tram does not generate this file from db/schema.json. Restore the matching files or move this file outside the app if the model is gone. Rerun go tool tram generate", name)
+		}
 	}
 	return nil
 }

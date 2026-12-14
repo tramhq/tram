@@ -2,7 +2,9 @@
 
 Run these commands in the folder with `go.mod`. `go tool tram` uses this app’s version of Tram.
 
-Reviewing a change? On a clean copy, run `go tool tram generate --check` first. If it lists files, stop. Run `go tool tram generate` in the working copy, review and commit the generated changes and check the new commit. `go tool tram test` regenerates first and can hide an incomplete submission. A plain `go build` can still compile the previous page.
+Reviewing a change? Run `go tool tram generate --check` first on a clean copy. If it lists files to create, update or remove, run `go tool tram generate` in the working copy. Review and commit the changes and check the new commit. `go tool tram test` regenerates first and can hide an incomplete submission.
+
+If the saved schema no longer generates a model file, stop old watchers. Restore the matching files together or move the leftover outside the app. Check the model methods and callers too. Run `go tool tram generate` and `go tool tram test` in the working copy.
 
 Check that `DATABASE_URL` points to this app’s development database. If unset, migrations update `tram.sqlite3` here.
 
