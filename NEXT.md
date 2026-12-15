@@ -6,23 +6,23 @@
 | --- | --- |
 | First afternoon | [Start with `tram new`](README.md#quick-start) or [just Go](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Test the archive while another controller is broken](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken), [check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [try a new reply field](REFERENCE.md#check-a-new-reply-field), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
-| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [switch editions](REFERENCE.md#switch-editions-with-a-warm-discussion), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Check the schema on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect). [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Switch editions with a warm discussion](#try-next). |
+| Next | [Keep a real story across an upgrade](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Open story 1 in each of two public editions. Can one server show the right title with a reply from the wrong edition? From the repository root, run
+Can a maintainer test a real upgrade without writing migration records by hand? From the repository root, run
 
 ```sh
-go -C blog test -count=1 ./app/controllers -run '^TestAlternatingDiscussions$'
+go -C blog test -count=1 . -run '^TestMigrationCheck$'
 ```
 
-Expect four calls on each first visit and two on each warm visit. [This check](blog/app/controllers/comments_test.go) uses one database. Now give each edition a separate database with the same story ID and reply revision. Warm one edition and switch to the other. Try it with [one memory store per router](cache/store.go), then keep the first store when switching.
+Expect [the blog](blog/migration_check_test.go) to notice a gap in its migration records on a disposable database. Now try the database from just before [replies could close](blog/db/migrate/2026121203_add_replies_closed.go). Save a story there. Apply the remaining steps and read it through today’s model on SQLite and PostgreSQL.
 
-Check the first HTML and the next live update in both directions, including a rollback to the old edition. A page that combines the two would make the lifetime of the store part of the move. Try to prevent that mistake without another setting for a new app.
+Prove the old database really lacks the column. An upgrade that starts with [today’s schema](apptest/database.go) could pass while losing old records. Compare the effort with running the previous build. Keep tests independent and leave the deploy command alone.
 
 ## Which app goes where
 

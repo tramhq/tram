@@ -520,3 +520,40 @@ func TestConcurrentVersionedFills(t *testing.T) {
 		}
 	})
 }
+
+func TestMemorySeparatesPools(t *testing.T) {
+	first, second := database(t), database(t)
+	for d, body := range map[*db.Database]string{first: "first", second: "second"} {
+		_, err := d.ExecContext(t.Context(), "INSERT INTO comments VALUES (1,1,$1)", body)
+		must(t, err)
+	}
+	store := cache.Memory()
+	loads := 0
+	load := func(ctx db.Context) (string, error) {
+		loads++
+		var body string
+		err := ctx.DB().QueryRowContext(ctx, "SELECT body FROM comments WHERE post_id = 1").Scan(&body)
+		return body, err
+	}
+	check := func(d *db.Database, want string, count int) {
+		t.Helper()
+		request(t, d, store, func(c *app.Context) {
+			for _, pool := range []db.Executor{d, d.DB} {
+				ctx := childContext{c, pool}
+				got, rev, err := cache.FetchVersioned(ctx, replies, time.Hour, load)
+				must(t, err)
+				if got != want || rev != "1" {
+					t.Fatalf("got %q at %q, want %q at revision 1", got, rev, want)
+				}
+				plain, err := cache.Fetch(ctx, replies, time.Hour, load)
+				must(t, err)
+				if plain != want || loads != count {
+					t.Fatalf("got %q after %d loads, want %q after %d", plain, loads, want, count)
+				}
+			}
+		})
+	}
+	check(first, "first", 2)
+	check(second, "second", 4)
+	check(first, "first", 4)
+}

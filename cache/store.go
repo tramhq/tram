@@ -2,8 +2,10 @@ package cache
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"net/http"
 	"time"
+	"weak"
 
 	"github.com/hashicorp/golang-lru/v2"
 	"github.com/tramhq/tram/db"
@@ -42,27 +44,34 @@ type entry struct {
 	payload string
 }
 
+// Revisions are local to a database. A weak key distinguishes pools
+// without keeping a retired pool alive until its entries are evicted.
+type memoryKey struct {
+	pool weak.Pointer[sql.DB]
+	name string
+}
+
 type memoryStore struct {
-	entries *lru.Cache[string, entry]
+	entries *lru.Cache[memoryKey, entry]
 }
 
 // Memory starts an empty cache. Use a separate instance for each router.
 // It keeps up to 256 entries and evicts the least recently used first.
 func Memory() Store {
-	entries, err := lru.New[string, entry](256)
+	entries, err := lru.New[memoryKey, entry](256)
 	if err != nil {
 		return nil
 	}
 	return &memoryStore{entries: entries}
 }
 
-func (m *memoryStore) read(_ db.Context, key string) (entry, error) {
-	e, _ := m.entries.Get(key)
+func (m *memoryStore) read(ctx db.Context, key string) (entry, error) {
+	e, _ := m.entries.Get(memoryKey{weak.Make(pool(ctx)), key})
 	return e, nil
 }
 
-func (m *memoryStore) write(_ db.Context, e entry) error {
-	m.entries.Add(e.key, e)
+func (m *memoryStore) write(ctx db.Context, e entry) error {
+	m.entries.Add(memoryKey{weak.Make(pool(ctx)), e.key}, e)
 	return nil
 }
 

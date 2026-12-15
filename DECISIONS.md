@@ -3099,6 +3099,8 @@ Changing statement size alone left most of the work. In a separate PostgreSQL tr
 
 ## D177. Keep two discussions in memory
 
+[D203](#d203-keep-stories-and-replies-in-the-same-edition) covers switching databases with a warm store.
+
 **Confirmed for the [blog’s memory cache](REFERENCE.md#alternate-between-two-discussions).** In a separate trial on `9f6a331` we alternated between two stories with one reply each, three times apiece. All six guest reads loaded replies from the table. Both names hashed to slot 209. For [D67’s memory store](#d67-share-public-replies-across-readers), [look up](cache/store.go) the complete name, including revision, format and whether we verified the fill. Four hits cut 24 SQL calls to 16. No app code change.
 
 **What happens at 257?** Read the same range three times from an empty cache, evicting the least recently used entry (LRU) when full. For the last row, warm post 1 and revisit it after each of 1,024 other posts. Count only the returns. These trials used the blog’s comments endpoint on SQLite and PostgreSQL.
@@ -3424,3 +3426,11 @@ A maintainer used [an app query](#d160-read-one-page-of-invoices) to return up t
 **Prepare once, use twice.** Prepare the second job update on the pool before either transaction. [Go can reuse the statement](https://pkg.go.dev/database/sql#Tx.StmtContext). Taking the current transaction at prepare time counted one update when both writes landed. Looking it up on execution counted two in each job. The second handler failed. Its updates rolled back while the worker committed the retry. Check [attempts](apptest/sql_test.go) and stored results separately. Dropping the prepared count and doubling the direct count fooled this test on both engines. The transaction and request checks each caught it. The private recorders kept SQL, values and raw errors out of observations. With measurement off and on, five cache reads each ran the loader three times, including two reads in a transaction.
 
 [Like Rails](https://guides.rubyonrails.org/active_support_instrumentation.html#transaction-active-record), allow an incomplete outcome. When the caller lost a commit acknowledgement, another connection saw the write. On cancellation, all 12 attempted writes per engine were absent after the connection returned to the pool. Six PostgreSQL rollbacks lacked a successful acknowledgement in that run. A freed connection cannot tell the caller how a transaction ended. See sections 2, 6 and 13.
+
+## D203. Keep stories and replies in the same edition
+
+**One server, two editions.** [Shopify](https://shopify.engineering/mysql-database-shard-balancing-terabyte-scale) groups a MySQL shard and its caches together when routing shops. We tried a smaller move. [Serve two editions](blog/internal/router/edition_test.go) with different pools behind one Go mux. Each has story 1 at reply revision 1. Carry one memory store across the move. On [the old build](https://github.com/tramhq/tram/commit/fd4f71467a4a9da909ad9b70b92058a0a553656e), South’s title appeared over North’s reply in the page. The first stream message also had North’s reply. Edit both databases and visit South first. North then showed South’s reply. SQLite and PostgreSQL agreed.
+
+**Keep a fresh store per router.** That worked. So did the database store. But wrapping each router in `WithStore` still failed if both used the same memory store. Allocating a cache per installation would miss the single mux case and lose [hits on the same pool](cache/fetch_test.go).
+
+**Use Go’s [weak pointer](https://pkg.go.dev/weak#Pointer) as part of the [memory key](cache/store.go).** A weak reference to the underlying `*sql.DB` identifies the pool without keeping it alive. Reusing its address cannot revive the old key. Both editions now take four SQL calls on their first visit and two on a warm visit. Even two pools on the same database warm separately. All entries still share [one limit](#d177-keep-two-discussions-in-memory). This cannot distinguish two histories behind the same pool. The app must keep its database stable through a read. See sections 5, 6 and 13.
