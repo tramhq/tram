@@ -9,20 +9,21 @@
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [follow a reply back to a busy server](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep a busy account’s invoices readable](#try-next). |
+| Next | [Find a saved invoice after a lost response](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-When one account has thousands of invoices, can a customer still open the list and fix a mistake without waiting for the whole history? From the repository root, start with
+Can a clerk find the invoice they just submitted when the browser loses the response? From a Tram checkout with Go’s bin directory on `PATH`, start with
 
 ```sh
-go test -count=1 ./internal/project -run '^TestInvoiceWorkflow$'
+go install ./cmd/tram
+go run ./internal/check benchmark
 ```
 
-Expect the [shop](REFERENCE.md#scaffold-an-invoice) to keep entered amounts and [page through one account](DECISIONS.md#d160-read-one-page-of-invoices). That example tests a model method. The [scaffold controller](internal/generate/seed/controller.tmpl) still reads every invoice in the account.
+Expect the [pending form check](REFERENCE.md#wait-for-an-invoice-to-appear) to hold a reply after one byte of the redirected page. The form offers a link to check the result. A list of the latest 20 may already have moved on.
 
-Open a busy account and a small account. Submit `+0001250` with a blank status. Count the rows read and the size of each reply. Compare a page of 20 with the scaffold. Reject an improvement that loses an older invoice, crosses accounts, or changes the amount while the customer fixes the status.
+Extend the [billing app](REFERENCE.md#add-payments-after-paging-invoices) to page through the full list too. Commit one invoice. Lose the redirect and save 21 more before checking. Try the same submission on another server and an intentional second invoice with the same amount. Can the clerk tell which one was saved? Compare [the blog’s receipts](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost). Reject a design that silently repeats a save or combines two intended invoices.
 
 ## Which app goes where
 
@@ -33,6 +34,6 @@ Open a busy account and a small account. Submit `+0001250` with a blank status. 
 ## Evidence and open choices
 
 * **Codebase growth.** Every Linux save must finish in under a second. [Repairing a test](DEV_LOOP.md#fixing-one-test-in-a-large-app) passed at 64 resources. [Changing a model](REFERENCE.md#change-a-date-and-a-validation-rule) missed at 64 and 128. [Two desks and an import preview](REFERENCE.md#share-a-rule-with-an-import-preview) share a private title rule. A [comment on the public function](DEV_LOOP.md#editing-a-shared-title-rule) still rebuilt 128 views.
-* **Database work.** A page of [20 orders](DECISIONS.md#d160-read-one-page-of-invoices) or [25 replies](REFERENCE.md#check-the-work-behind-25-replies) can still scan thousands of unrelated records. The scaffold still uses `All`. [Count calls](REFERENCE.md#count-sql-calls-on-a-page) and [measure rows](REFERENCE.md#check-a-private-list-as-other-accounts-grow) separately.
+* **Database work.** A page of [20 orders](DECISIONS.md#d160-read-one-page-of-invoices) or [25 replies](REFERENCE.md#check-the-work-behind-25-replies) can still scan thousands of unrelated records. [Add payments after paging invoices](REFERENCE.md#add-payments-after-paging-invoices). The scaffold still uses `All`. [Count calls](REFERENCE.md#count-sql-calls-on-a-page) and [measure rows](REFERENCE.md#check-a-private-list-as-other-accounts-grow) separately.
 * **Multiple copies.** [Returning to a saved search](REFERENCE.md#keep-a-saved-list-open) costs a read. [Cheaper signals](REFERENCE.md#notice-a-save-from-another-device) missed changes. [More mail senders](REFERENCE.md#compare-mail-senders-on-postgresql) can exhaust the relay. [One reply can still produce two emails](REFERENCE.md#lose-a-sender-after-the-relay-accepts-mail).
 * **Upgrades.** [Migration history](DECISIONS.md#d126-use-the-checked-migration-history) alone cannot establish ownership or prove that the schema matches. [Compare installations](REFERENCE.md#compare-two-installations) and [recover a leftover model](REFERENCE.md#recover-a-model-after-a-partial-restore). Verify [all four Linux jobs](AGENTS.md#which-checks-to-expect) before and after merging.

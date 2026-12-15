@@ -81,6 +81,19 @@ func TestInvoiceWorkflow(t *testing.T) {
 	write(controller, original+"\nfunc unfinished(")
 	tram("generate", "scaffold", "Score", "points:integer")
 	tram("generate", "scaffold", "Memo", "title:string", "body:text", "rank:integer", "label:string")
+	// Give the account its first page before adding a second collection.
+	// The page query below and the invoice controller are still unfinished.
+	const show = "app/views/accounts/show.html"
+	const accounts = "app/controllers/accounts.go"
+	write("app/models/page.go", "package models\n\ntype InvoicePage struct { Items []Invoice }\n")
+	write(accounts, strings.Replace(read(accounts), "invoices, err := record.Invoices().All(ctx)",
+		"items, _, err := record.Invoices().Page(ctx, 0)\n\tinvoices := models.InvoicePage{Items: items}", 1))
+	page := strings.Replace(read(show), "invoices []models.Invoice", "invoices models.InvoicePage", 1)
+	write(show, strings.Replace(page, "invoiceList(record, invoices)", "invoiceList(record, invoices.Items)", 1))
+	tram("generate", "scaffold", "Payment", "account:references", "amount_cents:integer")
+	if !strings.HasPrefix(read(show), "{{ view Show(record models.Account, invoices models.InvoicePage, payments []models.Payment) }}") {
+		t.Fatal("expected payments alongside the invoice page")
+	}
 	// Extend the scaffold while the controller is still broken.
 	write("db/migrate/add_recurring.go", `package migrate
 
@@ -106,7 +119,7 @@ func init() {
 	write(controller, original)
 	write("app/controllers/billing_test.go", billingTests)
 	out := tram("test")
-	for _, name := range []string{"TestCreateInvoice", "TestCreateScore", "TestAmounts", "TestInvoicePage", "TestRecurringInvoice", "TestRequiredAmount", "TestCorrectAccount", "TestCorrectInvoice", "TestCorrectMemo", "TestMalformedText"} {
+	for _, name := range []string{"TestCreateInvoice", "TestCreatePayment", "TestCreateScore", "TestAmounts", "TestInvoicePage", "TestRecurringInvoice", "TestRequiredAmount", "TestCorrectAccount", "TestCorrectInvoice", "TestCorrectMemo", "TestMalformedText"} {
 		if !strings.Contains(out, "--- PASS: "+name+" (") {
 			t.Errorf("%s did not pass in the generated app", name)
 		}
@@ -378,6 +391,16 @@ func TestInvoicePage(t *testing.T) {
 	check(other, 0, 0, others)
 	saved = append(saved, save(account, 1020))
 	older := check(account, 0, saved[1].ID, saved[1:])
+
+	path := routes.AccountPath(account.ID)
+	s.Post(routes.AccountPaymentsPath(account.ID), apptest.Form{"amount_cents":"7300"}).AssertRedirect(path)
+	page := s.Get(path)
+	page.AssertContains("<p>7300</p>")
+	page.AssertContains("<p>1020</p>")
+	page.AssertContains("<p>1001</p>")
+	page.AssertNotContains("<p>1000</p>")
+	s.Get(routes.AccountInvoicesPath(account.ID)).AssertContains("<p>1000</p>")
+
 	save(account, 1021)
 	check(account, older, 0, saved[:1])
 }

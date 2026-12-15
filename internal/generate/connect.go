@@ -88,6 +88,31 @@ func childArgument(table string) string {
 	return table
 }
 
+// A child may have replaced its generated slice with a named model such
+// as models.InvoicePage. Keep the scaffold's names, order and parent type.
+func matchesShow(sig string, params []string) bool {
+	fields, ok := strings.CutPrefix(sig, "{{ view Show(")
+	if !ok {
+		return false
+	}
+	fields, ok = strings.CutSuffix(fields, ") }}")
+	got := strings.Split(fields, ", ")
+	if !ok || len(got) != len(params) || got[0] != params[0] {
+		return false
+	}
+	for i, want := range params {
+		if got[i] == want {
+			continue
+		}
+		name, _, _ := strings.Cut(want, " ")
+		model, ok := strings.CutPrefix(got[i], name+" models.")
+		if !ok || !token.IsIdentifier(model) || !ast.IsExported(model) {
+			return false
+		}
+	}
+	return true
+}
+
 // Add explicit typed arguments only at the original scaffold's two seams.
 // All unrelated bytes stay as they were. No application package is loaded.
 func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
@@ -106,16 +131,21 @@ func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	if err != nil {
 		return err
 	}
-	args, params := "record", "record models."+s.Parent
+	args, params := "record", []string{"record models." + s.Parent}
 	for _, r := range routes {
 		if r.Under == table {
 			args += ", " + childArgument(r.Name)
-			params += ", " + childArgument(r.Name) + " []models." + exported(singular(r.Name))
+			params = append(params, childArgument(r.Name)+" []models."+exported(singular(r.Name)))
 		}
 	}
-	sig := "{{ view Show(" + params + ") }}"
-	if !strings.HasPrefix(html, sig+"\n") && !strings.HasPrefix(html, sig+"\r\n") {
-		return fmt.Errorf("%s: expected scaffold signature %s, leaving your custom view untouched", view, sig)
+	sig, _, newline := strings.Cut(html, "\n")
+	sig = strings.TrimSuffix(sig, "\r")
+	if !newline || !matchesShow(sig, params) {
+		hint := ""
+		if len(params) > 1 {
+			hint = " (each child can also use an exported type from models)"
+		}
+		return fmt.Errorf("%s: expected scaffold signature {{ view Show(%s) }}%s, leaving your custom view untouched", view, strings.Join(params, ", "), hint)
 	}
 	call := "return ctx.HTML(" + pagePackage(table) + ".Show(" + args + "))"
 	at, noStore, err := showReturn(code, controller, s.ParentCollection+"Controller", call)
@@ -133,7 +163,7 @@ func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	}
 	%sreturn ctx.HTML(%s.Show(%s, %s))`, child, s.Collection, policy, pagePackage(table), args, child)
 	controller = controller[:at] + lineEndings(body, controller) + controller[at+len(call):]
-	sigNext := "{{ view Show(" + params + ", " + child + " []models." + s.Name + ") }}"
+	sigNext := strings.TrimSuffix(sig, ") }}") + ", " + child + " []models." + s.Name + ") }}"
 	markup := fmt.Sprintf(`<h2><a href="{{ routes.%s%sPath(record.ID) }}">%s</a></h2>
 {{ render %s(record, %s) }}
 `, s.Parent, s.Collection, s.Label, s.ListHelper(), child)
