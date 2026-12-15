@@ -16,7 +16,7 @@ import (
 func NewWithSQLCounts(t *testing.T, router func(*db.Database) http.Handler, systems ...db.SystemSchema) *Session {
 	t.Helper()
 	c := new(sqlCounter)
-	ctx := dbopen.Context{Context: t.Context(), Open: (&countConnector{total: &c.total}).open}
+	ctx := dbopen.Context{Context: t.Context(), Wrap: c.wrap}
 	d := newDatabase(t, ctx, systems...)
 	c.pool = d.DB
 	s := newSession(t, router, d)

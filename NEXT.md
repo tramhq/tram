@@ -8,22 +8,21 @@
 | Next maintainer | [Test the archive while another controller is broken](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken), [check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [try a new reply field](REFERENCE.md#check-a-new-reply-field), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
-| Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Watch a job’s transaction without changing the result](#try-next). |
+| Databases | SQLite is the default. PostgreSQL is supported. [Check the schema on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect). [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
+| Next | [Switch editions with a warm discussion](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can a team add transaction monitoring at startup and remove it without changing the work a request or job does? From the repository root, run
+Open story 1 in each of two public editions. Can one server show the right title with a reply from the wrong edition? From the repository root, run
 
 ```sh
-go test -count=1 ./apptest -run '^(TestSQLDriverDefaults|TestSQLCallsInTransactions|TestMeasuredCache)$'
-go run ./internal/check jobwait
+go -C blog test -count=1 ./app/controllers -run '^TestAlternatingDiscussions$'
 ```
 
-Start with SQLite, then use [a dedicated PostgreSQL database](REFERENCE.md#checks). Expect [a waiting reply](REFERENCE.md#find-out-why-a-reply-is-waiting) and the same driver and cache behavior under measurement. [A previous trial](DECISIONS.md#d194-find-out-why-a-reply-is-waiting) lost SQLite’s connection limit lookup.
+Expect four calls on each first visit and two on each warm visit. [This check](blog/app/controllers/comments_test.go) uses one database. Now give each edition a separate database with the same story ID and reply revision. Warm one edition and switch to the other. Try it with [one memory store per router](cache/store.go), then keep the first store when switching.
 
-Add one handwritten update in the job. Confirm the committed rows independently. Separate waiting for a connection from time in the transaction and account for commits, rollbacks and lost acknowledgements. Reject an observer that misses the second path, changes results or needs edits to generated files.
+Check the first HTML and the next live update in both directions, including a rollback to the old edition. A page that combines the two would make the lifetime of the store part of the move. Try to prevent that mistake without another setting for a new app.
 
 ## Which app goes where
 

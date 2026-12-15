@@ -352,3 +352,62 @@ func TestCountSQLCalls(t *testing.T) {
 	defer func() { measured.database.DB = original }()
 	reject(measured)
 }
+
+func TestCountWarmStatementAcrossTransactions(t *testing.T) {
+	t.Parallel()
+	s := NewWithSQLCounts(t, func(d *db.Database) http.Handler { return app.NewRouter(d) })
+	d := s.database
+	d.SetMaxOpenConns(1)
+	if _, err := d.ExecContext(s, "CREATE TABLE stories (id INTEGER PRIMARY KEY, title TEXT, body TEXT)"); err != nil {
+		t.Fatal("create story table")
+	}
+	if _, err := d.ExecContext(s, "INSERT INTO stories (id) VALUES (1)"); err != nil {
+		t.Fatal("insert story")
+	}
+
+	// Prepare before either transaction. Both executions reuse the statement
+	// on the same connection, even though their transaction outcomes differ.
+	body, err := d.PrepareContext(s, "UPDATE stories SET body=$1 WHERE id=1")
+	if err != nil {
+		t.Fatal("prepare body update")
+	}
+	defer body.Close()
+	type story struct{ title, body string }
+	saved := story{"Morning", "An early start"}
+	discarded := story{"Evening", "A late finish"}
+	check := func(q db.Executor, want story) {
+		t.Helper()
+		var got story
+		if err := q.QueryRowContext(s, "SELECT title,body FROM stories WHERE id=1").Scan(&got.title, &got.body); err != nil || got != want {
+			t.Fatal("wrong story after updates")
+		}
+	}
+	for _, value := range []story{saved, discarded} {
+		tx, err := d.BeginTx(s, nil)
+		if err != nil {
+			t.Fatal("begin transaction")
+		}
+		defer tx.Rollback()
+		got := s.CountSQLCalls(func() {
+			if _, err := tx.ExecContext(s, "UPDATE stories SET title=$1 WHERE id=1", value.title); err != nil {
+				t.Fatal("update title")
+			}
+			if _, err := tx.StmtContext(s, body).ExecContext(s, value.body); err != nil {
+				t.Fatal("update body")
+			}
+		})
+		check(tx, value)
+		if value == saved {
+			err = tx.Commit()
+		} else {
+			err = tx.Rollback()
+		}
+		if err != nil {
+			t.Fatal("finish transaction")
+		}
+		check(d, saved)
+		if got != 2 {
+			t.Errorf("observed %d of two updates", got)
+		}
+	}
+}
