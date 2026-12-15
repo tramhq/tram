@@ -18,11 +18,24 @@ type Read struct {
 	args  []any
 }
 
-func (r *Read) DB() db.Executor { return r }
+func (r *Read) DB() db.Executor {
+	return db.WrapExecutor(r.Executor, func(ex db.Executor) db.Executor {
+		return recording{ex, r}
+	})
+}
+
+type recording struct {
+	db.Executor
+	read *Read
+}
+
+func (r recording) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	r.read.query, r.read.args = query, args
+	return r.Executor.QueryContext(ctx, query, args...)
+}
 
 func (r *Read) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	r.query, r.args = query, args
-	return r.Executor.QueryContext(ctx, query, args...)
+	return r.DB().QueryContext(ctx, query, args...)
 }
 
 func (r *Read) SummaryCount(t *testing.T, extra ...string) int {

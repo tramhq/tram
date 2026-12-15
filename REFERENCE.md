@@ -293,6 +293,46 @@ A new nonempty `db/schema.json` includes `"$tram": 2`. If an older tool reports 
 
 [The change](DECISIONS.md#d131-keep-field-meanings-across-branches) leaves stored rows in place. For rollback keep the previous app, pinned tool, dump and generated sources together. Check database compatibility separately.
 
+### Check a generated create
+
+For a single write the usual call is enough.
+
+```go
+reply, err := post.Comments().Create(ctx, params)
+if err != nil {
+	return err
+}
+```
+
+[Generated code](blog/app/models/comment_gen.go) validates first, inserts and reads the record before committing. On error, ignore the result. **Do not retry blindly.** If the connection failed during commit the record may exist. [Keep a receipt](#retry-a-guest-reply) for a form someone can submit again.
+
+For several writes, pass `tx` to each call inside [a transaction](blog/README.md#save-two-changes-together). Return any error from the callback. The generated method leaves the caller’s transaction open. Hand-written SQL remains your responsibility.
+
+**Upgrading.** [Regenerate](#upgrade-generated-models) and run the app tests. The caller still supplies a `db.Context`. Its `DB()` normally returns a pool (`*sql.DB` or `*db.Database`) or the current `*sql.Tx`. For a reserved connection, start a transaction yourself and pass that transaction. An unfamiliar executor now fails before the insert. Look for a test recorder or production rule that wraps the pool. Have `DB()` return the current executor on each call. Test a generated `Create` through the wrapper.
+
+For a wrapper, follow the [blog’s query recorder](blog/internal/testdb/read.go). Previously its `DB()` returned the recorder itself. Now it supplies the rule separately.
+
+```go
+func (r *Read) DB() db.Executor {
+	return db.WrapExecutor(r.Executor, func(ex db.Executor) db.Executor {
+		return recording{ex, r}
+	})
+}
+```
+
+The recorder watches list queries. The tests also use this context for setup writes. Always delegate to `ex`. Closing over the pool can write outside the transaction. Tram calls the function once for the original executor and again for a new transaction. Share any counters across those calls. To remove the rule, return `r.Executor`. Check each path that needs the rule. [Calls through a separate pool](#count-sql-calls-on-a-page) never reach it.
+
+[Try two rules](db/insert_test.go) that record and refuse an insert through both a pool and a transaction. The check covers SQL calls through the supplied executor. It cannot count transaction boundaries.
+
+**Interrupt the read.** From the repository root run this on SQLite and a [dedicated PostgreSQL database](#checks).
+
+```sh
+go -C blog test -count=1 -v ./app/models -run '^TestCreateReplyReadFailure$'
+go test -count=1 ./db -run '^(TestWrapExecutor|TestInsertReturningRejectsUnknownExecutor|TestInsertReturningDiscardsPartialScan)$'
+```
+
+[The test](blog/app/models/create_test.go) withholds a reply after the database has produced its row. Expect no committed reply and exactly one on retry. A [conversion error](db/insert_test.go) on a later column must discard the fields already read. In a second case the driver loses the acknowledgment after a real commit. Expect an error and one saved reply. See [D209](DECISIONS.md#d209-read-the-new-record-before-committing).
+
 ### Keep a guest reply during maintenance
 
 A guest may be typing when you take the journal down. Stop the [standalone blog](#deploy-one-file) and its other writers. Let accepted requests finish. Run the same binary on the old listener, using its usual address.

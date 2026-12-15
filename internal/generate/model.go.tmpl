@@ -45,8 +45,8 @@ func read{{.Name}}Projection(row db.Scanner) ({{.Name}}, error) {
 	{{if .TextArgs}}if err := db.ValidateText({{join .TextArgs}}); err != nil {
 		return {{.Name}}{}, err
 	}
-	{{end}}return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "{{.Table}}" ({{columns .Insert}}) VALUES ({{join .Placeholders}}) RETURNING `+{{.Projection}}, {{join .Args}}))
+	{{end}}return db.InsertReturning(ctx, read{{.Name}}Projection,
+		`INSERT INTO "{{.Table}}" ({{columns .Insert}}) VALUES ({{join .Placeholders}}) RETURNING `+{{.Projection}}, {{join .Args}})
 }
 
 {{if .Parent}}func (q {{.Name}}Query) Last(ctx db.Context) ({{.Name}}, error) {

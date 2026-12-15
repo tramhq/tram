@@ -39,8 +39,8 @@ func (ReplyReceiptQuery) Create(ctx db.Context, params ReplyReceiptParams) (Repl
 	if err := db.ValidateText(params.BodyHash, params.RequestKey); err != nil {
 		return ReplyReceipt{}, err
 	}
-	return readReplyReceiptProjection(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "reply_receipts" ("body_hash", "request_key", "story_number") VALUES ($1, $2, $3) RETURNING `+reply_receiptProjection, params.BodyHash, params.RequestKey, params.StoryNumber))
+	return db.InsertReturning(ctx, readReplyReceiptProjection,
+		`INSERT INTO "reply_receipts" ("body_hash", "request_key", "story_number") VALUES ($1, $2, $3) RETURNING `+reply_receiptProjection, params.BodyHash, params.RequestKey, params.StoryNumber)
 }
 
 func (ReplyReceiptQuery) Find(ctx db.Context, id int64) (ReplyReceipt, error) {

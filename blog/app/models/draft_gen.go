@@ -47,8 +47,8 @@ func (DraftQuery) Create(ctx db.Context, params DraftParams) (Draft, error) {
 	if err := db.ValidateText(params.AuthorID, params.Body, params.Title); err != nil {
 		return Draft{}, err
 	}
-	return readDraftProjection(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "drafts" ("author_id", "body", "revision", "title") VALUES ($1, $2, $3, $4) RETURNING `+draftProjection, params.AuthorID, params.Body, params.Revision, params.Title))
+	return db.InsertReturning(ctx, readDraftProjection,
+		`INSERT INTO "drafts" ("author_id", "body", "revision", "title") VALUES ($1, $2, $3, $4) RETURNING `+draftProjection, params.AuthorID, params.Body, params.Revision, params.Title)
 }
 
 func (DraftQuery) Find(ctx db.Context, id int64) (Draft, error) {
