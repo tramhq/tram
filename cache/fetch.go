@@ -33,10 +33,19 @@ func (g Group) Key(id int64, namespace string) Key {
 
 // Only a known pool excludes transaction-local reads. Even a tracing
 // wrapper can hide a transaction whose revision will be reused on rollback.
-func (k Key) revision(ctx db.Context) string {
-	switch ctx.DB().(type) {
-	case *sql.DB, *db.Database:
+func pool(ctx db.Context) *sql.DB {
+	switch d := ctx.DB().(type) {
+	case *sql.DB:
+		return d
+	case *db.Database:
+		return d.DB
 	default:
+		return nil
+	}
+}
+
+func (k Key) revision(ctx db.Context) string {
+	if pool(ctx) == nil {
 		return ""
 	}
 	if k.id <= 0 || k.namespace == "" || len(k.namespace) > 256 {

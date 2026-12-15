@@ -1862,7 +1862,7 @@ func (p Post) LiveReplies(ctx live.Context) (Discussion, error) {
 
 For a live list that can shrink, mark the [target](blog/app/views/comments/discussion.html) with `data-tram-versioned` and put its decimal `data-tram-revision` on the first child in the [rendered list](blog/app/views/comments/replies.html). A newer revision wins even if it has fewer replies. A response without a verified revision leaves an already verified list in place until the next update. A miss may call the loader twice if a writer changed the data. Concurrent readers may each run the loader. The database store [keeps the first expiry](DECISIONS.md#avoid-rewriting-a-live-cache-entry) when they supply the same key and bytes while that entry is live. For reads that need no ordering, `cache.Fetch` returns just the value and error.
 
-Use one memory store per application database. Cache only data that every reader of that key may see and that survives a JSON round trip. Change the version in the key whenever the fields, display format, visibility or freshness requirement changes. The original expiry still applies to older entries. Expiry prevents reuse. It does not erase the text. Keep private data out.
+Use a [fresh memory store per router](#switch-editions-with-a-warm-discussion). Cache only data that every reader of that key may see and that survives a JSON round trip. Change the version in the key whenever the fields, display format, visibility or freshness requirement changes. The original expiry still applies to older entries. Expiry prevents reuse. It does not erase the text. Keep private data out.
 
 Use ordinary inserts, updates, deletes or `INSERT … ON CONFLICT … DO UPDATE` for maintenance. Avoid [SQLite’s `REPLACE`](https://sqlite.org/lang_conflict.html) on tracked tables. Its implicit deletion can leave stale entries. Leave tracking triggers enabled. On PostgreSQL, [check the table](#check-the-table-before-caching-replies) and run `TRUNCATE` at read committed with full row visibility. See [D67](DECISIONS.md#d67-share-public-replies-across-readers) for tradeoffs and checks.
 
@@ -1894,6 +1894,19 @@ go test -count=1 -v ./cache -run '^Test(MemoryCapacity|DatabaseFillReplacement)$
 On a [guest visit](blog/app/controllers/comments_test.go) the first read of each discussion makes four SQL calls. On the next visit expect two, one for the post and one to check the revision. The blog’s default memory cache can hold [256 distinct entries](cache/fetch_test.go) before it starts to evict the ones used least recently. New revisions use new entries. Repeatedly walking through 257 stories in order can [miss every time](DECISIONS.md#d177-keep-two-discussions-in-memory).
 
 Each server warms its own memory cache. With `BLOG_CACHE=database`, two stories can compete for [one of the 256 slots](cache/store_test.go) and evict each other even when the rest are empty. Both stores compare the whole key before reusing an entry.
+
+### Switch editions with a warm discussion
+
+Start a [new pool](#keep-the-same-startup-options-on-reconnect) and a [fresh memory store](cache/store.go) for the new router. Check the title, replies and first live message against the destination before moving traffic. Keep the same checks for the return trip. Starting a fresh store leaves pages already open in browsers unchanged.
+
+From the repository root, run on SQLite and again with [PostgreSQL](#checks).
+
+```sh
+go -C blog test -count=1 ./internal/router -run '^TestDiscussionAcrossEditions$'
+go test -count=1 ./cache -run '^TestMemorySeparatesPools$'
+```
+
+The [blog test](blog/internal/router/edition_test.go) deliberately shares one memory store. Both editions have the same story number and reply revision. Each page and stream should show only its edition’s reply, including when the test edits both replies and visits in the opposite order. [Separate pools](DECISIONS.md#d203-keep-stories-and-replies-in-the-same-edition) get separate entries even when reading the same database.
 
 ### Import replies while two readers are watching
 
