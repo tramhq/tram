@@ -1,0 +1,28 @@
+{{ view Index(title string, items []models.Reservation, input Input, message string) }}
+{{ layout layouts.Page(title) }}
+<h1>{{ title }}</h1>
+{{ if len(items) == 0 }}
+  <p>No reservations yet.</p>
+{{ end }}
+{{ for _, item := range items }}
+  <article>
+    <time>{{ item.Published() }}</time>
+    <h2><a href="{{ routes.ReservationPath(item.ID) }}">Total seats: {{ item.Seats }}</a></h2>
+  </article>
+{{ end }}
+<h2>New reservation</h2>
+<form autocomplete="off" method="post" action="{{ routes.ReservationsPath() }}">
+  {{ if message != "" }}
+    <div role="alert">{{ message }}</div>
+  {{ end }}
+  <label>How many guests are you bringing?
+    <select name="seats" required>
+      <option value="">Choose a number</option>
+      <option value="1">0</option>
+      <option value="2">1</option>
+      <option value="3">2</option>
+      <option value="4">3</option>
+    </select>
+  </label>
+  <button>Add reservation</button>
+</form>

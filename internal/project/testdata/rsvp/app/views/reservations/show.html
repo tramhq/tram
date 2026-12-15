@@ -1,0 +1,8 @@
+{{ view Show(record models.Reservation) }}
+{{ layout layouts.Page(view.Text(record.Seats)) }}
+<a href="{{ routes.ReservationsPath() }}">← All reservations</a>
+<article>
+  <time>{{ record.Published() }}</time>
+  <p>Total seats reserved</p>
+  <h1>{{ record.Seats }}</h1>
+</article>

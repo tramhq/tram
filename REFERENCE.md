@@ -249,7 +249,7 @@ go mod tidy
 go tool tram test
 ```
 
-The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
+The first `go mod tidy` records dependencies needed by the new version before the CLI builds. The second accounts for changed imports after regeneration. If a pinned command stops with a missing checksum right after an upgrade, run `go mod tidy` and retry. Review `go.mod`, `go.sum`, the schema and generated files. Check the old links and files on a copy before deploying. [Submit an old form](#keep-a-reservation-across-rollback) even if just the question changed. Verify that the previous binary can still read the upgraded data before relying on it for rollback. On Linux, [check how the server handles SIGTERM](#stop-a-linux-service).
 
 ### Upgrade the generated router
 
@@ -1784,6 +1784,26 @@ if err != nil {
 In a disposable checkout change `false` to `true` there. Rerun the second command. The app still builds. Expect the test to get 303 instead of 400 for a missing answer. Change it back. A controller reading `ctx.Form()` sees the full body regardless of `Permit`. Set `Confirmed` on the server only after checking the answer.
 
 The test runs one version. Also try [both builds](DECISIONS.md#d193-keep-an-open-form-from-deciding-for-the-user) with the same upgraded database. An old server can ignore a new field and report success. When a form queues a job, check what each submission did even after the queue empties. Before exposing the new form, check every server that might accept it, including the rollback version.
+
+### Keep a reservation across rollback
+
+A guest count of two needs three seats. An old tab still asks for the **total**, including the person making the reservation. Both versions post to `/reservations` with the same field, `seats`. Keep the submitted value in total seats.
+
+| Question | Choice | Submitted | Expected after either version receives it |
+| --- | --- | --- | --- |
+| How many people, including you? | 2 | `seats=2` | 2 seats |
+| How many guests are you bringing? | 2 | `seats=3` | 3 seats |
+| How many guests are you bringing? | 0 | `seats=1` | 1 seat |
+
+Run [the app exercise](internal/project/reservations_test.go) from the Tram checkout on SQLite and again on [dedicated PostgreSQL](#checks). The test uses [goquery](https://pkg.go.dev/github.com/PuerkitoBio/goquery@v1.14.0) in the disposable app’s tests. Run this check once while connected to warm the module cache for offline tests.
+
+```sh
+go test -count=1 ./internal/project -run '^TestReservationWorkflow$'
+```
+
+[One test](internal/project/testdata/rsvp/app/controllers/choices_test.go) checks the displayed choices and their values. [Another](internal/project/testdata/rsvp/app/controllers/reservations_test.go) posts totals directly and checks the row and confirmation. Sending guests and adding one on receipt can pass a round trip with the new build. Both tests should fail that change.
+
+Before a release, [keep the real forms open across an upgrade and rollback](internal/project/testdata/rsvp/). Check each reservation as it is made. In [the trial](DECISIONS.md#d219-keep-the-number-of-seats-in-an-open-reservation) the correct and incorrect reservations both added up to five.
 
 ### Store a true or false value
 
