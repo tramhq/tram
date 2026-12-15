@@ -41,6 +41,32 @@ func (j Job) Validate() error {
 	return nil
 }
 
+// RegisteredWorker validates the schedules as [Serve] does and selects the
+// handler registered for j's durable name, keeping any ID bound by For.
+// In an app test, pass the returned job to PerformEnqueued.
+//
+// Check acceptsNew when testing a new enqueue. [OnDemand] and [Cron] accept
+// new runs. [Drain] can finish previously accepted work only.
+//
+// This checks only the supplied schedules. It does not start a server, read
+// the database, check when a job is due or run either handler.
+func (j Job) RegisteredWorker(schedules ...Schedule) (worker Job, acceptsNew bool, err error) {
+	if err := j.Validate(); err != nil {
+		return Job{}, false, err
+	}
+	entries, err := registrations(schedules)
+	if err != nil {
+		return Job{}, false, err
+	}
+	e, ok := entries[j.Name()]
+	if !ok {
+		return Job{}, false, errors.New("jobs: no worker registered for this job")
+	}
+	worker = e.job
+	worker.id = j.id
+	return worker, e.acceptsNew(), nil
+}
+
 // Perform executes the handler in the caller's transaction.
 func (j Job) Perform(tx *app.Tx) error {
 	if err := j.Validate(); err != nil {

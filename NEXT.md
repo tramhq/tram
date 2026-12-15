@@ -9,21 +9,21 @@
 | Production | [Finish a reply on another server](REFERENCE.md#finish-a-reply-on-another-server), [keep jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [restore a story while a migration waits](REFERENCE.md#restore-a-story-while-a-migration-waits). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader), [hand a correction back](REFERENCE.md#hand-one-correction-back-to-rails), [keep the notices](REFERENCE.md#keep-notices-when-the-writer-changes) and [take over the schema](REFERENCE.md#start-tram-history-on-an-inherited-database). |
 | Databases | SQLite is the default. PostgreSQL is supported. [MySQL and Aurora MySQL](DECISIONS.md#d147-keep-mysql-in-production) are long-term commitments. Both remain unsupported and outside V1 requirements. [Recover a migration on disposable MySQL](internal/check/testdata/mysql/#recover-the-editors-notes). |
-| Next | [Confirm the right booking](#try-next). |
-| Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deployment, upgrade and restore in an independent app using distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit [open forms](REFERENCE.md#check-a-form-across-a-deployment), including [a changed question](REFERENCE.md#keep-a-reservation-across-rollback), and finish [pending work](REFERENCE.md#check-a-job-left-by-the-previous-version) in both directions. Check each request before the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
+| Next | [Keep a discussion summary current](#try-next). |
+| Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deployment, upgrade and restore in an independent app using distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit [open forms](REFERENCE.md#check-a-form-across-a-deployment), including [a changed question](REFERENCE.md#keep-a-reservation-across-rollback), and finish [pending work](REFERENCE.md#check-a-job-left-by-the-previous-version) in both directions. [Check the worker](REFERENCE.md#check-which-worker-will-run) and the result. Check each request before the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-An old tab asks for two people **including you**. A new one asks for two **guests**. [Both bookings](REFERENCE.md#keep-a-reservation-across-rollback) save the right totals. What does each guest hear if the other version of the app sends the confirmation?
-
-From a clean checkout run
+An editor wants the latest reply and a count beside each story. A busy discussion gets a burst of replies. A quiet one gets a single reply. Does the editor see both changes after a worker restarts?
 
 ```sh
 go -C blog tool tram generate --check
-go test -count=1 -run '^TestPendingPrintLabel$' ./jobs
+go -C blog test -count=1 -run '^TestDiscussionDigest$' ./app/jobs
 ```
 
-Expect the [job test](REFERENCE.md#check-a-job-left-by-the-previous-version) to pass. It checks that the worker prints *Moon*. In a disposable copy, make the worker read the wrong record. The test should fail when it gets *Tides*. Now use **only an installed app’s tools** to check the confirmation a [registered worker](jobs/serve.go) will send after an upgrade or rollback. A test that supplies the right handler itself could stay green while the server sends the wrong answer. Keep the rule in the app. Find out what a new maintainer has to build.
+Expect [the first story’s digest](blog/app/jobs/discussion_digest_test.go) to include the corrected title and two replies. In a disposable copy move the call that performs the first story’s job just above the creation of “A later reply”. Expect the check to fail with one reply.
+
+Start with a direct query. Compare keeping a summary up to date with [jobs for one post](REFERENCE.md#queue-work-for-one-post). Accept another reply while a worker is writing the summary. Check what each reader sees and how long they wait with one server and with several. An empty queue with an old count is a failure. Keep [each notification](REFERENCE.md#finish-a-reply-on-another-server) separate.
 
 ## Which app goes where
 

@@ -1276,7 +1276,7 @@ BLOG_DIGEST_CRON='@every 10s' go tool tram dev
 
 Open the preview link, wait for the first interval and refresh. Look for the post and reply counts and the latest title. Stop the server and start it normally to return to the daily schedule.
 
-The [job](blog/app/jobs/digest.go) is a short transaction. [The app](blog/main.go) registers it with `jobs.Cron(schedule, blogjobs.EditorDigest)`. Use a five-field UTC cron expression or a descriptor such as `@every 10s`. Choose a stable job name and keep handlers with the same name compatible. The latest app to start with a changed schedule sets the next deadline. [Run migrations before starting an upgraded binary](#upgrade-a-worker-with-pending-jobs).
+The [job](blog/app/jobs/digest.go) is a short transaction. [The server](blog/main.go) starts the [app’s schedules](blog/app/jobs/digest.go), including `jobs.Cron(expression, EditorDigest)` in daily mode. Use a five-field UTC cron expression or a descriptor such as `@every 10s`. Choose a stable job name and keep handlers with the same name compatible. The latest app to start with a changed schedule sets the next deadline. [Run migrations before starting an upgraded binary](#upgrade-a-worker-with-pending-jobs).
 
 Two workers process jobs in the same application. Each action must honor its context, use the supplied transaction and queue external work such as mail. Keep one scheduled run pending per name. Missed intervals during downtime collapse into one run. Calling `job.PerformLater(ctx)` explicitly adds a separate run. Removing a registration leaves its queued work pending.
 
@@ -1306,13 +1306,39 @@ In a disposable copy, change [the query](blog/app/models/activity.go) to scan on
 
 Leave `BLOG_DIGEST_CRON` unset for the daily 08:00 UTC digest. To send one after each [reviewed publication](blog/app/controllers/publications.go) instead, set `BLOG_DIGEST_CRON=publication` when starting the new blog. A direct post, a draft save and a second submission of the same review add no digest. The worker reads activity when it runs. A later post can appear in that digest. Two publications can produce the same summary.
 
-[Register](blog/main.go) `jobs.OnDemand(blogjobs.EditorDigest)` with `jobs.Serve` to accept explicit requests without a clock. In the transaction that publishes the post, call `jobs.EditorDigest.PerformLater(tx)` and return its error. If the queue refuses, the author still has the draft. [Test this](blog/app/controllers/publications_test.go) with `s.FailJobEnqueues()` before submitting the review.
+[Register](blog/app/jobs/digest.go) `jobs.OnDemand(EditorDigest)` with [jobs.Serve](blog/main.go) to accept explicit requests without a clock. In the transaction that publishes the post, call `jobs.EditorDigest.PerformLater(tx)` and return its error. If the queue refuses, the author still has the draft. [Test this](blog/app/controllers/publications_test.go) with `s.FailJobEnqueues()` before submitting the review.
 
 **Switch all writers together.** Stop serving writes and let in-flight requests finish. Stop the old workers and keep them from restarting. Use the same job name, deployment database and mail settings. Start every instance with the same trigger before resuming writes. A running daily instance can still publish without requesting a digest. A restart with the old setting can take the registration back and cause new publishing requests to fail. Jobs already accepted, including retries from the daily schedule, still run.
 
 To switch back, repeat the stop and restart with the variable unset. An earlier binary rejects `publication`. Restoring the daily clock keeps accepted work. To stop new requests and finish pending work, [drain](#retire-the-daily-digest) instead.
 
 Run `go run ./internal/check authors scheduled` from the repository root with [Chrome and the test databases](#checks). Look for one summary after the two reviews, then the separate checks for recurring and draining work. See [D148](DECISIONS.md#d148-accept-a-job-without-a-recurring-schedule).
+
+### Check which worker will run
+
+From the repository root run
+
+```sh
+go -C blog test -count=1 -run '^TestPublicationDigest$/^publication$' ./app/controllers
+go test -count=1 -run '^TestRegisteredWorker' ./jobs ./apptest
+```
+
+The [blog test](blog/app/controllers/publications_test.go) publishes a draft and checks the email, including a later story. Here `jobs` is the blog’s `app/jobs` package. It supplies [the list](blog/app/jobs/digest.go) passed to [the server](blog/main.go). In a disposable copy, change `jobs.OnDemand(EditorDigest)` in that list to `jobs.Drain(EditorDigest)`. The first test should fail with `publication must accept new digest jobs`. Restore the line.
+
+```go
+worker, acceptsNew, err := jobs.EditorDigest.RegisteredWorker(jobs.Schedules()...)
+if err != nil {
+    t.Fatal(err)
+}
+if !acceptsNew {
+    t.Fatal("publication must accept new digest jobs")
+}
+s.PerformEnqueued(worker)
+```
+
+For a job with an ID, start with `run := Confirm.For(booking.ID)` and use `run.RegisteredWorker(schedules...)`. Keep the [original question and answer](#keep-a-reservation-across-rollback) in the test. A booking for two people should confirm two seats. Two guests should confirm three. Check the stored result for that booking even when the queue is empty.
+
+[RegisteredWorker](jobs/job.go) checks the whole list and finds the handler by durable name, keeping the ID. A drain can finish [an earlier run](apptest/jobs_test.go) with `acceptsNew` false. Both a clock and an on-demand worker accept new runs. If the handler queues another job, check that job’s registration and `acceptsNew` too. The test queue accepts work even for missing or draining workers. Still [start the server](#queue-a-digest-when-a-draft-is-published) to check the actual registration and timing, and [switch builds with work pending](#check-a-job-left-by-the-previous-version).
 
 ### Queue work for one post
 
@@ -1338,7 +1364,7 @@ s.AssertJobEnqueued(DiscussionDigest.For(post.ID))
 s.PerformEnqueued(DiscussionDigest.For(post.ID))
 ```
 
-The assertion expects exactly one job in the session. The second line can pick a specific post out of several. Look for the second story to finish first and the first story's summary to include its corrected title and both replies. The test queue runs the handler you supply. It skips server registration and scheduling. For real work, pass the queue from the request or job. A separate `app.BeginTx` with a nil queue cannot enqueue work. [The worker tests](jobs/id_test.go) cover failed attempts and upgrades.
+The assertion expects exactly one job in the session. The second line can pick a specific post out of several. Look for the second story to finish first and the first story's summary to include its corrected title and both replies. The test queue runs the handler you supply. [Check the app’s choice of worker](#check-which-worker-will-run) separately. For real work, pass the queue from the request or job. A separate `app.BeginTx` with a nil queue cannot enqueue work. [The worker tests](jobs/id_test.go) cover failed attempts and upgrades.
 
 ### Test a job without building the web pages
 
@@ -1519,7 +1545,7 @@ Expect *Moon* for the print. The test switches back too early. The old worker le
 
 **Try a change that should fail.** In a disposable checkout, edit only the `printLabel` definition. Keep `"make_label"`. Change `id ImpressionID` to `id FolioID` and `FROM prints` to `FROM folios`. Run the test again. Expect `printed labels = ["Tides"], want ["Moon"]`, even though the drain counted zero. Change the type back and leave the lookup wrong. It still fails.
 
-In your app, keep a test with the earlier name, a colliding ID and the expected effect. [PerformEnqueued](apptest/jobs.go) runs the handler you pass in. Use the one registered with the worker and check the resulting record or email. Also leave a real run for the new build. [D192](DECISIONS.md#d192-keep-the-promise-made-to-a-queued-job) shows what an empty queue can hide.
+In your app, keep a test with the earlier name, a colliding ID and the expected effect. [PerformEnqueued](apptest/jobs.go) runs the handler you pass in. [Select it from the app’s schedules](#check-which-worker-will-run) and check the resulting record or email. Also leave a real run for the new build. [D192](DECISIONS.md#d192-keep-the-promise-made-to-a-queued-job) shows what an empty queue can hide.
 
 ### Start another copy during a job
 
@@ -1640,7 +1666,7 @@ Expect both tests to run. One holds 35 [job rows](jobs/worker_test.go). The othe
 
 ### Retire the daily digest
 
-An editor wants the existing deliveries to finish without any more daily runs. Deleting the schedule from the app leaves pending jobs behind. Keep the [handler](blog/app/jobs/digest.go) and replace the clock registration with `jobs.Drain(blogjobs.EditorDigest)`. The [blog](blog/main.go) has that choice built in.
+An editor wants the existing deliveries to finish without any more daily runs. Deleting the schedule from the app leaves pending jobs behind. Keep the [handler](blog/app/jobs/digest.go) and replace the clock registration with `jobs.Drain(EditorDigest)`. The [blog](blog/app/jobs/digest.go) has that choice built in.
 
 1. Keep the same database, job name and handler. Stop every old scheduler and producer, including background workers. Wait for their open transactions to commit or roll back. Disable automatic restarts of the old build. An uncommitted PostgreSQL enqueue can still arrive after a zero count.
 2. Start the new deployment with `BLOG_DIGEST_CRON=drain ./blog`. Use the usual deployment environment, including the database and mail settings. Leave this setting on through restarts. The worker finishes accepted runs and retries failures. It rejects calls to enqueue another digest. Reply notifications continue.
@@ -2594,8 +2620,8 @@ If your service accepts a key to recognize a retry, the blog can send through it
 2. In [main.go](blog/main.go) pass your sender to [jobs.ServeWithDelivery](jobs/serve.go) and unset the SMTP settings.
 
 ```go
-return jobs.ServeWithDelivery(ctx, os.Getenv("ADDR"), database, withIcons(handler), send,
-	digestSchedule(blogjobs.DigestTrigger()))
+schedules := blogjobs.Schedules()
+return jobs.ServeWithDelivery(ctx, os.Getenv("ADDR"), database, withIcons(handler), send, schedules...)
 ```
 
 Write `send(ctx context.Context, key string, m mail.Message) error` using [Tram’s message](mail/). Send the key and the same payload on every attempt. Return nil only when the service confirms acceptance. Honor cancellation. The worker releases its database connection and gives the call up to 30 seconds. Shutdown waits for the call to return. After 60 seconds another worker can try again. Errors and panics leave the message pending, even for a permanent rejection. Record enough to investigate failures without logging message contents, credentials or raw service errors. Development keeps its usual preview behavior.
