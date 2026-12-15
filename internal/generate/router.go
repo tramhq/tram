@@ -108,6 +108,9 @@ func emitRouter(in input, out files, group string, imports []string) error {
 		}
 	}
 	src.WriteString(modelPkgs.source(in.Module))
+	if slices.ContainsFunc(in.Routes, func(r route.Resource) bool { return r.ControllerPackage == group && r.NotFound != "" }) {
+		fmt.Fprintf(&src, "errorPages %q\n", in.Module+"/app/views/errors")
+	}
 	if local || slices.ContainsFunc(in.Routes, func(r route.Resource) bool { return r.Root }) {
 		fmt.Fprintf(&src, "%q\n", in.Module+"/routes")
 	}
@@ -154,6 +157,9 @@ func draw(handle func(string, func(*app.Context) error)) {
 			}
 			registrations = append(registrations, prefix+e.pattern)
 			fmt.Fprintf(&functions, "\nfunc %s%s(handle func(string, func(*app.Context) error)) {\n", prefix, e.pattern)
+			if r.NotFound != "" {
+				fmt.Fprintf(&functions, "handle = app.WithNotFound(handle, errorPages.%s)\n", r.NotFound)
+			}
 			fmt.Fprintf(&functions, "%s := new(%s)\n", controllerVar(r), controllerType(exported(r.Name)+"Controller"))
 		}
 		switch {

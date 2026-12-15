@@ -29,6 +29,7 @@ type Context struct {
 	database      *db.Database
 	txMu          sync.Mutex
 	activeTx      *sql.Tx
+	notFound      func() view.HTML
 	wroteResponse bool
 	failureScope  failureScope
 	streams       *streams
@@ -258,6 +259,19 @@ func (c *Context) Redirect(path string) error {
 	return nil
 }
 
+type registerAction = func(string, func(*Context) error)
+
+// WithNotFound gives one resource a page for missing records and invalid
+// path values. Register before binding IDs so the page covers stale links.
+func WithNotFound(register registerAction, page func() view.HTML) registerAction {
+	return func(pattern string, action func(*Context) error) {
+		register(pattern, func(c *Context) error {
+			c.notFound = page
+			return action(c)
+		})
+	}
+}
+
 type Router struct {
 	http.Handler
 	mux      *http.ServeMux
@@ -292,13 +306,20 @@ func (r *Router) Handle(pattern string, action func(*Context) error) {
 		}()
 		if err := action(ctx); err != nil {
 			if ctx.wroteResponse {
-				ctx.logActionError(pattern, err)
+				ctx.serverError(pattern, err)
 				return
 			}
 			var invalid Invalid
 			switch {
 			case errors.Is(err, sql.ErrNoRows), errors.Is(err, badID):
-				http.NotFound(w, req)
+				if ctx.notFound == nil {
+					http.NotFound(w, req)
+					return
+				}
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				if err := ctx.HTMLStatus(http.StatusNotFound, ctx.notFound()); err != nil {
+					ctx.serverError(pattern, err)
+				}
 			case errors.Is(err, Unauthorized):
 				http.Error(w, Unauthorized.Error(), http.StatusUnauthorized)
 			case errors.Is(err, Forbidden):
@@ -314,11 +335,17 @@ func (r *Router) Handle(pattern string, action func(*Context) error) {
 			case errors.As(err, &invalid):
 				http.Error(w, invalid.Error(), http.StatusUnprocessableEntity)
 			default:
-				ctx.logActionError(pattern, err)
-				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+				ctx.serverError(pattern, err)
 			}
 		}
 	})
+}
+
+func (c *Context) serverError(pattern string, err error) {
+	c.logActionError(pattern, err)
+	if !c.wroteResponse {
+		http.Error(c.response, "Internal Server Error", http.StatusInternalServerError)
+	}
 }
 
 type failureScope uint8

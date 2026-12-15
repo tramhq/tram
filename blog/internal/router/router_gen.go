@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"example.com/blog/app/models"
+	errorPages "example.com/blog/app/views/errors"
 	groupHistory "example.com/blog/internal/router/history"
 	"example.com/blog/internal/router/internal/controllers"
 	"example.com/blog/routes"
@@ -47,6 +48,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 }
 
 func drawPosts(handle func(string, func(*app.Context) error)) {
+	handle = app.WithNotFound(handle, errorPages.MissingPost)
 	posts := new(controllers.PostsController)
 	handle("GET "+routes.PostsPattern, posts.Index)
 	handle("GET "+routes.PostPattern, func(ctx *app.Context) error {
@@ -233,6 +235,7 @@ func drawPostReplySettings(handle func(string, func(*app.Context) error)) {
 }
 
 func drawPostSaves(handle func(string, func(*app.Context) error)) {
+	handle = app.WithNotFound(handle, errorPages.MissingPost)
 	saves := new(controllers.SavesController)
 	handle("GET "+routes.PostSavesPattern, func(ctx *app.Context) error {
 		postID, err := ctx.ID("post_id")

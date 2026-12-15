@@ -184,6 +184,11 @@ func resource(x ast.Expr) (route.Resource, error) {
 		}
 		seen[key] = true
 		switch key {
+		case "NotFound":
+			r.NotFound = literal(kv.Value)
+			if !token.IsIdentifier(r.NotFound) || !token.IsExported(r.NotFound) {
+				return r, fmt.Errorf("expected NotFound to name an exported view in app/views/errors")
+			}
 		case "ControllerPackage":
 			r.ControllerPackage = literal(kv.Value)
 			if !validControllerPackage(r.ControllerPackage) {

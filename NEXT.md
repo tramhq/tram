@@ -5,23 +5,23 @@
 | Journey | What you can try on main |
 | --- | --- |
 | First afternoon | [Start with `tram new`](README.md#quick-start) or [just Go](REFERENCE.md#start-from-an-empty-directory). [Follow a request](REFERENCE.md#find-the-action-behind-a-url) and [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved). |
-| Next maintainer | [Add a calendar beside the news](REFERENCE.md#start-a-calendar-beside-the-news), [test one controller package](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken) and [change a validation rule](REFERENCE.md#make-the-same-edits-in-a-separate-package). |
+| Next maintainer | [Give a reader a way back](REFERENCE.md#give-a-reader-a-way-back), [add a calendar beside the news](REFERENCE.md#start-a-calendar-beside-the-news), [test one controller package](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken) and [change a validation rule](REFERENCE.md#make-the-same-edits-in-a-separate-package). |
 | Production | [Finish a reply on another server](REFERENCE.md#finish-a-reply-on-another-server), [keep jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [restore a story while a migration waits](REFERENCE.md#restore-a-story-while-a-migration-waits). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader), [hand a correction back](REFERENCE.md#hand-one-correction-back-to-rails), [keep the notices](REFERENCE.md#keep-notices-when-the-writer-changes) and [take over the schema](REFERENCE.md#start-tram-history-on-an-inherited-database). |
 | Databases | SQLite is the default. PostgreSQL is supported. [MySQL and Aurora MySQL](DECISIONS.md#d147-keep-mysql-in-production) are long-term commitments. Both remain unsupported and outside V1 requirements. [Recover a migration on disposable MySQL](internal/check/testdata/mysql/#recover-the-editors-notes). |
-| Next | [Find a way back from a stale button](#try-next). |
+| Next | [Check which Tram created the app](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deployment, upgrade and restore in an independent app using distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit [open forms](REFERENCE.md#check-a-form-across-a-deployment), including [a changed question](REFERENCE.md#keep-a-reservation-across-rollback), and finish [pending work](REFERENCE.md#check-a-job-left-by-the-previous-version) in both directions. Check each request before the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-What does someone see after clicking **Save for later** on a story that has since been withdrawn? From a clean checkout run
+Which copy of Tram created this app? From a clean checkout run
 
 ```sh
 go -C blog tool tram generate --check
-go -C blog test -count=1 -run '^TestSaveRequiresExplicitChoice$' ./app/controllers
+go test -count=1 -run '^TestInstalledCommand$' ./cmd/tram
 ```
 
-Expect the test to pass. In [the test](blog/app/controllers/saves_test.go) find the request for the missing story. Append `.AssertContains("All posts")` to the 404 check. Rerun it. Can the reader get back to the paper? Try a stale button and a missing page in a browser. Compare the changes needed to show the same way back from both. Preserve the status, [the author's unsaved text](blog/app/controllers/corrections_test.go) and [downloads](blog/app/controllers/post_exports_test.go). Start with ordinary Go. Look at [Redmine’s shared error page](https://github.com/redmine/redmine/blob/467937a6ca2966da803ae5646fa228a7db08f440/app/controllers/application_controller.rb#L622-L646).
+Expect both checks to pass. [The test](cmd/tram/tool_test.go) uses different Dockerfiles to tell which tool handled a command **inside** the app. Try [the empty-directory exercise](REFERENCE.md#start-from-an-empty-directory) with an older `tram` first on a private `PATH`. In [one run](DEV_LOOP.md#following-a-live-reply) migration wrote the schema and generation failed. Can a green run exercise the wrong copy too? Show where the installed command hands over to the app. Keep an existing app on its chosen version.
 
 ## Which app goes where
 

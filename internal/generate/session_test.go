@@ -1,7 +1,9 @@
 package generate
 
 import (
+	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -93,4 +95,62 @@ func TestSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	run()
+}
+
+func TestNotFoundViewEdits(t *testing.T) {
+	dir := copyBlog(t)
+	const plain = `{Name:"archives", ControllerPackage:"history", Only:route.Show}`
+	const custom = `{Name:"archives", ControllerPackage:"history", Only:route.Show, NotFound:"MissingArchive"}`
+	file := filepath.Join(dir, "app/views/errors/archive.html")
+	var session Session
+	run := func(wantPage bool) {
+		t.Helper()
+		if err := session.Run(t.Context(), dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := Check(t.Context(), dir); err != nil {
+			t.Fatal(err)
+		}
+		full := string(session.outputs["internal/router/router_gen.go"])
+		group := string(session.outputs[groupFile("history")])
+		if strings.Contains(full, "app/views/errors") ||
+			strings.Contains(group, "app/views/errors") != wantPage ||
+			strings.Contains(group, "errorPages.MissingArchive") != wantPage {
+			t.Fatal("only the selected controller package should import the page")
+		}
+	}
+	writeSegmentRoutes(t, dir, plain)
+	run(false)
+	writeSegmentRoutes(t, dir, custom)
+	for _, source := range []string{
+		"", // Selected before the view exists.
+		"{{ view Other() }}\n",
+		"{{ view MissingArchive(year string) }}\n",
+		"{{ view MissingArchive() }}\nFirst",
+		"{{ view MissingArchive() }}\nSecond",
+		"", // Deleted while the last successful output still exists.
+	} {
+		if source != "" {
+			if err := os.WriteFile(file, []byte(source), 0644); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(source, "{{ view MissingArchive() }}") {
+			run(true)
+			continue
+		}
+		before := seedSnapshot(t, dir)
+		err := session.Run(t.Context(), dir)
+		if err == nil || !strings.Contains(err.Error(), "config/routes.go") ||
+			!strings.Contains(err.Error(), "app/views/errors") || !strings.Contains(err.Error(), "MissingArchive()") {
+			t.Fatalf("view %q: %v", source, err)
+		}
+		if !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatal("bad route changed files")
+		}
+	}
+	writeSegmentRoutes(t, dir, plain)
+	run(false)
 }
