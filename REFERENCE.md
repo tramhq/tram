@@ -727,6 +727,8 @@ Use one spelling for each option. Identical decoded values can repeat. Option na
 
 When assembling a URL in Go, use [`url.ParseQuery`](https://pkg.go.dev/net/url#ParseQuery) and check its error. [`Values.Set`](https://pkg.go.dev/net/url#Values.Set) replaces values of that exact name. A different capitalization leaves two names. Keep the full URL out of logs. A setting such as `search_path=east,shared` still lists two schemas. Check which schema supplies the table you actually use. For [migration](#choose-a-migration-target), select one application schema. Confirm the host and database separately. This check compares query option names. It does not compare the URL path with a `dbname` or `database` option.
 
+**Check both applications.** We tried `?options=-c%20search_path%3Deast&options=-c%20search_path%3Dwest` on two disposable PostgreSQL schemas with a different story 1 in each. [Active Record 8.1.4.1](https://github.com/rails/rails/blob/v8.1.4.1/activerecord/lib/active_record/database_configurations/connection_url_resolver.rb#L60-L62) using the [PostgreSQL adapter](https://github.com/rails/rails/blob/v8.1.4.1/activerecord/lib/active_record/connection_adapters/postgresql_adapter.rb#L339-L347) and pg 1.7.1 read West. [The earlier Tram reader](https://github.com/tramhq/tram/blob/2ed0ea649a4a527a0bff38abf038d9ad2996c819/db/reader.go) read East. The updated reader refused the URL. Keeping just East or just West gave the same story in both applications. Use the actual readers to compare a familiar record before handing over traffic. A successful database connection alone never showed the difference.
+
 **After an upgrade.** Rebuild the executables. If the new build reports a conflict, check the final configuration of every reader, writer, worker and migration process. If older builds already used the conflicting URL, pause writes and migrations. Check each possible target separately with a known schema and a [new connection](#keep-the-same-startup-options-on-reconnect). Compare actual columns, [migration records](#inspect-migrations-before-applying-them) and affected data with a trusted backup. Even a successful command could have checked one schema and changed another. Reconcile the records and verify the intended edition before restarting. A rollback to an older executable restores its earlier connection behavior.
 
 ### Select the right SQLite file
@@ -925,6 +927,47 @@ Try the [rollback and retry](db/parent_ids_test.go) with `go test -count=1 ./db 
 Measure a rebuild on SQLite with `go test -run '^$' -bench '^BenchmarkUpgradeParentIDs$' -benchtime=1x ./db`. The timed part includes the migration and commit for 1,000 and 10,000 posts with two replies and one bookmark each. The fixture uses just keys and checks the joins and counter after each run. Measure with your own row sizes, indexes and files before scheduling downtime.
 
 There are no new fields to regenerate. Explicit IDs, sequence resets and older backups can invalidate links. See [D121](DECISIONS.md#d121-keep-older-links-valid-on-an-existing-table) and [D136](DECISIONS.md#d136-upgrade-a-parent-with-replies-and-files) for evidence and limits.
+
+### Restore a story while a migration waits
+
+A report reads post 1 and leaves its transaction open. A migration tries to add a column to `posts`. Now a reader of post 2 can wait behind the migration even before it starts changing the table.
+
+From the repository root with `TRAM_TEST_POSTGRES_URL` pointing directly at a [disposable PostgreSQL database](#checks), run
+
+```sh
+go test -count=1 -v ./db -run '^TestPostgresMigrationBehindReport$'
+```
+
+Expect a pass. A skip means this check did not run. [The test](db/migration_wait_test.go) follows the waits between three sessions. Use the default PostgreSQL timeouts. The test interrupts the migration and leaves both readers running. [A statement timeout could mask a missing cancellation](DECISIONS.md#d223-restore-a-story-while-a-migration-waits). The second reader must get “Evening” **before** the report closes. The new `desks.name` column must still exist. The two changes to `posts` must be pending. Retrying after the report ends must keep both stories.
+
+**Rehearse on a restored copy.** Stop writers. Use one migrator. [Choose one schema](#choose-one-edition) and check a familiar row. If the blog migration stalls, inspect [the locks](https://www.postgresql.org/docs/18/view-pg-locks.html) from a separate PostgreSQL connection on the same database and schema while the read is waiting.
+
+```sql
+SELECT pid, mode, granted, pg_blocking_pids(pid) AS blocked_by
+FROM pg_locks
+WHERE locktype = 'relation'
+  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND relation = 'posts'::regclass;
+```
+
+Look for a granted `AccessShareLock` on the report, a waiting `AccessExclusiveLock` on the migration and a waiting `AccessShareLock` on the new read. Follow `blocked_by` from the new read to the migration and then to the report. Confirm which process is running each. [Waiting for a pool connection](#find-out-why-a-reply-is-waiting) can delay a page without showing a waiter here.
+
+1. In this example interrupt the waiting `./blog migrate` with Ctrl+C. Wait for it to exit. Check both the queued request and a fresh request for post 2 while the report stays open.
+2. Run [`./blog migrate --check`](#check-the-deployed-blogs-migration-records) with the **new** binary. Compare the actual columns, migration records, replies, receipts and queued mail with the backup. Check any work done outside the database too. The [old build](#when-a-build-lacks-an-applied-migration) can refuse migration even if its pages still work.
+3. Let the report finish and close its transaction. Retry with the same new build after checking what can run again. Repeat the checks and test the pages before reopening writes.
+
+**Limit a lock wait on PostgreSQL.** On a disposable copy, set `lock_timeout=1s` once in the migration command’s PostgreSQL URL. Keep the other required options. This can override `PGOPTIONS`. Supply that URL in `MIGRATION_DATABASE_URL` for this example.
+
+```sh
+(
+  export DATABASE_URL="${MIGRATION_DATABASE_URL:?Choose the PostgreSQL copy}"
+  ./blog migrate && ./blog migrate --check
+)
+```
+
+Each lock acquisition gets up to a second. [Two waits took longer](DECISIONS.md#d223-restore-a-story-while-a-migration-waits). There is no overall deadline. After a timeout, check what committed before retrying.
+
+**On SQLite** stop the reports too. In the blog with the default rollback journal even adding a column to another table waited on the reader. One check in the reporting process still looked healthy. A separate process waited five seconds to read the page. Run migrations in a separate process and [verify the backup](#verify-a-backup).
 
 ### Recover after a failed migration
 
