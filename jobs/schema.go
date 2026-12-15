@@ -11,11 +11,49 @@ import (
 )
 
 const (
-	installed = "tram:jobs:mail:v1"
-	scheduled = "tram:jobs:cron:v1"
-	indexed   = "tram:jobs:cron:v2"
-	recordIDs = "tram:jobs:id:v1"
+	installed    = "tram:jobs:mail:v1"
+	scheduled    = "tram:jobs:cron:v1"
+	indexed      = "tram:jobs:cron:v2"
+	recordIDs    = "tram:jobs:id:v1"
+	deliveryKeys = "tram:jobs:mail:keys:v1"
 )
+
+func install(ctx context.Context, tx *sql.Tx, version string, statements ...string) error {
+	result, err := tx.ExecContext(ctx, "INSERT INTO tram_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	for _, query := range statements {
+		if _, err := tx.ExecContext(ctx, query); err != nil {
+			return fmt.Errorf("jobs: install %s: %w", version, err)
+		}
+	}
+	return nil
+}
+
+// DeliveryKeys adds the optional mail delivery key for [ServeWithDelivery].
+// Include it after [Schema] in the app's system installers. Existing rows
+// remain unchanged until a worker using ServeWithDelivery claims them.
+func DeliveryKeys(ctx context.Context, database *db.Database) ([]string, error) {
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := checkSchema(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := install(ctx, tx, deliveryKeys, "ALTER TABLE _tram_mail ADD COLUMN delivery_key TEXT"); err != nil {
+		return nil, err
+	}
+	if err := checkDeliveryKeys(ctx, tx, database.IsPostgres()); err != nil {
+		return nil, err
+	}
+	return nil, tx.Commit()
+}
 
 // Schema installs each queue and its ownership record in one transaction.
 // Never adopt a pre-existing app table or hide it from model generation.
@@ -25,27 +63,12 @@ func Schema(ctx context.Context, database *db.Database) ([]string, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	install := func(version string, statements ...string) error {
-		result, err := tx.ExecContext(ctx, "INSERT INTO tram_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
-		if err != nil {
-			return err
-		}
-		if n, err := result.RowsAffected(); err != nil || n == 0 {
-			return err
-		}
-		for _, query := range statements {
-			if _, err := tx.ExecContext(ctx, query); err != nil {
-				return fmt.Errorf("jobs: install %s: %w", version, err)
-			}
-		}
-		return nil
-	}
 	// Never reuse an ID while an expired worker might still be running.
 	id := "INTEGER PRIMARY KEY AUTOINCREMENT"
 	if database.IsPostgres() {
 		id = "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
 	}
-	if err := install(installed, `CREATE TABLE _tram_mail (
+	if err := install(ctx, tx, installed, `CREATE TABLE _tram_mail (
 			id `+id+`,
 			queue TEXT NOT NULL,
 			available_at BIGINT NOT NULL,
@@ -55,7 +78,7 @@ func Schema(ctx context.Context, database *db.Database) ([]string, error) {
 		)`, "CREATE INDEX _tram_mail_due ON _tram_mail (queue, available_at, id)"); err != nil {
 		return nil, err
 	}
-	if err := install(scheduled, `CREATE TABLE _tram_jobs (
+	if err := install(ctx, tx, scheduled, `CREATE TABLE _tram_jobs (
 			id `+id+`,
 			queue TEXT NOT NULL, name TEXT NOT NULL,
 			available_at BIGINT NOT NULL,
@@ -72,10 +95,10 @@ func Schema(ctx context.Context, database *db.Database) ([]string, error) {
 		return nil, err
 	}
 	// Keep the queue-wide index for workers running the previous version.
-	if err := install(indexed, "CREATE INDEX _tram_jobs_by_name ON _tram_jobs (queue, name, available_at, id)"); err != nil {
+	if err := install(ctx, tx, indexed, "CREATE INDEX _tram_jobs_by_name ON _tram_jobs (queue, name, available_at, id)"); err != nil {
 		return nil, err
 	}
-	if err := install(recordIDs, "ALTER TABLE _tram_jobs ADD COLUMN record_id TEXT"); err != nil {
+	if err := install(ctx, tx, recordIDs, "ALTER TABLE _tram_jobs ADD COLUMN record_id TEXT"); err != nil {
 		return nil, err
 	}
 	if err := checkSchema(ctx, tx); err != nil {
@@ -154,17 +177,8 @@ func checkClaimIndex(ctx context.Context, database db.Executor, postgres bool) e
 // A column without its migration record might belong to the app. A marker
 // without the original nullable TEXT column can lose precision on enqueue.
 func checkRecordID(ctx context.Context, database db.Executor, postgres bool) error {
-	column := `SELECT upper(type) = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL AND hidden = 0
-		FROM pragma_table_xinfo('_tram_jobs') WHERE name = 'record_id'`
-	if postgres {
-		column = `SELECT atttypid = 'text'::regtype AND NOT attnotnull AND NOT atthasdef
-			FROM pg_catalog.pg_attribute
-			WHERE attrelid = '_tram_jobs'::regclass AND attname = 'record_id' AND NOT attisdropped`
-	}
-	var recorded bool
-	var valid sql.NullBool
-	query := "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version = $1), (" + column + ")"
-	if err := database.QueryRowContext(ctx, query, recordIDs).Scan(&recorded, &valid); err != nil {
+	recorded, valid, err := checkTextColumn(ctx, database, postgres, recordIDs, "_tram_jobs", "record_id")
+	if err != nil {
 		return fmt.Errorf("jobs: check record ID column: %w", err)
 	}
 	if !recorded && !valid.Valid {
@@ -177,4 +191,37 @@ func checkRecordID(ctx context.Context, database db.Executor, postgres bool) err
 		return errors.New("jobs: migration recorded but _tram_jobs.record_id is missing or invalid, restore the column and its data before serving")
 	}
 	return nil
+}
+
+func checkDeliveryKeys(ctx context.Context, database db.Executor, postgres bool) error {
+	recorded, valid, err := checkTextColumn(ctx, database, postgres, deliveryKeys, "_tram_mail", "delivery_key")
+	if err != nil {
+		return fmt.Errorf("jobs: check delivery key column: %w", err)
+	}
+	if !recorded && !valid.Valid {
+		return errors.New("jobs: run migrations with jobs.DeliveryKeys after jobs.Schema before using ServeWithDelivery")
+	}
+	if !recorded {
+		return errors.New("jobs: _tram_mail.delivery_key has no migration record, check the column and migration history against a trusted backup")
+	}
+	if !valid.Bool {
+		return errors.New("jobs: migration recorded but _tram_mail.delivery_key is missing or invalid, restore the column and its data before serving")
+	}
+	return nil
+}
+
+// A null result means the column is missing.
+func checkTextColumn(ctx context.Context, database db.Executor, postgres bool, version, table, name string) (bool, sql.NullBool, error) {
+	column := `SELECT upper(type) = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL AND hidden = 0
+		FROM pragma_table_xinfo($2) WHERE name = $3`
+	if postgres {
+		column = `SELECT atttypid = 'text'::regtype AND NOT attnotnull AND NOT atthasdef
+			FROM pg_catalog.pg_attribute
+			WHERE attrelid = $2::regclass AND attname = $3 AND NOT attisdropped`
+	}
+	var recorded bool
+	var valid sql.NullBool
+	query := "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version = $1), (" + column + ")"
+	err := database.QueryRowContext(ctx, query, version, table, name).Scan(&recorded, &valid)
+	return recorded, valid, err
 }

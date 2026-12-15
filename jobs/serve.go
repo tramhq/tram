@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -16,9 +17,44 @@ import (
 // Serve runs the HTTP app and its job and mail queues against the same database.
 // Without SMTP configuration, deployments leave committed mail pending.
 func Serve(ctx context.Context, addr string, database *db.Database, handler http.Handler, schedules ...Schedule) error {
+	return serveApp(ctx, addr, database, handler, nil, schedules)
+}
+
+// ServeWithDelivery runs [Serve] with send in place of SMTP for deployed
+// requests and jobs. Install [DeliveryKeys] after [Schema] before deploying.
+// Supply a non-nil send and leave TRAM_SMTP_* unset. Development keeps its
+// normal preview behavior and never calls send.
+//
+// Each enqueue gets its own opaque key, even for identical messages. Pass the
+// key and a stable payload to a service that recognizes retries. Older rows
+// get a key on their first claim by this worker. Restoring a backup taken
+// before that claim can give them a different key.
+//
+// Return nil only after acceptance. Errors and panics leave mail pending for
+// retry. Honor the context (30 seconds or earlier shutdown). The server waits
+// for send to return. Another worker can retry after the 60-second lease.
+//
+// Delivery remains at least once. Acceptance can outlive a timeout or a
+// service's deduplication window. All copies share the deployment queue,
+// including SMTP workers. Before switching services or accounts, stop
+// producers, drain or reconcile outstanding mail and retire the old workers.
+func ServeWithDelivery(ctx context.Context, addr string, database *db.Database, handler http.Handler,
+	send func(ctx context.Context, key string, message mail.Message) error, schedules ...Schedule) error {
+	if send == nil {
+		return errors.New("jobs: ServeWithDelivery requires a non-nil send function")
+	}
+	return serveApp(ctx, addr, database, handler, send, schedules)
+}
+
+func serveApp(ctx context.Context, addr string, database *db.Database, handler http.Handler, sendKeyed deliveryFunc, schedules []Schedule) error {
 	name, sender, handler, err := deliveryMode(handler)
 	if err != nil {
 		return err
+	}
+	if name == previewQueue {
+		sendKeyed = nil
+	} else if sender != nil && sendKeyed != nil {
+		return errors.New("jobs: unset TRAM_SMTP_* before using ServeWithDelivery")
 	}
 	p, err := (queue{database, name}).register(schedules)
 	if err != nil {
@@ -26,6 +62,12 @@ func Serve(ctx context.Context, addr string, database *db.Database, handler http
 	}
 	if err := checkSchema(ctx, database); err != nil {
 		return err
+	}
+	if sendKeyed != nil {
+		if err := checkDeliveryKeys(ctx, database, database.IsPostgres()); err != nil {
+			return err
+		}
+		p.sendKeyed = sendKeyed
 	}
 	// A mail-only application never claims scheduled work and can still
 	// serve with the previous version of the queues.
@@ -59,8 +101,8 @@ func Serve(ctx context.Context, addr string, database *db.Database, handler http
 			wg.Go(func() { p.run(worker, false) })
 		}
 	}
-	if sender != nil {
-		wg.Go(func() { p.queue.run(worker, sender) })
+	if sender != nil || sendKeyed != nil {
+		wg.Go(func() { p.mailWorker.run(worker, sender) })
 	}
 	handler = app.WithMailQueue(handler, p)
 	if _, preview := sender.(*mail.Preview); preview {
