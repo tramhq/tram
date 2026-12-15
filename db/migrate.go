@@ -255,6 +255,7 @@ func applySteps(ctx context.Context, database *Database, steps []migration, appl
 	}
 	// Include framework versions, even though only app steps run here.
 	var expected int
+	var catalog sqliteCatalog
 	for _, present := range applied {
 		if present {
 			expected++
@@ -266,7 +267,7 @@ func applySteps(ctx context.Context, database *Database, steps []migration, appl
 		if applied[step.version] {
 			continue
 		}
-		if err := step.run(ctx, database, checkApp, expected); err != nil {
+		if err := step.run(ctx, database, checkApp, expected, &catalog); err != nil {
 			return fmt.Errorf("migration %s: %w", step.version, err)
 		}
 		expected++
@@ -274,7 +275,7 @@ func applySteps(ctx context.Context, database *Database, steps []migration, appl
 	return nil
 }
 
-func (step migration) run(ctx context.Context, database *Database, checkApp bool, expected int) error {
+func (step migration) run(ctx context.Context, database *Database, checkApp bool, expected int, catalog *sqliteCatalog) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -297,6 +298,17 @@ func (step migration) run(ctx context.Context, database *Database, checkApp bool
 		return err
 	}
 	m := &Migrator{ctx: ctx, tx: tx, postgres: database.postgres, changed: make(map[string][]string)}
+	if catalog.tables != nil {
+		// Check for outside DDL after acquiring SQLite's write lock, before
+		// this callback can change the schema version itself.
+		var version int
+		if err := tx.QueryRowContext(ctx, "PRAGMA main.schema_version").Scan(&version); err != nil {
+			return err
+		}
+		if version != catalog.version {
+			catalog.tables = nil
+		}
+	}
 	if err := step.up(m); err != nil {
 		return err
 	}
@@ -304,7 +316,7 @@ func (step migration) run(ctx context.Context, database *Database, checkApp bool
 		return m.failed
 	}
 	if len(m.changed) > 0 {
-		tables, err := readColumns(ctx, tx, database.postgres)
+		tables, err := catalog.read(m, checkApp)
 		if err != nil {
 			return err
 		}
