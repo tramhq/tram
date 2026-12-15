@@ -45,7 +45,7 @@ func run() error {
 		}
 	}
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && slices.ContainsFunc(names, func(name string) bool {
-		return name != "container" && name != "growth" && name != "related" && name != "modelgrowth"
+		return name != "container" && name != "growth" && name != "related" && name != "modelgrowth" && name != "editions"
 	}) {
 		fmt.Println("SQLite only. Set TRAM_TEST_POSTGRES_URL to also check PostgreSQL.")
 	}
@@ -80,9 +80,13 @@ func run() error {
 			err = benchmark(ctx)
 		case "growth":
 			err = growth(ctx)
-		case "related", "modelgrowth":
-			err = growthAtSizes(ctx, name, []int{4, 32, 64, 128}, func(ctx context.Context, parent, tram string, n int) error {
-				return growRelated(ctx, parent, tram, n, name == "modelgrowth")
+		case "related", "modelgrowth", "editions":
+			sizes := []int{4, 32, 64, 128}
+			if name == "editions" {
+				sizes = []int{128}
+			}
+			err = growthAtSizes(ctx, name, sizes, func(ctx context.Context, parent, tram string, n int) error {
+				return growRelated(ctx, parent, tram, n, name)
 			})
 		case "overlap":
 			err = inBlog(ctx, pressure("TestReplyOverlap"))
