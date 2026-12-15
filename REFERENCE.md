@@ -233,6 +233,8 @@ go get "github.com/tramhq/tram@${TRAM_VERSION:?set TRAM_VERSION}"
 go mod tidy
 ```
 
+For PostgreSQL, [check the final URL](#choose-one-edition) for settings supplied more than once. An older build can change editions on reconnect.
+
 If you already use `apptest/inherited_database.go` for something else, rename it before generation. This name now [selects the test setup for an inherited database](#test-an-inherited-database).
 
 Choose the regeneration step by who owns the schema.
@@ -690,7 +692,7 @@ Expect a nonzero exit and the MySQL message without the address. Check with the 
 
 ### Keep the same startup options on reconnect
 
-Two editions can have different stories with the same ID. [`db.Open`](db/db.go) reads PostgreSQL connection settings such as `PGOPTIONS` when it opens a pool. Changing a default inside the running process used to affect the next connection added to that same pool. Name the intended schema explicitly in the database URL, for example `?search_path=morning`. Confirm the schema and a known record before directing traffic there.
+Two editions can have different stories with the same ID. [`db.Open`](db/db.go) reads PostgreSQL connection settings such as `PGOPTIONS` when it opens a pool. Changing a default inside the running process used to affect the next connection added to that same pool. Name the intended schema explicitly in the database URL, for example `?search_path=morning`. Use [one value for each setting](#choose-one-edition). Confirm the schema and a known record before directing traffic there.
 
 **Changing settings.** Open a new pool with the new settings. Check a real read through it, move the callers and close the old pool after outstanding work finishes. A restart with the new configuration also opens a new pool. Changing a variable in a separate shell leaves a running process alone. Server routing, later session changes and the freshness of a read still need [their own checks](#read-a-story-while-replies-wait).
 
@@ -701,6 +703,31 @@ go test -count=1 -v ./apptest -run '^TestPostgresPoolDestination$'
 ```
 
 The [test](apptest/pool_test.go) opens an extra connection while the first is busy, then replaces both. Each read of story 1 should return “Morning”. Change the default and open a new pool to see “Evening”. The URL that explicitly selects the first schema still returns “Morning”. Without PostgreSQL the test skips. For SQLite, run `go test -count=1 ./apptest -run '^TestSQLitePoolReconnect$'` to check the app’s registered function and connection limit after reconnecting.
+
+### Choose one edition
+
+An editor checks story 1 in East, then the next connection changes story 1 in West. Both editions have the right tables and migration records. [This happened in a single PostgreSQL pool](DECISIONS.md#d222-keep-postgresql-options-unambiguous) with conflicting settings.
+
+From the Tram checkout, try the [connection checks](db/db_test.go). No database server is needed.
+
+```sh
+go test -count=1 -v ./db -run '^Test(UnsupportedDatabaseURL|PostgresURLOptions)$'
+```
+
+Both `db.Open` and `db.OpenReader`, migration and migration status should refuse each conflict before connecting.
+
+| PostgreSQL URL query | What to do |
+| --- | --- |
+| `?search_path=east&SEARCH_PATH=west` | Confirm which edition owns this process. Keep one value, such as `?search_path=east`. |
+| `?lock_timeout=900ms&lock_timeout=500ms` | Replace the first value. Appending a second one used to keep the first. |
+| `?search_path=east&%53EARCH_PATH=west` | Check the decoded names. The second starts with an uppercase S. |
+| `?search_path=east&application_name=press` | Keep independent settings together. |
+
+Use one spelling for each option. Identical decoded values can repeat. Option names must be nonempty and contain no whitespace or equals sign. Check for malformed query pairs. Encode a literal `#` as `%23`. PostgreSQL URLs cannot contain a fragment or NUL byte.
+
+When assembling a URL in Go, use [`url.ParseQuery`](https://pkg.go.dev/net/url#ParseQuery) and check its error. [`Values.Set`](https://pkg.go.dev/net/url#Values.Set) replaces values of that exact name. A different capitalization leaves two names. Keep the full URL out of logs. A setting such as `search_path=east,shared` still lists two schemas. Check which schema supplies the table you actually use. For [migration](#choose-a-migration-target), select one application schema. Confirm the host and database separately. This check compares query option names. It does not compare the URL path with a `dbname` or `database` option.
+
+**After an upgrade.** Rebuild the executables. If the new build reports a conflict, check the final configuration of every reader, writer, worker and migration process. If older builds already used the conflicting URL, pause writes and migrations. Check each possible target separately with a known schema and a [new connection](#keep-the-same-startup-options-on-reconnect). Compare actual columns, [migration records](#inspect-migrations-before-applying-them) and affected data with a trusted backup. Even a successful command could have checked one schema and changed another. Reconcile the records and verify the intended edition before restarting. A rollback to an older executable restores its earlier connection behavior.
 
 ### Select the right SQLite file
 

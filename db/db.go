@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"net/url"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/tramhq/tram/internal/dbopen"
@@ -132,12 +134,45 @@ func databaseDriver(name string) (string, error) {
 	const supported = " Expected a SQLite filename or PostgreSQL URL"
 	switch scheme {
 	case "postgres", "postgresql":
-		return "postgres", nil
+		return "postgres", checkPostgresURL(name)
 	case "mysql", "mysql2":
 		return "", errors.New("MySQL is not yet supported." + supported)
 	default:
 		return "", errors.New("unsupported database URL." + supported)
 	}
+}
+
+// pq takes the first value for each URL key. Case variants can reach
+// PostgreSQL as separate startup settings in a different order on reconnect.
+func checkPostgresURL(name string) error {
+	if strings.ContainsRune(name, 0) || strings.Contains(name, "%00") || strings.Contains(name, "#") {
+		return errors.New("invalid PostgreSQL URL. Remove NUL bytes and encode literal # characters as %23.")
+	}
+	invalid := errors.New("invalid PostgreSQL URL. Check the encoding and use option names without spaces or equals signs.")
+	u, err := url.Parse(name)
+	if err != nil {
+		return invalid
+	}
+	// URL.Query silently drops malformed options.
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return invalid
+	}
+	seen := make(map[string]string, len(query))
+	for key, values := range query {
+		// pq converts each decoded key to a connection string keyword.
+		if key == "" || strings.ContainsRune(key, '=') || strings.IndexFunc(key, unicode.IsSpace) >= 0 {
+			return invalid
+		}
+		key = strings.ToLower(key)
+		for _, v := range values {
+			if first, ok := seen[key]; ok && first != v {
+				return errors.New("conflicting PostgreSQL URL options. Use one value per option, regardless of capitalization.")
+			}
+			seen[key] = v
+		}
+	}
+	return nil
 }
 
 var errSQLiteFile = errors.New("cannot open SQLite file. Check the filename and parent directory")
@@ -171,6 +206,9 @@ func sqliteFile(name string) (os.FileInfo, error) {
 //
 // PostgreSQL reads connection options such as PGOPTIONS when the pool
 // opens. Open a new pool to pick up changes to those options.
+// PostgreSQL URLs must have no fragment or NUL byte. Query option names
+// cannot be empty or contain whitespace or equals signs. Repeated names
+// (ignoring case) must have identical values after URL decoding.
 func Open(ctx context.Context, name string) (*Database, error) {
 	if name == "" {
 		name = defaultDatabase
