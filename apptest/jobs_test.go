@@ -176,3 +176,39 @@ func TestJobForOneRecord(t *testing.T) {
 	}
 	s.AssertNoJobEnqueued()
 }
+
+func TestRegisteredWorkerDrainsEarlierRun(t *testing.T) {
+	t.Parallel()
+	s := New(t, func(database *db.Database) http.Handler { return app.NewRouter(database) })
+	prior := jobs.DefineWithID("label", func(*app.Tx, int64) error {
+		t.Fatal("ran earlier handler")
+		return nil
+	}).For(7)
+	other := jobs.Define("other", func(*app.Tx) error { return nil })
+	s.Enqueue(prior)
+	s.Enqueue(other)
+	failure := errors.New("try again")
+	var attempts int
+	label := jobs.DefineWithID("label", func(tx *app.Tx, id int64) error {
+		if id != 7 {
+			t.Fatalf("label ID = %d", id)
+		}
+		attempts++
+		if attempts == 1 {
+			if err := other.PerformLater(tx); err != nil {
+				return err
+			}
+			return failure
+		}
+		return nil
+	})
+	worker, accepts, err := prior.RegisteredWorker(jobs.OnDemand(other), label.Drain())
+	if err != nil || accepts {
+		t.Fatalf("drain: acceptsNew=%v, error=%v", accepts, err)
+	}
+	if err := s.performEnqueued(worker); !errors.Is(err, failure) {
+		t.Fatalf("want first failure, got %v", err)
+	}
+	s.PerformEnqueued(worker)
+	s.AssertJobEnqueued(other)
+}

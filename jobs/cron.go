@@ -55,6 +55,8 @@ type entry struct {
 	clock cron.Schedule
 }
 
+func (e entry) acceptsNew() bool { return e.expression != drainExpression }
+
 func parse(expression string) (cron.Schedule, error) {
 	invalid := errors.New("jobs: invalid cron schedule, use five UTC fields or a descriptor such as @every 2s")
 	// Keep the same UTC calendar in every binary. The parser also accepts
@@ -94,11 +96,9 @@ type pool struct {
 	args      []any
 }
 
-func (q queue) register(schedules []Schedule) (*pool, error) {
-	p := &pool{mailWorker: mailWorker{queue: q}, entries: make(map[string]entry), args: []any{q.name}}
+func registrations(schedules []Schedule) (map[string]entry, error) {
+	entries := make(map[string]entry, len(schedules))
 	names := make(map[string]bool)
-	var params []string
-	var hasClock bool
 	for _, s := range schedules {
 		if err := s.job.Validate(); err != nil {
 			return nil, err
@@ -110,9 +110,6 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 			return nil, errors.New("jobs: duplicate job name")
 		}
 		names[s.job.name] = true
-		if s.job.signature != "" {
-			p.hasIDs = true
-		}
 		e := entry{Schedule: s}
 		if s.recurring {
 			clock, err := parse(s.expression)
@@ -120,10 +117,24 @@ func (q queue) register(schedules []Schedule) (*pool, error) {
 				return nil, err
 			}
 			e.clock = clock
-			hasClock = true
 		}
+		entries[s.job.Name()] = e
+	}
+	return entries, nil
+}
+
+func (q queue) register(schedules []Schedule) (*pool, error) {
+	entries, err := registrations(schedules)
+	if err != nil {
+		return nil, err
+	}
+	p := &pool{mailWorker: mailWorker{queue: q}, entries: entries, args: []any{q.name}}
+	var params []string
+	var hasClock bool
+	for _, s := range schedules {
+		p.hasIDs = p.hasIDs || s.job.signature != ""
+		hasClock = hasClock || s.recurring
 		name := s.job.Name()
-		p.entries[name] = e
 		p.args = append(p.args, name, s.expression)
 		params = append(params, fmt.Sprintf("($%d,$%d)", len(p.args)-1, len(p.args)))
 	}
@@ -198,7 +209,7 @@ func (p *pool) enqueueJob(ctx context.Context, tx *sql.Tx, name, id string) erro
 	if !ok {
 		return errors.New("jobs: register this job with jobs.Serve before enqueueing it")
 	}
-	if e.expression == drainExpression {
+	if !e.acceptsNew() {
 		return errors.New("jobs: cannot enqueue a draining job")
 	}
 	if (e.job.signature == "") != (id == "") {

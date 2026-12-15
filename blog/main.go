@@ -87,8 +87,8 @@ func run(ctx context.Context, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stop()
-	return jobs.Serve(ctx, os.Getenv("ADDR"), database, withIcons(handler),
-		digestSchedule(blogjobs.DigestTrigger()))
+	schedules := blogjobs.Schedules()
+	return jobs.Serve(ctx, os.Getenv("ADDR"), database, withIcons(handler), schedules...)
 }
 
 func checkMigrations(ctx context.Context, stdout io.Writer) error {
@@ -106,19 +106,6 @@ func checkMigrations(ctx context.Context, stdout io.Writer) error {
 	}
 	_, err = fmt.Fprintln(stdout, "App migration records match this build. Schema and framework installers were not checked.")
 	return err
-}
-
-func digestSchedule(expression string) jobs.Schedule {
-	if expression == blogjobs.OnPublication {
-		return jobs.OnDemand(blogjobs.EditorDigest)
-	}
-	if expression == "drain" {
-		return jobs.Drain(blogjobs.EditorDigest)
-	}
-	if expression == "" {
-		expression = "0 8 * * *"
-	}
-	return jobs.Cron(expression, blogjobs.EditorDigest)
 }
 
 func digestRemaining(ctx context.Context, stdout io.Writer) error {

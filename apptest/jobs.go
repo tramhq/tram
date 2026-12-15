@@ -105,6 +105,10 @@ func (s *Session) checkJobs(job jobs.Job) error {
 // PerformEnqueued requires one job matching the name and any bound ID. It runs
 // the supplied handler with the session's database and mail queue. A failed
 // job stays pending and its writes roll back.
+//
+// Use [jobs.Job.RegisteredWorker] to select the handler from your schedules.
+// If it queues another job, the test queue skips registration checks for
+// that job too. Call RegisteredWorker for it and check both err and acceptsNew.
 func (s *Session) PerformEnqueued(job jobs.Job) {
 	s.t.Helper()
 	if err := s.performEnqueued(job); err != nil {

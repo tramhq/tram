@@ -167,7 +167,14 @@ func TestPublicationDigest(t *testing.T) {
 
 			// The worker sees activity committed after publication, too.
 			s.Post(routes.PostsPath(), apptest.Form{"title": "Later", "body": "Direct post"}).AssertStatus(http.StatusSeeOther)
-			s.PerformEnqueued(jobs.EditorDigest)
+			worker, acceptsNew, err := jobs.EditorDigest.RegisteredWorker(jobs.Schedules()...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !acceptsNew {
+				t.Fatal("publication must accept new digest jobs")
+			}
+			s.PerformEnqueued(worker)
 			s.AssertNoJobEnqueued()
 			s.AssertEmailEnqueued(mailers.EditorDigest(models.Activity{Posts: 2, LatestTitle: "Later"}))
 		})
