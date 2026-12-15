@@ -6,21 +6,21 @@
 | --- | --- |
 | First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
-| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [reply on a fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [follow a reply back to a busy server](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Retry before the original submission finishes](#try-next). |
+| Next | [Time a maintainer’s change to a shared rule](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-What if the reader retries while the old copy still has the original submission? Start with the [four-copy check](REFERENCE.md#start-a-fourth-copy-while-replies-wait). From the repository root, set `TRAM_TEST_POSTGRES_URL` to a [dedicated test database](REFERENCE.md#checks) and run
+Can the two editions of a journal share one validation rule in the usual models package and still show the change in under a second? Run the [two model edits](REFERENCE.md#change-a-date-and-a-validation-rule) on Linux by themselves.
 
 ```sh
-go run ./internal/check overlap
+go run ./internal/check modelgrowth
 ```
 
-Expect the fourth copy to save a reply on Quiet while eight replies to Busy wait. Now send Quiet’s form to an original copy first. Confirm it is waiting for a connection. Retry the same form on the fourth copy **before** releasing the editor. Look for one reply, one matching receipt and one pending notification both before and after the first request finishes. An extra row, a changed ID or a second notification would change the retry advice.
+Expect both edits to miss the one-second limit at 64 and 128 resources. On a disposable copy, adapt [the 128-resource app](internal/check/related.go) to try [the maintainer’s approach](DEV_LOOP.md#changing-one-rule-for-two-editions). Let `PostParams.Validate` and `Post01Params.Validate` call one private function in `app/models/desks.go`. Save [the title rule](internal/check/modelgrowth.go) there. Repeat from the same starting point with a comment explaining it. Check that both editions reject “Go” and save “Run”. Time each save to the first changed HTTP response. A second or more, or different results in the two editions, would rule out recommending this as a fix.
 
 ## Which app goes where
 

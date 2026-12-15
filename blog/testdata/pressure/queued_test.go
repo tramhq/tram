@@ -110,7 +110,7 @@ func queuedReplies(t *testing.T, old, replies int) {
 	path := paths["Busy"]
 	client := guest
 	if overlap {
-		// Keep POSTs alive through up to twelve two-second reads and a two-second POST.
+		// Keep POSTs alive through thirteen two-second reads and a two-second POST.
 		client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: guest.CheckRedirect}
 	}
 	var returned atomic.Bool
@@ -139,13 +139,16 @@ func queuedReplies(t *testing.T, old, replies int) {
 	reads := map[string]int{}
 	for i, c := range copies {
 		t.Logf("copy %d", i+1)
-		firstID = readWhileQueued(t, c.base, first, reads)
+		id := readWhileQueued(t, c.base, first, reads)
+		if i == 0 {
+			firstID = id
+		}
 	}
 	var quiet url.Values
 	var before []queuedRecord
 	total := 0
 	if overlap {
-		// Use the Quiet form from the last copy, the replacement.
+		// Post the form from copy one to the replacement, then return to copy one.
 		quiet = url.Values{"body": {"replacement reply"}, "reply_id": {firstID}}
 		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: guest.CheckRedirect}
 		start := time.Now()
@@ -155,6 +158,9 @@ func queuedReplies(t *testing.T, old, replies int) {
 			t.Fatalf("Quiet redirect took %s, want within 2s", elapsed)
 		}
 		t.Logf("Quiet redirected in %s on copy %d", elapsed, len(copies))
+		page := readQueuedPage(t, copies[0].base, paths["Quiet"], nil)
+		checkRedirectPage(t, page, "Quiet", quiet)
+		t.Logf("copy 1 showed the Quiet reply and a fresh form within 2s after copy %d redirected", len(copies))
 		before = verifyQueued(t, tx, base, nil, quiet)
 
 		// Take the first activity snapshot after the Quiet save. This
@@ -297,30 +303,33 @@ func writerPool(t *testing.T, base string) sql.DBStats {
 	return s
 }
 
-func readWhileQueued(t *testing.T, base, first string, reads map[string]int) string {
-	read := func(path string) string {
-		t.Helper()
-		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: guest.CheckRedirect, Transport: &http.Transport{DisableKeepAlives: true}}
-		start := time.Now()
-		res, err := client.Get(base + path)
-		check(t, err)
-		defer res.Body.Close()
-		body, err := io.ReadAll(res.Body)
-		check(t, err)
-		elapsed := time.Since(start)
-		if res.StatusCode != 200 || elapsed > client.Timeout || !strings.Contains(string(body), "</html>") {
-			t.Fatalf("GET %s returned %s in %s, want full page within 2s", path, res.Status, elapsed)
-		}
-		if strings.Contains(string(body), "Corrected") {
-			t.Fatal("uncommitted change visible")
-		}
-		reads[res.Request.URL.String()]++
-		t.Logf("GET %s during wait took %s", path, elapsed)
-		return string(body)
+func readQueuedPage(t *testing.T, base, path string, reads map[string]int) string {
+	t.Helper()
+	client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: guest.CheckRedirect, Transport: &http.Transport{DisableKeepAlives: true}}
+	start := time.Now()
+	res, err := client.Get(base + path)
+	check(t, err)
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	check(t, err)
+	elapsed := time.Since(start)
+	if res.StatusCode != 200 || elapsed > client.Timeout || !strings.Contains(string(body), "</html>") {
+		t.Fatalf("GET %s returned %s in %s, want full page within 2s", path, res.Status, elapsed)
 	}
+	if strings.Contains(string(body), "Corrected") {
+		t.Fatal("uncommitted change visible")
+	}
+	if reads != nil {
+		reads[res.Request.URL.String()]++
+	}
+	t.Logf("GET %s during wait took %s", path, elapsed)
+	return string(body)
+}
+
+func readWhileQueued(t *testing.T, base, first string, reads map[string]int) string {
 	var previous, firstID string
 	for i, title := range []string{first, "Busy"} {
-		page := read(paths[title])
+		page := readQueuedPage(t, base, paths[title], reads)
 		checkReplies(t, "during correction", displayed(t, page, title), nil)
 		previous = replyID(t, page, title, previous)
 		if i == 0 {
@@ -330,7 +339,7 @@ func readWhileQueued(t *testing.T, base, first string, reads map[string]int) str
 			t.Fatalf("missing story body for %s", title)
 		}
 	}
-	checkList(t, read(routes.PostsPath()), "Busy")
+	checkList(t, readQueuedPage(t, base, routes.PostsPath(), reads), "Busy")
 	return firstID
 }
 
