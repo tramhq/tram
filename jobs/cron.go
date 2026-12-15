@@ -85,7 +85,7 @@ func parse(expression string) (cron.Schedule, error) {
 }
 
 type pool struct {
-	queue
+	mailWorker
 	entries   map[string]entry
 	hasIDs    bool
 	candidate string
@@ -95,7 +95,7 @@ type pool struct {
 }
 
 func (q queue) register(schedules []Schedule) (*pool, error) {
-	p := &pool{queue: q, entries: make(map[string]entry), args: []any{q.name}}
+	p := &pool{mailWorker: mailWorker{queue: q}, entries: make(map[string]entry), args: []any{q.name}}
 	names := make(map[string]bool)
 	var params []string
 	var hasClock bool

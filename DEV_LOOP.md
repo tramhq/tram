@@ -2612,6 +2612,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Regenerate a reply on MySQL](internal/check/testdata/mysql/#regenerate-a-reply) | 521 / 538 | 599 / 606 | 546 / 559 | 619 / 635 | 431 / 462 | 452 / 454 | 4.682 s |
 | [Edit a form on one desk](REFERENCE.md#explain-a-rejected-story-on-one-desk) | 519 / 537 | 602 / 607 | 550 / 557 | 621 / 646 | 447 / 459 | 448 / 459 | 4.820 s |
 | [Prepare a fresh test database](REFERENCE.md#time-a-fresh-sqlite-test-database) | 516 / 518 | 600 / 607 | 553 / 559 | 622 / 665 | 435 / 458 | 446 / 453 | 4.796 s |
+| [Switch mail services](REFERENCE.md#change-the-mail-service) | 515 / 515 | 592 / 616 | 548 / 552 | 622 / 633 | 423 / 434 | 445 / 454 | 4.680 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

@@ -2247,6 +2247,32 @@ Before sending, a worker reads the message and reserves it for 60 seconds. If th
 
 Pending messages include the recipient and full text. Protect the database accordingly. Apps opting in use `jobs.Schema` in the [CLI migration](blog/cmd/migrate/main.go) and the [deployment binary](blog/main.go) and serve their router with `jobs.Serve`. Migration versions starting with `tram:` belong to the framework.
 
+### Change the mail service
+
+If your service accepts a key to recognize a retry, the blog can send through its Go client. Keep the [comment](blog/app/mailers/comments.go), the digest and their transactions as they are. The usual SMTP setup needs no changes.
+
+1. In [db/setup/setup.go](blog/db/setup/setup.go) insert `jobs.DeliveryKeys` just after `jobs.Schema` in `Systems`. Run the updated binary’s `migrate` command before serving. This adds a nullable text column. Allow for the table lock. It leaves waiting messages in place. The app’s `migrate --check` covers app versions. The server checks the extra column and its migration record at startup.
+2. In [main.go](blog/main.go) pass your sender to [jobs.ServeWithDelivery](jobs/serve.go) and unset the SMTP settings.
+
+```go
+return jobs.ServeWithDelivery(ctx, os.Getenv("ADDR"), database, withIcons(handler), send,
+	digestSchedule(blogjobs.DigestTrigger()))
+```
+
+Write `send(ctx context.Context, key string, m mail.Message) error` using [Tram’s message](mail/). Send the key and the same payload on every attempt. Return nil only when the service confirms acceptance. Honor cancellation. The worker releases its database connection and gives the call up to 30 seconds. Shutdown waits for the call to return. After 60 seconds another worker can try again. Errors and panics leave the message pending, even for a permanent rejection. Record enough to investigate failures without logging message contents, credentials or raw service errors. Development keeps its usual preview behavior.
+
+**Switching or going back to SMTP.** All deployed copies share one queue. An old SMTP worker can take a message intended for your new sender. Stop new work, including scheduled producers, and let transactions finish. Drain or reconcile outstanding deliveries through their original service and account. Stop all old senders and check the queue again before switching. Going back, restore `jobs.Serve` and your SMTP settings. You can remove the adapter, its dependency and the extra installer. Leave the column and migration record in the database.
+
+**Restoring a backup.** Each new message gets a key in the transaction that saves it. A message from an older writer gets one when a worker using the new sender first claims it. A backup from before that claim can lose the link to an earlier attempt. Reconcile uncertain deliveries before replay, including any outside the service’s retry window. A key alone cannot promise exactly one email.
+
+From the repository root, check [requests, jobs, upgrades and retries](jobs/delivery_test.go) on SQLite, then with `TRAM_TEST_POSTGRES_URL` set to a disposable PostgreSQL database.
+
+```sh
+go test -count=1 -run '^TestDeliveryKeys' ./jobs
+```
+
+Compare [a lost SMTP acknowledgement](#lose-a-sender-after-the-relay-accepts-mail) and [a local service that remembers the key](DECISIONS.md#d213-keep-a-delivery-key-with-queued-mail).
+
 ## Check the whole blog
 
 From the repo root, set `TRAM_TEST_POSTGRES_URL` to a dedicated test database and make Chrome available. Run `go run ./internal/check phase2`. Set `CHROME_BIN` to the executable if needed. This [section 11 check](internal/check/phase2.go) requires both databases. For a focused check with SQLite alone, leave the setting unset and run `go run ./internal/check attachments`.

@@ -207,3 +207,16 @@ func TestWorkerRetriesAndReleasesDatabase(t *testing.T) {
 		t.Fatalf("got %d attempts and %d jobs remaining", calls, n)
 	}
 }
+
+// Exercise the original worker on databases without optional delivery keys.
+func (q queue) EnqueueMail(ctx context.Context, tx *sql.Tx, m mail.Message) error {
+	return (mailWorker{queue: q}).EnqueueMail(ctx, tx, m)
+}
+func (q queue) claim(ctx context.Context) (delivery, error) { return (mailWorker{queue: q}).claim(ctx) }
+func (q queue) claimOn(ctx context.Context, tx *sql.Tx) (delivery, error) {
+	return (mailWorker{queue: q}).claimOn(ctx, tx)
+}
+func (q queue) deliver(ctx context.Context, sender mail.Sender) error {
+	return (mailWorker{queue: q}).deliver(ctx, sender)
+}
+func (q queue) run(ctx context.Context, sender mail.Sender) { (mailWorker{queue: q}).run(ctx, sender) }
