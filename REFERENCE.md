@@ -55,7 +55,7 @@ Add a post, then use the form below **Comments**. The reply appears in place. Re
 
 Tram has no release tag yet. [Go selects a pseudo-version](https://go.dev/ref/mod#version-queries) for `@latest`. A module proxy can lag behind GitHub. To reproduce a particular commit, replace `latest` in `go run` or `go install` with its full public commit ID.
 
-For framework development, run `go install ./cmd/tram` from the repo root. Apps created by that local build use a `replace` in `go.mod` pointing to the checkout. Keep it in place.
+For framework development, run `go install ./cmd/tram` from the repo root. Reinstall after updating the checkout. Before `tram new`, use `command -v tram` to check that the shell finds the copy you installed. The executable contains the starter files. Apps created by that local build use a `replace` in `go.mod` pointing to the checkout, so their pinned commands can change before the installed starter does. Keep the replacement in place.
 
 New apps include a [short README](blog/README.md) for the next maintainer. It points to the app’s own files, tests and the installed package guides. Regeneration leaves your edits to that README, `.gitignore` and `.gitattributes` alone. If you maintain an older app, add `/var/storage/` to `.gitignore` before saving local uploads there.
 
@@ -115,10 +115,9 @@ The [workflow test](internal/project/invoice_test.go) creates the two resources 
 
 With Turbo running, add an invoice over a slow connection. The form shows **Waiting for confirmation.** You can still copy the amount and status. If the response never arrives, follow **Check invoices in a new tab**. This opens the account’s list without resubmitting or closing the first tab. A missing invoice can still be in flight. Check again before deciding whether to submit another.
 
-A rejection supplies a fresh form for corrections. A success shows the saved invoice and clears the inputs. Try both the account and its invoices page. The [browser check](internal/check/pending_comment.go) tries to type and click again with only one byte of the redirected page in Chrome. Run it after building the CLI from the same checkout with Go’s bin directory on `PATH`.
+A rejection supplies a fresh form for corrections. A success shows the saved invoice and clears the inputs. Try both the account and its invoices page. The [browser check](internal/check/pending_comment.go) tries to type and click again with only one byte of the redirected page in Chrome. From the repository root with Chrome available, run
 
 ```sh
-go install ./cmd/tram
 go run ./internal/check benchmark
 ```
 
@@ -2641,7 +2640,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `pressure` | [Keep replying while mail is stuck](#keep-replying-while-mail-is-stuck). Run separately to wait for a real reservation to expire. |
 | `scheduled` | [The digest check](internal/check/scheduled.go) publishes two posts and a reply, restarts the same binary and receives the pending notification and two spaced summaries without HTTP requests. It also drains a retry and restores the daily schedule. |
 | `consumer` | [Outside the checkout](internal/check/consumer.go), installs the CLI at a pseudo-version, scaffolds a journal, saves a post and reply, upgrades to a CLI with a new dependency, scaffolds Note and adds a reading time to existing posts. Verifies the original data after restart, exact module versions and absence of a local replacement. [Add sign-in](internal/check/consumer_auth.go), [switch readers in Chrome](internal/check/consumer_history.go), check all three public forms after Back, then reset a password through local mail. The original posts stay public. |
-| `benchmark` | [Section 10](internal/check/benchmark.go) starts in an empty directory with the CLI on PATH. Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome, [holds a confirmation in flight](#wait-for-an-invoice-to-appear) after timing the first save and exercises the live edit loop. |
+| `benchmark` | [Section 10](internal/check/benchmark.go) installs a temporary CLI from this checkout and checks which `tram` the command will run. Timing starts in an empty directory [after installation](DECISIONS.md#d228-test-the-starter-from-this-checkout). Scaffolds two resources, migrates, tests isolation with named fixtures, deploys one executable, submits a reply in Chrome, [holds a confirmation in flight](#wait-for-an-invoice-to-appear) after timing the first save and exercises the live edit loop. |
 
 Tests ignore `DATABASE_URL`. Set `TRAM_TEST_POSTGRES_URL` to a **dedicated PostgreSQL test database** whose user can create schemas. The runner starts with SQLite and repeats the selected `test`, `d3`, `cgo`, `browser`, `authors`, `recovery`, `attachments`, `live`, `cache`, `notifications`, `queued`, `pressure`, `takeover`, `burst`, `backfill`, `scheduled` and `consumer` checks on PostgreSQL when configured. The `copies` check runs on PostgreSQL alone. Each PostgreSQL session creates and drops a separate schema. Timing and section 10 use SQLite. Root `go test ./...` alone skips the blog.
 
