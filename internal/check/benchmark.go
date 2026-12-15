@@ -8,18 +8,54 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 )
 
-// Section 10 starts with an empty directory and the user's CLI on PATH.
-// Never seed it with reference app sources, routes, SQL or a database.
+// Install outside the empty app directory. A stale CLI can copy yesterday's
+// embedded starter even when go.mod points at this checkout.
 func benchmark(ctx context.Context) (err error) {
-	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
+	bin, err := os.MkdirTemp("", "tram-bin-*")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, removeTemp(bin)) }()
+	if strings.ContainsRune(bin, os.PathListSeparator) {
+		return fmt.Errorf("cannot put %q on PATH: choose a temporary directory without %q", bin, os.PathListSeparator)
+	}
+	install := command(ctx, ".", "go", "install", "./cmd/tram")
+	install.Env = append(install.Env, "GOBIN="+bin)
+	start := time.Now()
+	if err := install.Run(); err != nil {
+		return fmt.Errorf("go install ./cmd/tram: %w", err)
+	}
+	fmt.Printf("Installed tram from this checkout in %s\n", time.Since(start).Round(time.Millisecond))
+
+	// CommandContext resolves names before cmd.Env is set. Keep argv[0]
+	// bare so app commands still ask Go to run the app's tool.
+	path := os.Getenv("PATH")
+	if err := os.Setenv("PATH", bin+string(os.PathListSeparator)+path); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.Setenv("PATH", path)) }()
+	cli, err := exec.LookPath("tram")
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(cli) != filepath.Clean(bin) {
+		return fmt.Errorf("PATH selected %q instead of tram installed in %q", cli, bin)
+	}
+	return emptyDirectory(ctx)
+}
+
+// Never seed the Section 10 app with reference sources, routes, SQL or a database.
+func emptyDirectory(ctx context.Context) (err error) {
+	started := time.Now()
 	dir, err := os.MkdirTemp("", "tram-15-minute-*")
 	if err != nil {
 		return err

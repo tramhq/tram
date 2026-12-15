@@ -9,19 +9,21 @@
 | Production | [Finish a reply on another server](REFERENCE.md#finish-a-reply-on-another-server), [keep jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [restore a story while a migration waits](REFERENCE.md#restore-a-story-while-a-migration-waits). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader), [hand a correction back](REFERENCE.md#hand-one-correction-back-to-rails), [keep the notices](REFERENCE.md#keep-notices-when-the-writer-changes) and [take over the schema](REFERENCE.md#start-tram-history-on-an-inherited-database). |
 | Databases | SQLite is the default. PostgreSQL is supported. [MySQL and Aurora MySQL](DECISIONS.md#d147-keep-mysql-in-production) are long-term commitments. Both remain unsupported and outside V1 requirements. [Recover a migration on disposable MySQL](internal/check/testdata/mysql/#recover-the-editors-notes). |
-| Next | [Check which Tram created the app](#try-next). |
+| Next | [Choose what to read next](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deployment, upgrade and restore in an independent app using distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit [open forms](REFERENCE.md#check-a-form-across-a-deployment), including [a changed question](REFERENCE.md#keep-a-reservation-across-rollback), and finish [pending work](REFERENCE.md#check-a-job-left-by-the-previous-version) in both directions. Check each request before the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Which copy of Tram created this app? From a clean checkout run
+A reader wants to put one saved story ahead of another. Can they change tonight’s reading order without losing a link into the original list? From a clean checkout run
 
 ```sh
 go -C blog tool tram generate --check
-go test -count=1 -run '^TestInstalledCommand$' ./cmd/tram
+go -C blog test -count=1 -run '^Test(OlderLinkAfterClearingSavedPosts|SavedPostsSQLCalls)$' ./app/controllers
 ```
 
-Expect both checks to pass. [The test](cmd/tram/tool_test.go) uses different Dockerfiles to tell which tool handled a command **inside** the app. Try [the empty-directory exercise](REFERENCE.md#start-from-an-empty-directory) with an older `tram` first on a private `PATH`. In [one run](DEV_LOOP.md#following-a-live-reply) migration wrote the schema and generation failed. Can a green run exercise the wrong copy too? Show where the installed command hands over to the app. Keep an existing app on its chosen version.
+Expect both [tests](blog/app/controllers/saves_test.go) to pass. Keep an **Older posts** link open. Give a reader a separate reading order. Move a story, then use the old app to remove it and save it again. Try the move again from the stale tab. It must leave the new save, another reader’s order and the old link intact.
+
+Compare [swapping neighbors in Fizzy](https://github.com/basecamp/fizzy/blob/e1768522fab84f73d1c5877b3a0ad9667f9f7175/app/models/column/positioned.rb#L10-L24) with [shifting a range in Redmine](https://github.com/redmine/redmine/blob/467937a6ca2966da803ae5646fa228a7db08f440/lib/redmine/acts/positioned.rb#L103-L116). Count SQL calls and rows changed for 30 and 200 stories. How much of the change belongs in [the app’s model](blog/app/models/bookmark.go)?
 
 ## Which app goes where
 
