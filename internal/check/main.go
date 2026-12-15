@@ -180,7 +180,7 @@ func tests(ctx context.Context) error {
 			cmd := command(ctx, dir, "go", "test", "-count=1", "./...")
 			if dir == "blog" {
 				// Go excludes testdata from ./...
-				cmd.Args = append(cmd.Args, "./testdata/rails_editor", "./testdata/retry")
+				cmd.Args = append(cmd.Args, "./testdata/rails_editor", "./testdata/readingorder", "./testdata/retry")
 			}
 			cmd.Env = append(cmd.Env, "TRAM_TEST_POSTGRES_URL="+postgres)
 			if err := cmd.Run(); err != nil {

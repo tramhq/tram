@@ -20,20 +20,46 @@ func NewWithSQLCounts(t *testing.T, router func(*db.Database) http.Handler, syst
 
 func countedSession(t *testing.T, router func(*db.Database) http.Handler, inherited *InheritedDatabase, systems ...db.SystemSchema) *Session {
 	t.Helper()
+	d, c := countedDatabase(t, inherited, systems...)
+	s := newSession(t, router, d)
+	c.verify(t, d)
+	s.counts = c
+	return s
+}
+
+// NewDatabaseWithSQLCounts sets up a database as in NewDatabase and
+// returns a function that counts driver calls during one block of work.
+// It follows the rules of [Response.SQLCalls], including calls from other
+// goroutines on this pool. Keep unrelated work off the pool and check
+// the result of the work too. Conn.Raw sees a wrapper in these tests.
+func NewDatabaseWithSQLCounts(t *testing.T, systems ...db.SystemSchema) (*db.Database, func(func()) int64) {
+	t.Helper()
+	d, c := countedDatabase(t, nil, systems...)
+	c.verify(t, d)
+	return d, func(f func()) int64 {
+		t.Helper()
+		return c.count(t, d, f, "use the original test database to count SQL calls")
+	}
+}
+
+func countedDatabase(t *testing.T, inherited *InheritedDatabase, systems ...db.SystemSchema) (*db.Database, *sqlCounter) {
+	t.Helper()
 	c := new(sqlCounter)
 	ctx := dbopen.Context{Context: t.Context(), Wrap: c.wrap}
 	d := newDatabase(t, ctx, inherited, systems...)
 	c.pool = d.DB
-	s := newSession(t, router, d)
+	return d, c
+}
+
+func (c *sqlCounter) verify(t testing.TB, d *db.Database) {
+	t.Helper()
 	// Exercise the same pool that app queries use before accepting even a
 	// zero count. An unconnected counter would make every page look cheap.
 	before := c.total.Load()
 	var one int
-	if err := s.DB().QueryRowContext(s, "SELECT 1").Scan(&one); err != nil || one != 1 || c.total.Load()-before != 1 {
+	if err := d.QueryRowContext(t.Context(), "SELECT 1").Scan(&one); err != nil || one != 1 || c.total.Load()-before != 1 {
 		t.Fatal("could not verify SQL call counting on the test database")
 	}
-	s.counts = c
-	return s
 }
 
 // SQLCalls counts driver Query and Exec attempts on the NewWithSQLCounts
@@ -61,12 +87,20 @@ func (r Response) SQLCalls() int64 {
 // expected delivery inside f to include work after the HTTP response.
 func (s *Session) CountSQLCalls(f func()) int64 {
 	s.t.Helper()
-	if s.counts == nil || s.counts.pool != s.database.DB {
-		s.t.Fatal("use NewWithSQLCounts and its original database to count SQL calls")
+	return s.counts.count(s.t, s.database, f, "use NewWithSQLCounts and its original database to count SQL calls")
+}
+
+func (c *sqlCounter) count(t testing.TB, d *db.Database, f func(), message string) int64 {
+	t.Helper()
+	if c == nil || c.pool != d.DB {
+		t.Fatal(message)
 	}
-	before := s.counts.total.Load()
+	before := c.total.Load()
 	f()
-	return s.counts.total.Load() - before
+	if c.pool != d.DB {
+		t.Fatal(message)
+	}
+	return c.total.Load() - before
 }
 
 type sqlCounter struct {
