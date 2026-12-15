@@ -45,9 +45,13 @@ Open [the posts page](http://127.0.0.1:3000/posts) as soon as Tram prints the ad
 
 Add a post, then use the form below **Comments**. The reply appears in place. Refresh to confirm it was saved. Stop the server with Ctrl+C. The generated forms are public. Use sample data. Before changing the database path, [check where the schema dump goes](#choose-a-migration-target).
 
-**Which version runs?** `tram` runs the installed CLI. In a new or inherited app, use `go tool tram` from the folder with the app’s `go.mod`. Run [`go tool tram --help`](#get-help-from-the-apps-version-of-tram) for its commands and `go list -m github.com/tramhq/tram` for the selected version. See [upgrading an installed app](#upgrade-an-installed-app).
+**Which version runs?** `tram new` and `tram --help` use the installed command. From the app folder, `tram test` asks Go to run the tool declared in the app’s `go.mod`. Run [`go tool tram --help`](#get-help-from-the-apps-version-of-tram) to see the selected tool’s commands. `go tool tram test` works even if you never installed `tram`.
 
-A parent `go.work` can override the version pinned in `go.mod` or hide the tool. If the version looks wrong or Go says `no such tool "tram"`, check `go env GOWORK`. To use the app’s own module, run `export GOWORK=off` in this shell and retry. You can keep the app you created.
+**Joining an app?** Look for `tram uses Go's selected tool` in `tram --help`. Earlier installations can [silently remove a helper](DECISIONS.md#d196-run-the-apps-command-by-name). If in doubt, use `go tool tram` from the folder with the app’s `go.mod`. Check [which copy Go selected](#check-which-copy-go-selected) before [upgrading](#upgrade-an-installed-app).
+
+* **Missing tool.** Look for `tool github.com/tramhq/tram/cmd/tram` in the app’s `go.mod`. Restore a missing declaration from version control. If only another module in the workspace supplies the tool, ask Go explicitly with `go tool github.com/tramhq/tram/cmd/tram generate --check`.
+* **Unexpected version.** A parent `go.work` can hide the tool or override the app’s version. Check `go env GOWORK GOFLAGS` and `go list -m github.com/tramhq/tram`. To try the app outside the workspace, run `GOWORK=off go tool tram generate --check`. Inspect any differences before regenerating.
+* **Running scripts.** Prefer `go tool tram`. A path like `./tram` runs that specific binary. Some launchers turn a command name into a path before running it.
 
 Tram has no release tag yet. [Go selects a pseudo-version](https://go.dev/ref/mod#version-queries) for `@latest`. A module proxy can lag behind GitHub. To reproduce a particular commit, replace `latest` in `go run` or `go install` with its full public commit ID.
 
@@ -1309,7 +1313,7 @@ go -C blog tool tram new --help
 go -C blog tool tram generate --check --help
 ```
 
-The second command explains when to start a [reader](#start-a-reader). The third explains the drift check. Drop `-C blog` inside your own app. With an installed CLI, use `tram --help`. Add `--help` or `-h` immediately after a command or generator name, before any app name or fields. These requests run the tool without building, serving, migrating or regenerating the app. [D102](DECISIONS.md#d102-find-the-right-command-in-a-broken-app) covers the matching rules.
+The second command explains when to start a [reader](#start-a-reader). The third explains the drift check. Drop `-C blog` inside your own app. For the installed CLI’s own help, use `tram --help`. Add `--help` or `-h` immediately after a command or generator name, before any app name or fields. These requests run the tool without building, serving, migrating or regenerating the app. [D102](DECISIONS.md#d102-find-the-right-command-in-a-broken-app) covers the matching rules.
 
 ### Run a command from a subdirectory
 

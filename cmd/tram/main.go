@@ -16,6 +16,7 @@ import (
 	"github.com/tramhq/tram/internal/dev"
 	"github.com/tramhq/tram/internal/generate"
 	"github.com/tramhq/tram/internal/project"
+	"golang.org/x/mod/modfile"
 )
 
 var usage = errors.New("usage: tram new [--reader] NAME | generate [--check | auth [--keep-custom-startup] | dockerfile | migration add table field:type | scaffold Model field:type ...] | db:status | db:migrate | routes | dev | test\nRun tram --help for details.")
@@ -56,6 +57,14 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Printf("Created %s. Run cd %s and go tool tram test.\n", name, name)
 		return nil
+	}
+	// A bare name asks Go to choose the app's tool. An explicit path,
+	// including one supplied by go tool or go run, already chose a CLI.
+	// Without a module, keep routes and the normal root diagnostics.
+	if os.Args[0] == "tram" && len(args) > 0 {
+		if _, err := os.Stat("go.mod"); !errors.Is(err, os.ErrNotExist) {
+			return appTool(ctx, args)
+		}
 	}
 	if len(args) >= 2 && args[0] == "generate" && args[1] == "auth" {
 		keep := len(args) == 3 && args[2] == "--keep-custom-startup"
@@ -204,6 +213,33 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 	default:
 		return usage
 	}
+}
+
+func appTool(ctx context.Context, args []string) error {
+	if err := requireAppRoot(ctx, args[0]); err != nil {
+		return err
+	}
+	// A sibling in the workspace can supply a tool the app never declared.
+	const path = "github.com/tramhq/tram/cmd/tram"
+	data, err := os.ReadFile("go.mod")
+	if err != nil {
+		return err
+	}
+	mod, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(mod.Tool, func(tool *modfile.Tool) bool { return tool.Path == path }) {
+		return errors.New("check the app folder and restore 'tool " + path + "' in go.mod")
+	}
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return syscall.Exec(goPath, append([]string{"go", "tool", path}, args...), os.Environ())
 }
 
 // Go can find the enclosing module from a subdirectory. Tram's file names

@@ -29,25 +29,28 @@
 
 Start in an empty directory outside a Go workspace. For local SQLite, unset `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` in this shell.
 
+With Go’s bin directory on `PATH`, install `tram` once. Or [run the same example with just Go](REFERENCE.md#start-from-an-empty-directory).
+
 ```sh
-go run github.com/tramhq/tram/cmd/tram@latest new blog
+go install github.com/tramhq/tram/cmd/tram@latest
+tram new blog
 cd blog
-go tool tram generate scaffold Post title:string body:text
-go tool tram generate scaffold Comment post:references body:text
-go tool tram db:migrate
-go tool tram test
-go tool tram dev
+tram generate scaffold Post title:string body:text
+tram generate scaffold Comment post:references body:text
+tram db:migrate
+tram test
+tram dev
 ```
 
 Open [http://127.0.0.1:3000/posts](http://127.0.0.1:3000/posts) when Tram prints the address. The first page waits for the initial build. Add a post and reply to it. The comment appears in place. Then edit a view or controller, save and refresh.
 
-The first line needs no installation. **To keep a `tram` command**, run `go install github.com/tramhq/tram/cmd/tram@latest` once and start with `tram new blog` instead. Inside an app, use `go tool tram`. It runs the version pinned in that app’s `go.mod`. Try `go tool tram --help` for its commands.
+**Joining an app?** From the folder with `go.mod`, run `go tool tram --help` to see the app’s commands. No installation is needed. If `tram --help` says `tram uses Go's selected tool`, `tram test` is a shortcut for `go tool tram test`. [Check which version runs](REFERENCE.md#start-from-an-empty-directory) before upgrading an existing app.
 
 Use sample data. Scaffolded forms stay public after you [add sign-in](REFERENCE.md#add-sign-in-to-your-app). Check access in each action that should be private.
 
 <details><summary>Something not working?</summary>
 
-* **Your shell can’t find `tram` after installing.** Run `go env GOBIN`. If it prints a blank line, look in `bin` under the first directory listed by `go env GOPATH`. To continue without changing `PATH`, use the `go run` line.
+* **Your shell can’t find `tram` after installing.** Run `go env GOBIN`. If it prints a blank line, look in `bin` under the first directory listed by `go env GOPATH`. To continue without changing `PATH`, [start with `go run`](REFERENCE.md#start-from-an-empty-directory).
 * **Go reports `no such tool "tram"`, or the version looks wrong.** A parent `go.work` can hide the tool or override the version. Check `go env GOWORK`, run `export GOWORK=off` in this shell and retry. `go list -m github.com/tramhq/tram` shows the version Go selected.
 * **Tram isn’t using SQLite.** Unset `DATABASE_URL` and `TRAM_TEST_POSTGRES_URL` in this shell.
 * **You need a particular revision.** Until the first release, `@latest` selects a pseudo-version. Replace `latest` with a full commit SHA.
