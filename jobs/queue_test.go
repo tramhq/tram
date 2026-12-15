@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,9 +48,8 @@ func TestSchemaOwnership(t *testing.T) {
 		must(t, err)
 	}
 	must(t, db.Apply(ctx, database))
-	exec("INSERT INTO tram_migrations VALUES ('tram:test:v1')")
 	exec("CREATE TABLE _tram_mail (id INTEGER PRIMARY KEY)")
-	if err := db.Migrate(ctx, "", Schema); err == nil || !strings.Contains(err.Error(), "jobs: install "+installed) {
+	if _, err := Schema(ctx, database); err == nil || !strings.Contains(err.Error(), "jobs: install "+installed) {
 		t.Fatalf("expected mail installation to fail on the existing table, got %v", err)
 	}
 	var n int
@@ -59,21 +57,11 @@ func TestSchemaOwnership(t *testing.T) {
 	if n != 0 || checkSchema(ctx, database) == nil {
 		t.Fatal("failed migration claimed ownership")
 	}
-	exec("ALTER TABLE _tram_mail RENAME TO tram_mail_archive")
-	exec("CREATE TABLE tram_mail (id INTEGER PRIMARY KEY)")
-	path := filepath.Join(t.TempDir(), "schema.json")
-	for range 2 {
-		must(t, db.Migrate(ctx, path, Schema))
-	}
-	data, err := os.ReadFile(path)
-	must(t, err)
-	if strings.Contains(string(data), `"_tram_mail"`) || !strings.Contains(string(data), `"tram_mail"`) ||
-		!strings.Contains(string(data), `"tram_mail_archive"`) {
-		t.Fatalf("wrong schema: %s", data)
-	}
+	exec("DROP TABLE _tram_mail")
+	must(t, db.Migrate(ctx, "", Schema))
 	exec("DROP TABLE _tram_mail")
 	exec("CREATE TABLE _tram_mail (id INTEGER PRIMARY KEY)")
-	if err := db.Migrate(ctx, path, Schema); err == nil {
+	if err := db.Migrate(ctx, "", Schema); err == nil {
 		t.Fatal("hid a replacement table")
 	}
 }

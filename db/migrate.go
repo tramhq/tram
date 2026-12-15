@@ -43,11 +43,13 @@ func (database *Database) IsPostgres() bool { return database.postgres }
 // during upgrades. Pending migrations run before installers.
 type SystemSchema func(context.Context, *Database) ([]string, error)
 
-// Migrate checks the target before applying migrations. It refuses existing
-// application tables without recorded Tram history and requires every
-// applied app version to remain registered in this build. Each pending version
-// checks new model fields before committing. On success Migrate refreshes
-// the dump, including after an interrupted write.
+// Migrate checks the target before applying migrations. Existing tables
+// beyond the tracker require recorded Tram history. Framework versions alone
+// suffice only when all those table names begin with an underscore.
+// These checks cannot prove ownership. Every applied app version must remain
+// registered in this build. Each pending version checks new model fields
+// before committing. On success Migrate refreshes the dump, including after
+// an interrupted write.
 // DATABASE_URL selects a SQLite filename or PostgreSQL URL. Keep SQLite
 // databases separate from side files. Use a separate regular file such as
 // db/schema.json for generation or an empty dump path for deployment.

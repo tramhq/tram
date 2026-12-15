@@ -459,3 +459,75 @@ func TestHistoryTriggerScope(t *testing.T) {
 		t.Fatalf("post audit = %d, %v", id, err)
 	}
 }
+
+func TestFrameworkOnlyHistory(t *testing.T) {
+	ctx, d := t.Context(), migrationTarget(t)
+	original := migrations
+	defer func() { migrations = original }()
+	// An installer from another build has already set up its private table.
+	runSQL(t, d, "CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)",
+		"INSERT INTO tram_migrations VALUES ('tram:future:v1')",
+		"CREATE TABLE _future_queue (id INTEGER PRIMARY KEY)")
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	Migration("01", func(m *Migrator) error {
+		return m.CreateTable("posts", func(t *Table) { t.String("title").Null(false) })
+	})
+	if err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A partial restore leaves a saved post but loses its migration record.
+	runSQL(t, d, "INSERT INTO posts (title) VALUES ('saved')", "DELETE FROM tram_migrations WHERE version = '01'")
+	dump := filepath.Join(t.TempDir(), "schema.json")
+	if err := os.WriteFile(dump, []byte("previous dump"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	refuse := func() {
+		t.Helper()
+		calls := 0
+		install := func(context.Context, *Database) ([]string, error) { calls++; return nil, nil }
+		versions, statusErr := MigrationStatus(ctx)
+		if versions != nil {
+			t.Errorf("reported versions %v", versions)
+		}
+		for name, err := range map[string]error{
+			"status": statusErr,
+			"pool":   d.Migrate(ctx, install),
+			"dump":   Migrate(ctx, dump, install),
+		} {
+			if err == nil || !strings.Contains(err.Error(), "only framework migrations") || !strings.Contains(err.Error(), "backup") {
+				t.Errorf("%s: expected recovery instructions, got %v", name, err)
+			}
+		}
+		if calls != 0 {
+			t.Error("ran an installer")
+		}
+		if b, err := os.ReadFile(dump); err != nil || string(b) != "previous dump" {
+			t.Errorf("changed dump: %q, %v", b, err)
+		}
+		checkVersions(t, d, []string{"tram:future:v1"})
+	}
+	migrations = nil
+	refuse()
+	ran := false
+	Migration("02", func(m *Migrator) error {
+		ran = true
+		return m.CreateTable("labels", func(*Table) {})
+	})
+	refuse()
+	if ran {
+		t.Fatal("ran an app migration")
+	}
+	// Restore the original history and retry with the matching build.
+	runSQL(t, d, "INSERT INTO tram_migrations VALUES ('01')")
+	Migration("01", alreadyApplied)
+	if err := Migrate(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	checkVersions(t, d, []string{"01", "02", "tram:future:v1"})
+	var title string
+	if err := d.QueryRowContext(ctx, "SELECT title FROM posts").Scan(&title); err != nil || title != "saved" {
+		t.Fatalf("saved post: %q, %v", title, err)
+	}
+}
