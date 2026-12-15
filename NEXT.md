@@ -4,25 +4,25 @@
 
 | Journey | What you can try on main |
 | --- | --- |
-| First afternoon | [Create a blog](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
+| First afternoon | [Start with `tram new`](README.md#quick-start) or [just Go](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [follow a reply back to a busy server](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Use the app’s tool from the installed command](#try-next). |
+| Next | [Keep a busy account’s invoices readable](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can a maintainer type `tram` and still run the version the app selected? Start with the [separate journal](internal/check/consumer.go). From the repository root run
+When one account has thousands of invoices, can a customer still open the list and fix a mistake without waiting for the whole history? From the repository root, start with
 
 ```sh
-go run ./internal/check consumer
+go test -count=1 ./internal/project -run '^TestInvoiceWorkflow$'
 ```
 
-Expect an installed command to create a journal and its pinned tool to upgrade it without losing a story or a reply. Leave the original command on `PATH`. After upgrading, compare `tram generate --check` with `go tool tram generate --check` on a disposable copy. Make the versions disagree about a generated file. [An older command](DECISIONS.md#d188-check-the-app-in-the-go-workspace) once silently removed a helper.
+Expect the [shop](REFERENCE.md#scaffold-an-invoice) to keep entered amounts and [page through one account](DECISIONS.md#d160-read-one-page-of-invoices). That example tests a model method. The [scaffold controller](internal/generate/seed/controller.tmpl) still reads every invoice in the account.
 
-Try the same handoff with a broken controller, a workspace and an explicit `go tool -modfile` selection. Reject any design that overwrites a selection, falls back to an old tool on error or runs a migration in another folder.
+Open a busy account and a small account. Submit `+0001250` with a blank status. Count the rows read and the size of each reply. Compare a page of 20 with the scaffold. Reject an improvement that loses an older invoice, crosses accounts, or changes the amount while the customer fixes the status.
 
 ## Which app goes where
 

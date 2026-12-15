@@ -2594,6 +2594,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Watching a reply wait for a job](REFERENCE.md#find-out-why-a-reply-is-waiting) | 535 / 564 | 606 / 611 | 550 / 562 | 628 / 640 | 444 / 473 | 450 / 456 | 3.925 s |
 | [Following a reply back to a busy server](REFERENCE.md#start-a-fourth-copy-while-replies-wait) | 515 / 522 | 601 / 616 | 555 / 566 | 627 / 644 | 445 / 459 | 455 / 460 | 3.868 s |
 | [Checking a title in two editions](REFERENCE.md#share-a-rule-with-an-import-preview) | 526 / 545 | 596 / 613 | 543 / 552 | 624 / 629 | 443 / 454 | 449 / 453 | 3.741 s |
+| [Using the app’s tool from `tram`](#choosing-the-apps-command) | 527 / 537 | 597 / 618 | 545 / 560 | 623 / 631 | 442 / 447 | 453 / 464 | 4.819 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2866,3 +2867,15 @@ How much could a [workspace check](DECISIONS.md#d188-check-the-app-in-the-go-wor
 | App, sibling and framework | 3.72 / 3.89 | 118.84 / 123.65 | 61.26 / 65.54 |
 
 Both tried `go env GOWORK` unless explicitly off. The first then used `go list -m` in a workspace. Using only `go list -m` took 62.38 / 65.12 ms in the workspace in a second comparison over ten runs. That lost a [recovery path](DECISIONS.md#d188-check-the-app-in-the-go-workspace). Reading the file missed a Go overlay. No app build, outer `go tool` invocation or editor saves in these figures. Starting `tram dev` runs the check once. A save skips it.
+
+## Choosing the app’s command
+
+In the [reference blog](blog/), run each command once to warm it, then seven times, rotating the order of the three columns each round. The table gives median wall time in milliseconds on WSL2 with Go 1.27.5, cgo off and `GOWORK=off`. Compare [the previous CLI](https://github.com/tramhq/tram/commit/7fcfbdc5a30a718ea5f36817724093830586ec2d) with [the new command](DECISIONS.md#d196-run-the-apps-command-by-name) built from the same base.
+
+| Arguments | Previous `go tool tram` | Current `go tool tram` | Installed `tram` |
+| --- | ---: | ---: | ---: |
+| `routes` | 133.7 | 131.4 | 134.2 |
+| `generate --check` | 142.1 | 142.6 | 143.8 |
+| `--help` | 131.7 | 131.7 | 2.6 |
+
+The installed command answers help itself. For the other two commands it asks Go to run the app’s tool. [Looking up the tool again](DECISIONS.md#start-without-a-checkout) previously more than doubled the time to list routes. These runs cover warm startup, separate from an install or a live edit.

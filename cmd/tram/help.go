@@ -54,6 +54,9 @@ var helpTopics = map[string]string{
   tram new NAME              Create an app that owns its schema.
   tram new --reader NAME     Read an existing database without migrations.
 
+From the app root, tram uses Go's selected tool except for new and help.
+Use go tool tram --help to read the app tool's instructions.
+
 Inspect without an app build, database connection or file changes
   go tool tram routes             List declared URLs and actions.
   go tool tram generate --check   Check generated files for drift.
