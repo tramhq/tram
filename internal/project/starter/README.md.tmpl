@@ -209,6 +209,8 @@ If zero means no estimate, show only positive values. Reject negative minutes in
 
 ## Save two changes together
 
+For one write, use the ordinary generated call. With the app’s normal database connection, `Create` waits until it has read the saved record before committing. On error, ignore the returned record. If the database connection failed during commit, the row might already exist. Check what was saved before trying again.
+
 Use `ctx.Transaction` in an action when two database writes must succeed together. Pass `tx` to both model calls. With a Post and a nested Comment, the action can save the first reply along with the post.
 
 ```go
@@ -225,7 +227,7 @@ if err != nil {
 }
 ```
 
-Here `postParams` and `commentParams` contain the permitted values. If the action already declared `err`, use `err = ctx.Transaction(...)`. A returned error rolls back both writes. Send the response after the transaction finishes. See `go doc github.com/tramhq/tram/app.Context.Transaction`.
+Here `postParams` and `commentParams` contain the permitted values. If the action already declared `err`, use `err = ctx.Transaction(...)`. Return each error from the callback so Tram can roll back both writes. If you ignore an error and return `nil`, Tram will try to commit. Send the response after the transaction finishes. See `go doc github.com/tramhq/tram/app.Context.Transaction`.
 
 ## Upgrade Tram
 
@@ -237,6 +239,8 @@ For a local Tram checkout in `replace`, keep the prior checkout available and po
 go get "github.com/tramhq/tram@${TRAM_VERSION:?set TRAM_VERSION}"
 go mod tidy
 ```
+
+If you wrap a pool or transaction in `DB()`, use `db.WrapExecutor` on the current executor each time. Test a generated `Create` through the wrapper. An unfamiliar executor now stops the insert before it runs.
 
 Choose the regeneration step by who owns the schema.
 

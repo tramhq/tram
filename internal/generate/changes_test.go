@@ -40,11 +40,16 @@ func TestNewColumnIsPrivate(t *testing.T) {
 	}
 	for _, want := range []string{
 		"PrivateNote string", "&p.PrivateNote",
-		`"private_note") VALUES (`, fmt.Sprintf("$%d) RETURNING", last), "params.PrivateNote))",
+		`"private_note") VALUES (`, fmt.Sprintf("$%d) RETURNING", last),
 	} {
 		if !strings.Contains(model, want) {
 			t.Fatalf("missing %s in %s", want, model)
 		}
+	}
+	// ValidateText also ends with params.PrivateNote. Check the INSERT itself.
+	_, insert, _ := strings.Cut(model, `INSERT INTO "posts"`)
+	if !strings.Contains(insert, "params.PrivateNote)") {
+		t.Fatalf("missing final INSERT argument in %s", model)
 	}
 	if strings.Contains(out["internal/router/router_gen.go"], "private_note") {
 		t.Fatal("new column automatically bound")
@@ -157,7 +162,7 @@ func TestIntegerBindings(t *testing.T) {
 	}
 	account := out["app/models/account_gen.go"]
 	if strings.Count(account, "Balance int64") != 2 || !strings.Contains(account, "params.Validate()") ||
-		strings.Contains(account, "ValidateText") || !strings.Contains(account, "params.Balance))") {
+		strings.Contains(account, "ValidateText") || !strings.Contains(account, "params.Balance)") {
 		t.Errorf("integer-only model: %s", account)
 	}
 	order := out["app/models/order_gen.go"]

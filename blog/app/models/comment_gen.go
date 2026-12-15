@@ -44,8 +44,8 @@ func (q CommentQuery) Create(ctx db.Context, params CommentParams) (Comment, err
 	if err := db.ValidateText(params.Body); err != nil {
 		return Comment{}, err
 	}
-	return readCommentProjection(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "comments" ("body", "post_id") VALUES ($1, $2) RETURNING `+commentProjection, params.Body, q.postID))
+	return db.InsertReturning(ctx, readCommentProjection,
+		`INSERT INTO "comments" ("body", "post_id") VALUES ($1, $2) RETURNING `+commentProjection, params.Body, q.postID)
 }
 
 func (q CommentQuery) Last(ctx db.Context) (Comment, error) {

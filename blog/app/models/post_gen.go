@@ -53,8 +53,8 @@ func (PostQuery) Create(ctx db.Context, params PostParams) (Post, error) {
 	if err := db.ValidateText(params.AuthorID, params.Body, params.Byline, params.Title); err != nil {
 		return Post{}, err
 	}
-	return readPostProjection(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "posts" ("author_id", "body", "byline", "reading_minutes", "replies_closed", "title", "title_revision") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+postProjection, params.AuthorID, params.Body, params.Byline, params.ReadingMinutes, params.RepliesClosed, params.Title, params.TitleRevision))
+	return db.InsertReturning(ctx, readPostProjection,
+		`INSERT INTO "posts" ("author_id", "body", "byline", "reading_minutes", "replies_closed", "title", "title_revision") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+postProjection, params.AuthorID, params.Body, params.Byline, params.ReadingMinutes, params.RepliesClosed, params.Title, params.TitleRevision)
 }
 
 func (PostQuery) Find(ctx db.Context, id int64) (Post, error) {

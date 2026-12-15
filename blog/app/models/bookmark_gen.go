@@ -44,8 +44,8 @@ func (q BookmarkQuery) Create(ctx db.Context, params BookmarkParams) (Bookmark, 
 	if err := db.ValidateText(params.ReaderID); err != nil {
 		return Bookmark{}, err
 	}
-	return readBookmarkProjection(ctx.DB().QueryRowContext(ctx,
-		`INSERT INTO "bookmarks" ("post_id", "reader_id") VALUES ($1, $2) RETURNING `+bookmarkProjection, q.postID, params.ReaderID))
+	return db.InsertReturning(ctx, readBookmarkProjection,
+		`INSERT INTO "bookmarks" ("post_id", "reader_id") VALUES ($1, $2) RETURNING `+bookmarkProjection, q.postID, params.ReaderID)
 }
 
 func (q BookmarkQuery) Last(ctx db.Context) (Bookmark, error) {

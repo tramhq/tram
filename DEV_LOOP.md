@@ -2607,6 +2607,8 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Check pending migrations during test setup](REFERENCE.md#test-a-migration-with-existing-rows) | 515 / 525 | 598 / 618 | 545 / 572 | 621 / 636 | 460 / 471 | 451 / 475 | 4.698 s |
 | [Cite one source from two posts](REFERENCE.md#cite-one-source-from-two-posts) | 521 / 528 | 603 / 605 | 547 / 551 | 617 / 640 | 441 / 454 | 435 / 466 | 4.703 s |
 | [Finish a reply on another server](REFERENCE.md#finish-a-reply-on-another-server) | 524 / 531 | 606 / 617 | 552 / 599 | 630 / 635 | 436 / 456 | 448 / 460 | 4.665 s |
+| [Interrupt a generated insert](REFERENCE.md#check-a-generated-create) | 517 / 523 | 614 / 621 | 552 / 568 | 624 / 626 | 444 / 460 | 452 / 463 | 4.735 s |
+| [Add the partial scan check](db/insert_test.go) | 516 / 522 | 597 / 603 | 555 / 558 | 622 / 637 | 434 / 446 | 443 / 453 | 4.661 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2954,3 +2956,16 @@ December 15, 2026. WSL2, Go 1.27.5, cgo off, SQLite. One warmed session per row,
 Before the move a regional model error stopped both publishing tests. After it, with two unrelated models broken, adding Citation and running both tests worked. The full build failed on both edits until we repaired them. This took 26 editable files for the first move and two more for the reader. Only the prototype understood the new paths. [Model placement](DECISIONS.md#d172-change-one-model-in-a-large-app) is still open.
 
 On a small copy we tried [gopls v0.25.0](https://go.dev/gopls/release/v0.25.0#move-declaration) first. From the root of a **disposable** `example.com/blog` with Post and Comment, run `gopls move_decl -pkg example.com/blog/app/models Post Posts app/models/publishing/post.go`. It [edits files in place](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/cmd/move_decl.go). The new file mixed handwritten and generated code. Go callers changed, HTML sources did not. Tests passed. After `go tool tram generate`, `generate --check` passed and the build failed on missing validation methods. Restore the whole copy. For the prototype we kept just the edits to handwritten Go callers, moved the original methods, fixed one import alias and updated the HTML signatures. Only Tram wrote generated files.
+
+### Changing a model after protecting inserts
+
+Run [the same two edits](REFERENCE.md#change-a-date-and-a-validation-rule) with `go run ./internal/check modelgrowth` on [the previous build](https://github.com/tramhq/tram/commit/dae7f992cd9c7488aa5107df2993f7ab67473db9) and then with [the generated write](DECISIONS.md#d209-read-the-new-record-before-committing). December 15, 2026. Linux on WSL2, Go 1.27.5, cgo off, SQLite, one warm session at each size. Each pair gives the date change followed by the title rule in milliseconds. The log separates build time on misses.
+
+| Resources | Previous save to HTTP | New save to HTTP | Previous Go build | New Go build |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 560 / 612 | 566 / 615 | — | — |
+| 32 | 920 / 944 | 908 / 940 | — | — |
+| 64 | **1353** / **1382** | **1395** / **1430** | 1295 / 1332 | 1327 / 1385 |
+| 128 | **2278** / **2306** | **2357** / **2366** | 2188 / 2222 | 2273 / 2293 |
+
+Each run passed all 228 creation tests and failed the one-second requirement on both saves at 64 and 128 resources. On those eight saves generation took 9–21 ms. Go compilation and linking alone exceeded the limit on each miss. The rounded values on the new version were 42–79 ms higher on those four edits. No repeats. A single run on each version cannot establish the cost of the new generic call.
