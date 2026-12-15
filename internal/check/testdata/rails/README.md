@@ -101,3 +101,28 @@ This optional [test](edit.py) uses its own SQLite file and an isolated PostgreSQ
 Keep one writer in charge. In four trials we pause one call after its lookup and complete a competing edit before resuming it. Other calls finish before the next one starts. There is no real traffic switch, login or guarantee about callbacks in a different app.
 
 PostgreSQL gives the editor permission to read and update selected columns across posts and insert five columns into [the history table](editor/migrate/20210204090000_create_title_changes.rb). The editor checks ownership. A separate archive role sees only published rows and three columns. SQLite has no such role boundary. Before running the archive, the test checks that every January post is public. The archive itself does not filter drafts. See [D100](../../../../DECISIONS.md#d100-hand-one-title-correction-back-to-rails) for why the editor uses a separate query and [D108](../../../../DECISIONS.md#d108-keep-the-title-and-its-history-together) for the transaction.
+
+## Change a default during the handoff
+
+[The Go check](../../../../blog/testdata/rails_editor/main_test.go) tries two writers saving a title before either knows about the editor’s inbox. The [Rails check](editor/notices.rb) asks what happens if the team changes another column during that transition. From the repository root on Linux with the [locked gems](Gemfile.lock) available, run
+
+```sh
+ruby internal/check/testdata/rails/editor/notices.rb
+```
+
+The script uses the original Rails model in a new temporary SQLite database. The inbox holds only pending keys. With Active Record 8.1.4.1, changing the default for `published` drops the trigger that adds a key on each title correction. Check the new default, the title history and the inbox separately. Recover the one known missing correction. A notice already read should stay read. The next correction should appear too.
+
+In this trial every writer advances `lock_version` and records the old and new titles together. A bulk update skipping history breaks that agreement. If a deployment still relies on the trigger, install and test it on a fresh database and on a restore. **Before enabling the trigger on PostgreSQL**, give the writer access to insert the two keys. Otherwise the [trigger runs as the writer](https://www.postgresql.org/docs/18/trigger-definition.html) and even the original title edit fails. In a disposable copy using [the fixture’s roles](postgres.py), add this grant after creating the table and include it in the column access check.
+
+```sql
+GRANT INSERT (post_id, revision) ON pending_titles TO editor;
+```
+
+In a separate PostgreSQL 18.7 trial using the fixture’s permissions, the editor’s original SQL saved revision 10 with that grant. To take over from the trigger, add this statement to the writer’s transaction after inserting the history.
+
+```sql
+INSERT INTO pending_titles (post_id, revision) VALUES ($1, $2)
+ON CONFLICT DO NOTHING;
+```
+
+Pass the post ID and the new revision. The pair is the only unique key here. The trigger and the explicit write together recorded revision 11 once. After retiring the old writer and removing the trigger, the explicit write recorded revision 12. See [D214](../../../../DECISIONS.md#d214-keep-a-notice-when-the-writer-changes) for the switch back.

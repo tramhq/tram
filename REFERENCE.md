@@ -484,6 +484,22 @@ The regular checks run [the Go side](blog/testdata/rails_editor/main_test.go) ag
 
 Finish outstanding writes before switching. The command trusts the local test harness and can write to its target. Keep it out of your app. See [D108](DECISIONS.md#d108-keep-the-title-and-its-history-together) for the failed write and a title that stays with Rails.
 
+### Keep notices when the writer changes
+
+An editor wants one shared inbox of title corrections. Even an immediate undo should show both edits. A writer can stop after committing and an earlier version can come back.
+
+```sh
+go -C blog test -count=1 -run '^TestPendingTitleNotices$' ./testdata/rails_editor
+```
+
+Run from the repository root on SQLite, then set `TRAM_TEST_POSTGRES_URL` to a dedicated test database and repeat. [The test](blog/testdata/rails_editor/main_test.go) uses the Go editor twice. It runs the SQL a Rails migration would install while one writer has read a post and has yet to save it. The [separate Rails replay](internal/check/testdata/rails/#give-a-title-correction-back-to-rails) checks the original writers without this change.
+
+Look for two revisions of the first post and a late revision of another. Marking one notice read twice must leave the other two. Keep the author and both titles from history, even after a transfer. Make a history write fail. The post and its pending notice must roll back together. After retry, the notices survive removal of the trigger.
+
+Then [change a default in Rails](internal/check/testdata/rails/#change-a-default-during-the-handoff). A title can still save after the inbox stops working.
+
+See [the handoff and its limits](DECISIONS.md#d214-keep-a-notice-when-the-writer-changes) before trying it on a copy of an app. The example has one inbox, a known pair of writers and a permanent history. It sends no mail.
+
 ### Follow one Writebook link
 
 The [Rails reference collection](https://rubyonrails.org/docs/reference-apps) includes Writebook. In this [second comparison](internal/check/testdata/writebook/), run the published Rails app with disposable books on SQLite. Move a guest’s Markdown link to a separate Tram reader. An editor changes the page, renames the book, withdraws it and brings it back in Rails. The original address has to keep working in both directions.
