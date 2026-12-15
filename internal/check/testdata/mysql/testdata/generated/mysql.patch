@@ -1,0 +1,47 @@
+--- db/insert.go
++++ db/insert.go
+@@ -47 +47 @@
+-func InsertReturning[T any](ctx Context, read func(Scanner) (T, error), query string, args ...any) (T, error) {
++func InsertReturning[T any](ctx Context, read func(Scanner) (T, error), query, lookup string, args ...any) (T, error) {
+@@ -58 +58,9 @@
+-	value, err := read(ex.QueryRowContext(ctx, query, args...))
++	result, err := ex.ExecContext(ctx, query, args...)
++	if err != nil {
++		return zero, err
++	}
++	id, err := result.LastInsertId()
++	if err != nil {
++		return zero, err
++	}
++	value, err := read(ex.QueryRowContext(ctx, lookup, id))
+--- internal/generate/models.go
++++ internal/generate/models.go
+@@ -31 +31 @@
+-	"columns": func(parts []string) string { return `"` + strings.Join(parts, `", "`) + `"` },
++	"columns": func(parts []string) string { return "`" + strings.Join(parts, "`, `") + "`" },
+@@ -148 +148 @@
+-		m.Placeholders = append(m.Placeholders, fmt.Sprintf("$%d", len(m.Insert)))
++		m.Placeholders = append(m.Placeholders, "?")
+--- internal/generate/model.go.tmpl
++++ internal/generate/model.go.tmpl
+@@ -33 +33 @@
+-const {{.Projection}} = `{{columns .Names}}`
++const {{.Projection}} = "{{columns .Names}}"
+@@ -49 +49 @@
+-		`INSERT INTO "{{.Table}}" ({{columns .Insert}}) VALUES ({{join .Placeholders}}) RETURNING `+{{.Projection}}, {{join .Args}})
++		"INSERT INTO `{{.Table}}` ({{columns .Insert}}) VALUES ({{join .Placeholders}})", "SELECT "+{{.Projection}}+" FROM `{{.Table}}` WHERE id = ?", {{join .Args}})
+@@ -54 +54 @@
+-		`SELECT `+{{.Projection}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id DESC LIMIT 1`, q.{{.ParentID}}))
++		"SELECT "+{{.Projection}}+" FROM `{{.Table}}` WHERE `{{.ForeignKey}}` = ? ORDER BY id DESC LIMIT 1", q.{{.ParentID}}))
+@@ -59 +59 @@
+-		`SELECT `+{{.Projection}}+` FROM "{{.Table}}" WHERE "{{.ForeignKey}}" = $1 ORDER BY id`, q.{{.ParentID}})
++		"SELECT "+{{.Projection}}+" FROM `{{.Table}}` WHERE `{{.ForeignKey}}` = ? ORDER BY id", q.{{.ParentID}})
+@@ -61 +61 @@
+-	return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Projection}}+` FROM "{{.Table}}" WHERE id = $1`, id))
++	return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx, "SELECT "+{{.Projection}}+" FROM `{{.Table}}` WHERE id = ?", id))
+@@ -65 +65 @@
+-	return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx, `SELECT `+{{.Projection}}+` FROM "{{.Table}}" ORDER BY id DESC LIMIT 1`))
++	return read{{.Name}}Projection(ctx.DB().QueryRowContext(ctx, "SELECT "+{{.Projection}}+" FROM `{{.Table}}` ORDER BY id DESC LIMIT 1"))
+@@ -69 +69 @@
+-	rows, err := ctx.DB().QueryContext(ctx, `SELECT `+{{.Projection}}+` FROM "{{.Table}}" ORDER BY id DESC`)
++	rows, err := ctx.DB().QueryContext(ctx, "SELECT "+{{.Projection}}+" FROM `{{.Table}}` ORDER BY id DESC")

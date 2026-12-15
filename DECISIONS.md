@@ -2551,7 +2551,7 @@ Rebuild to adopt the change. No schema, generator or journal-mode change. An old
 
 ## D147. Keep MySQL in production
 
-See [the generated Post and Comment trial](#read-a-reply-with-a-second-statement) for a failed read after an insert.
+See [the first generated insert](#read-a-reply-with-a-second-statement) and [the repeatable trial with two writers](#d210-read-the-reply-that-this-writer-saved).
 
 **Proposed path.** A team starting a blog or moving one Rails feature should be able to stay on MySQL indefinitely. [Invariant 6](VISION.md#5-architectural-invariants) sets that destination. Today Tram supports SQLite and PostgreSQL. Keep both on every change. MySQL adds no V1 requirement. [Check which writes invalidate a reply](#d178-read-replies-after-a-commenter-leaves) before sharing a cache.
 
@@ -3524,6 +3524,16 @@ The second case kept one begin, query and commit. The sample cannot establish a 
 
 ### Read a reply with a second statement
 
+[Repeat the experiment](#d210-read-the-reply-that-this-writer-saved) with the original controller tests and two new fields.
+
 In a private [MySQL 8.4.13 trial](#d147-keep-mysql-in-production) a changed template regenerated Post and Comment. The original controller tests passed with precreated tables and a replacement test setup. We used the [inserted ID](https://github.com/go-sql-driver/mysql/blob/v1.11.0/result.go#L38-L40) to read the row in the same transaction. Disabling [date conversion](https://github.com/go-sql-driver/mysql/blob/v1.11.0/README.md#L411-L420) broke the read. Both a standalone write and a caller returning the error left no row.
 
 [sqlc v1.31.1](https://docs.sqlc.dev/en/v1.31.1/howto/insert.html) generated parameters, execution and scanning. We still supplied four queries and the schema, carried the ID between statements, converted the results and chose [who owns the transaction](https://docs.sqlc.dev/en/v1.31.1/howto/transactions.html). Switching back kept fourteen write cases passing. A caption added in SQLite and matched by hand on MySQL survived regeneration. Keep this experiment separate. MySQL migrations, deployment and Aurora remain unproved. See sections 4, 6 and 13 and invariants 1, 2 and 6.
+
+## D210. Read the reply that this writer saved
+
+**Repeat [D209](#read-a-reply-with-a-second-statement) from a fresh scaffold.** On MySQL 8.4.13 a second writer committed a higher ID on the same post between the insert and the read. Looking up the newest reply returned the other writer’s text, even inside a transaction. [Read by the inserted ID](internal/check/testdata/mysql/#regenerate-a-reply). The same model call worked with a pool and with the caller’s transaction. The caller still has to return a read error to roll back.
+
+**Give each test app an empty database.** Sharing one on the private server failed when the second app created its queue. Clearing the queue and running tests one at a time made the controllers pass. A fresh app still saw the first app’s post. [Rails can separate parallel workers](https://guides.rubyonrails.org/testing.html#parallel-testing). [Tram promises isolation](#d18-test-isolation) even between two `apptest.New(t)` calls in one test. Creating a database per app works here. It needs [permission to create databases](https://dev.mysql.com/doc/refman/8.4/en/create-database.html).
+
+**Keep the experiment optional.** A different pool alone failed on generated SQL. Even after changing the placeholders, leaving [`rank` unquoted](https://dev.mysql.com/doc/refman/8.4/en/keywords.html) broke the form. The test changes three temporary source files and replaces test setup. Changes to those inputs may require updating the experiment. The application keeps its tests and dependencies. We supplied MySQL tables and alterations by hand. [Migrations, deployment and Aurora MySQL](#d147-keep-mysql-in-production) remain open. See sections 4 and 13 and invariants 2 and 6.
