@@ -38,6 +38,8 @@ Run `go tool tram --help` for the commands in your pinned version. Add `--help` 
 2. Find the action and its tests in [app/controllers](app/controllers/). Follow calls into the model and the [HTML view](app/views/). Startup and the HTTP handler live in [main.go](main.go).
 3. Add a test for the behavior you want. Run `go tool tram test` to regenerate and test in isolation.
 
+If `routes` lists a subpackage such as `app/controllers/history`, run `go tool tram generate --check` and `go test -count=1 ./app/controllers/history` first. The app’s `apptest` builds all controllers. To test just these routes, use your app’s `internal/router/history` with `github.com/tramhq/tram/apptest`.
+
 For a GET form, call `query, err := ctx.Query()`. Return `err` for a malformed query. Check `len(query["q"])` before `query.Get("q")` if your action expects at most one value. Use `net/url` to build links, for example `url.Values{"q": {term}}.Encode()`. That keeps a literal plus sign distinct from a space. Submitted values can appear in shared links and browser history.
 
 For an example of `if`, `else` and `for` in a view, run `go doc github.com/tramhq/tram/view`.

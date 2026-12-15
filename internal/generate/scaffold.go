@@ -129,7 +129,7 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 	if err != nil {
 		return nil, err
 	}
-	controller, err := controllerStem(root.FS(), s.Table)
+	controller, err := controllerStem(root.FS(), "", s.Table)
 	if err != nil {
 		return nil, err
 	}

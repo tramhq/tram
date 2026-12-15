@@ -77,3 +77,8 @@ func PasswordsPath() string { return PasswordsPattern }
 func PasswordResetsPath() string { return PasswordResetsPattern }
 
 func SignOutsPath() string { return SignOutsPattern }
+
+// ControllerPackages lets Go reject stale router packages after a move or downgrade.
+type ControllerPackages struct {
+	HistoryArchives struct{}
+}

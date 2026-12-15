@@ -326,3 +326,83 @@ func TestModelNeighbors(t *testing.T) {
 		t.Fatalf("expected an older leftover model, got %v", err)
 	}
 }
+
+func TestMoveControllerPackage(t *testing.T) {
+	dir := copyBlog(t)
+	original := seedSnapshot(t, dir)
+	const config = "config/routes.go"
+	move := strings.Replace(original[config], `ControllerPackage: "history"`, `ControllerPackage: "controllers"`, 1)
+	authWrite(t, dir, config, move)
+	for _, target := range []func(string) string{groupFile, groupAliases} {
+		old, next := target("history"), target("controllers")
+		if err := Check(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "remove "+old) || !strings.Contains(err.Error(), "create "+next) {
+			t.Fatalf("missing move: %v", err)
+		}
+		for _, src := range []string{"package controllers\n", original[old]} {
+			authWrite(t, dir, next, src)
+			before := seedSnapshot(t, dir)
+			if err := Run(t.Context(), dir); err == nil || !strings.Contains(err.Error(), next) || !maps.Equal(before, seedSnapshot(t, dir)) {
+				t.Fatalf("unowned output: %v", err)
+			}
+		}
+		if err := os.Remove(filepath.Join(dir, next)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	moved := seedSnapshot(t, dir)
+	reg, aliases := groupFile("controllers"), groupAliases("controllers")
+	if moved[groupFile("history")] != "" || moved[groupAliases("history")] != "" || !strings.Contains(moved[reg], "/router/controllers/internal/controllers") || !strings.Contains(moved[aliases], "/app/controllers/controllers") {
+		t.Fatal("wrong package after move")
+	}
+	// Package names coincide. A copy in the other slot is still not ours.
+	authWrite(t, dir, reg, moved[aliases])
+	if err := Run(t.Context(), dir); err == nil || !strings.Contains(err.Error(), reg) {
+		t.Fatalf("accepted misplaced alias: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, reg)); err != nil {
+		t.Fatal(err)
+	}
+	// Roll back between writes. Remove the remaining alias but leave the neighbor.
+	authWrite(t, dir, config, strings.Replace(move, `ControllerPackage: "controllers", `, "", 1))
+	authWrite(t, dir, groupFile("neighbor"), moved[reg])
+	if err := Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	after := seedSnapshot(t, dir)
+	if after[aliases] != "" || after[groupFile("neighbor")] != moved[reg] || strings.Contains(after["routes/paths_gen.go"], "ControllerPackages") {
+		t.Fatal("unexpected cleanup on return to flat controllers")
+	}
+}
+
+func TestConcurrentRouterEdit(t *testing.T) {
+	dir := copyBlog(t)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	name := groupFile("history")
+	snapshot := seedSnapshot(t, dir)
+	old := snapshot[name]
+	aliases := groupAliases("history")
+	obsolete := files{name: old, aliases: snapshot[aliases]}
+	for _, file := range []string{"config/routes.go", name} {
+		if file == name {
+			if err := root.WriteFile("config/routes.go", []byte(`package config
+import "github.com/tramhq/tram/route"
+var Routes=route.Map{{Name:"posts",Only:route.Index}}`), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := root.WriteFile(name, []byte(old+"// edit\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := seedSnapshot(t, dir)
+		if err := removeRouters(t.Context(), root, obsolete); err == nil || !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatalf("lost edit to %s: %v", file, err)
+		}
+	}
+}

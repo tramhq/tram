@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"example.com/blog/app/models"
+	groupHistory "example.com/blog/internal/router/history"
 	"example.com/blog/internal/router/internal/controllers"
 	"example.com/blog/routes"
 	"github.com/tramhq/tram/app"
@@ -27,7 +28,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 	drawBookmarks(handle)
 	drawDrafts(handle)
 	drawPublications(handle)
-	drawArchive(handle)
+	groupHistory.DrawArchive(handle)
 	drawPostExport(handle)
 	drawPostComments(handle)
 	drawPostAttachments(handle)
@@ -111,22 +112,6 @@ func drawPublications(handle func(string, func(*app.Context) error)) {
 			Revision: form.Get("revision"),
 		})
 	})
-}
-
-func drawArchive(handle func(string, func(*app.Context) error)) {
-	archives := new(controllers.ArchivesController)
-	showArchive := func(ctx *app.Context) error {
-		arg1, err := ctx.Segment("year", false)
-		if err != nil {
-			return err
-		}
-		arg2, err := ctx.Segment("month", false)
-		if err != nil {
-			return err
-		}
-		return archives.Show(ctx, arg1, arg2)
-	}
-	handle("GET "+routes.ArchivePattern, showArchive)
 }
 
 func drawPostExport(handle func(string, func(*app.Context) error)) {

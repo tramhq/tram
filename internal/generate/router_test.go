@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/tramhq/tram/route"
 )
 
 func TestDrawResourceFunctions(t *testing.T) {
@@ -65,5 +67,64 @@ func TestDrawResourceFunctions(t *testing.T) {
 	}
 	if strings.Count(src, "new(controllers.") != len(in.Routes) {
 		t.Fatalf("expected one controller per resource in %s", src)
+	}
+}
+
+func TestControllerPackages(t *testing.T) {
+	dir := routeDir(t, `
+ {Name:"posts",ControllerPackage:"stories",Only:route.Index|route.Show,Root:true},
+ {Name:"comments",ControllerPackage:"discussion",Only:route.Index|route.Create,Under:"posts",Form:true,Permit:[]string{"body"}},
+ {Name:"archives",ControllerPackage:"stories",Only:route.Show,Path:"/old/{year}/{month}",HTMLAliases:true},`)
+	in := input{Module: "example.org/site"}
+	var err error
+	if in.Routes, err = loadRoutes(os.DirFS(dir)); err != nil {
+		t.Fatal(err)
+	}
+	var listing strings.Builder
+	if err := ListRoutes(t.Context(), dir, &listing); err != nil || !strings.Contains(listing.String(), "app/controllers/stories.ArchivesController.Show") {
+		t.Fatalf("%v\n%s", err, &listing)
+	}
+	out := files{}
+	if err := router(in, out); err != nil {
+		t.Fatal(err)
+	}
+	root := out["internal/router/router_gen.go"]
+	if strings.TrimSpace(out[controllerAliases]) != "package controllers" || strings.Contains(root, "/controllers") || !strings.Contains(root, "groupStories.DrawPosts(handle)\ngroupDiscussion.DrawPostComments(handle)\ngroupStories.DrawArchive(handle)") {
+		t.Fatalf("unexpected full router:\n%s", root)
+	}
+	for pkg, parts := range map[string][]string{
+		"stories":    {`handle("GET /{$}"`, "posts.Index", "posts.Show(ctx, id)", "archives.Show(ctx, arg1, arg2)", `ctx.Segment("month", true)`},
+		"discussion": {"comments.Index(ctx, postID)", "comments.Create(ctx, postID, controllers.CommentParams{"},
+	} {
+		src := out[groupFile(pkg)]
+		if aliases := out[groupAliases(pkg)]; !strings.Contains(aliases, "example.org/site/app/controllers/"+pkg) {
+			t.Errorf("wrong controller aliases for %s: %s", pkg, aliases)
+		}
+		for _, want := range append(parts, "example.org/site/internal/router/"+pkg+"/internal/controllers") {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s missing %q in %s", pkg, want, src)
+			}
+		}
+	}
+}
+
+func TestInvalidControllerPackage(t *testing.T) {
+	for _, bad := range []string{`""`, "dynamic()", `"../history"`, `"a/b"`, `"a\\b"`, `"a-b"`, `"type"`, `"aux"`, `"lpt1"`, `"node_modules"`, `"vendor"`, `"main"`, `"internal"`, `"testdata"`, `"_hidden"`} {
+		dir := routeDir(t, `{Name:"posts",Only:route.Index,ControllerPackage:`+bad+`},`)
+		if _, err := loadRoutes(os.DirFS(dir)); err == nil || !strings.Contains(err.Error(), "ControllerPackage") {
+			t.Errorf("ControllerPackage: %s, got %v", bad, err)
+		}
+	}
+}
+
+func TestControllerFieldIdentity(t *testing.T) {
+	for _, tc := range []struct{ pkg, resource, field string }{
+		{"history", "archives", "HistoryArchives"},
+		{"book", "marks", "BookMarks"}, {"boo", "kmarks", "BooKmarks"},
+		{"id", "id_cards", "IdId_cards"}, {"i_d", "i_d_cards", "I_dI_d_cards"},
+	} {
+		if got := controllerField(route.Resource{ControllerPackage: tc.pkg, Name: tc.resource}); got != tc.field {
+			t.Errorf("got %s, want %s", got, tc.field)
+		}
 	}
 }

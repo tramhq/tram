@@ -37,6 +37,9 @@ no generated binding. Check the controller for other inputs, including uploads.`
 	for _, e := range endpoints(routes) {
 		r := e.resource
 		action := exported(r.Name) + "Controller." + e.action
+		if r.ControllerPackage != "" {
+			action = "app/controllers/" + r.ControllerPackage + "." + action
+		}
 		permit := "-"
 		if e.action == "Redirect" {
 			action = "Redirect to /" + segment(r)

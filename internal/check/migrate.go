@@ -20,6 +20,8 @@ var generatedFiles = []string{
 	"routes/paths_gen.go",
 	"internal/router/internal/controllers/aliases_gen.go",
 	"internal/router/router_gen.go",
+	"internal/router/history/group_gen.go",
+	"internal/router/history/internal/controllers/aliases_gen.go",
 	"apptest/app_gen.go",
 	"app/views/layouts/page_gen.go",
 	"app/views/partials/attachment_gen.go",
@@ -207,7 +209,10 @@ func checkIsolatedTests(ctx context.Context, dir string) error {
 	if err := requireExamples(ctx, dir, examples, "./internal/archive"); err != nil {
 		return fmt.Errorf("archive tests with a stale controller, model and migration: %w", err)
 	}
-	fmt.Println("Verified archive tests with a stale controller, model and migration")
+	if err := requireExamples(ctx, dir, []string{"TestArchiveReader", "TestArchiveReadsWhileSQLiteWriterActive"}, "./app/controllers/history"); err != nil {
+		return fmt.Errorf("archive page with a stale controller, model and migration: %w", err)
+	}
+	fmt.Println("Verified archive export and page with a stale controller, model and migration")
 	return errors.Join(os.Remove(bookmark), os.Remove(migration))
 }
 

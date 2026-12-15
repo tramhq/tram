@@ -50,10 +50,13 @@ func paths(in input, out files) error {
 	if err := checkPathNames(in.Routes); err != nil {
 		return err
 	}
-	var constants, helpers strings.Builder
+	var constants, helpers, packages strings.Builder
 	members := map[string]bool{}
 	for _, r := range in.Routes {
 		members[r.Name] = r.Only&route.Show != 0
+		if r.ControllerPackage != "" {
+			fmt.Fprintf(&packages, "%s struct{}\n", controllerField(r))
+		}
 	}
 
 	needIDs, needSegments := false, false
@@ -95,6 +98,9 @@ func paths(in input, out files) error {
 		}
 	}
 
+	if packages.Len() != 0 {
+		fmt.Fprintf(&helpers, "\n// ControllerPackages lets Go reject stale router packages after a move or downgrade.\ntype ControllerPackages struct {\n%s}\n", packages.String())
+	}
 	imports := ""
 	if needSegments {
 		imports = "import (\n\"net/url\"\n"

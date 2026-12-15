@@ -669,3 +669,29 @@ func TestChildHelperIgnoresHiddenGoFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestChildOfMovedParent(t *testing.T) {
+	dir := seedApp(t)
+	files := seedSnapshot(t, dir)
+	moved := "app/controllers/stories/blog_posts.go"
+	authWrite(t, dir, "config/routes.go", strings.Replace(files["config/routes.go"], `Name: "blog_posts"`, `Name: "blog_posts", ControllerPackage: "stories"`, 1))
+	authWrite(t, dir, moved, strings.Replace(files["app/controllers/blog_posts.go"], "package controllers", "package stories", 1))
+	for _, target := range []string{groupFile("stories"), groupAliases("stories")} {
+		authWrite(t, dir, target, "package stories\n")
+		before := seedSnapshot(t, dir)
+		if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "text:text"}, noRegistrations); err == nil || !strings.Contains(err.Error(), target) || !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatalf("unowned scaffold target: %v", err)
+		}
+		if err := os.Remove(filepath.Join(dir, target)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Even a leftover file at the old address must not receive the edit.
+	if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "text:text"}, noRegistrations); err != nil {
+		t.Fatal(err)
+	}
+	after := seedSnapshot(t, dir)
+	if !strings.Contains(after[moved], "blog_posts.Show(record, reviews)") || after["app/controllers/blog_posts.go"] != files["app/controllers/blog_posts.go"] || after["app/controllers/reviews.go"] == "" {
+		t.Fatalf("unexpected edit:\n%s", after[moved])
+	}
+}

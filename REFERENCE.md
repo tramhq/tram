@@ -833,7 +833,7 @@ go -C blog test -count=1 ./app/controllers ./app/models \
 
 Keep a decision and the write it controls in [one transaction](blog/app/controllers/comments.go). Pass `tx` to every query and queued action. Keep network calls outside it. On SQLite, [`db.Open`](db/db.go) now reserves the single writer before the callback. A second writer may have to wait. If it cannot start, the callback never runs. Tram does not replay it. On PostgreSQL choose the row lock or conditional write that protects your rule.
 
-For several reads that need to agree, use [a snapshot](app/transaction.go). The [archive](blog/app/controllers/archives.go) needs the titles for just the posts selected by date.
+For several reads that need to agree, use [a snapshot](app/transaction.go). The [archive](blog/app/controllers/history/archives.go) needs the titles for just the posts selected by date.
 
 ```go
 var page monthly.Page
@@ -989,6 +989,36 @@ go -C blog test -count=1 ./internal/archive
 [These tests](blog/internal/archive/export_test.go) read actual rows and render the archive layout. They can still run with a broken bookmark model, controller and migration. In the other direction `go -C blog test ./app/jobs ./app/models ./app/mailers` still works with the [monthly query](blog/app/models/monthly/month.go) unfinished. [Both paths](DECISIONS.md#d134-test-the-monthly-export-in-isolation) use the same post summary. A broken summary still affects both.
 
 After repairing the edits, run `go -C blog test -count=1 ./app/controllers -run '^TestMonthlyArchive$'` to compare a small month’s HTML on the web with the export. Run `go run ./internal/check cgo` to check the actual command in the deployed binary. Keep [the generation checks](#checks) too.
+
+### Test the archive page while another controller is broken
+
+From the repository root, try the archive on a copy of the three columns an older app still owns.
+
+```sh
+go -C blog tool tram routes | grep /archive/
+go -C blog tool tram generate --check
+go -C blog test -count=1 ./app/controllers/history
+```
+
+The [test](blog/app/controllers/history/archives_test.go) reads February at `/archive/2024/02`, changes a title and checks the next page. Removing the last story must give 404. On a disposable copy, misspell `auth.Require` in [drafts.go](blog/app/controllers/drafts.go). Repeat the test. It should pass while `go -C blog test ./app/controllers` reports the draft error. Swap the year and month in the [archive action](blog/app/controllers/history/archives.go) too. Expect the focused test to fail.
+
+**When to split a controller.** Start with `app/controllers` and your app’s `apptest.NewReader(t)` for a read from an existing database. When you need a set of actions to build on its own, pick a package one level below `app/controllers` in [config/routes.go](blog/config/routes.go). Use lowercase letters, digits and underscores, starting each word with a letter. Omit `ControllerPackage` to keep the default.
+
+```go
+{Name: "archives", ControllerPackage: "history", Only: route.Show, Path: "/archive/{year}/{month}"},
+```
+
+Move the controller to `app/controllers/history`, use `package history` and run `go tool tram generate` in the app. The URL, path helper, models and views stay where they were. Tram rejects names such as `node_modules` that the development server skips. The [full router](blog/internal/router/router_gen.go) and the [smaller one](blog/internal/router/history/group_gen.go) call the same registration. The smaller router serves only the assigned resources and Tram’s built-in handlers.
+
+In `package history_test`, import `github.com/tramhq/tram/apptest` and your app’s `internal/router/history`. Pass that router to the framework helper.
+
+```go
+reader, source := apptest.NewReader(t, history.New)
+```
+
+Importing the app’s `apptest` brings back the full router. Any model, view or other controller in this package’s imports still needs to build. Run `go tool tram generate --check` before trusting a focused test after a declaration change. After repairing drafts, run `go tool tram test` in the app to check [the route in the whole site](blog/app/controllers/archives_test.go).
+
+**Move back.** Restore the controller and tests in their original packages, remove `ControllerPackage` and regenerate with the tool that understood the setting. Run the full tests before changing the pinned tool. [A leftover router](DECISIONS.md#d201-test-one-controller-package) could otherwise keep testing an old page.
 
 ### Upgrade a worker with pending jobs
 
@@ -1406,7 +1436,7 @@ POST    /posts/{post_id}/comments      CommentsController.Create        PostComm
 
 A reply to post 7 goes to `routes.PostCommentsPath(7)`. Read [the controller](blog/app/controllers/comments.go) to see the transaction and notification. The path supplies the ID. The declaration permits only `body` from the form. On a redirect the helper gives the destination. A chapter route with [HTML aliases](#keep-an-existing-link) lists each spelling and gives one helper for the canonical URL.
 
-Tram reads [config/routes.go](blog/config/routes.go) even with broken controllers or stale output. The list describes declarations. It cannot confirm the database schema, compiled code, access policy or what a deployed binary serves. `PERMIT` lists keys bound to Create parameters. A dash means no generated fields. For example, [reply settings](blog/app/controllers/reply_settings.go) reads the required `closed` field after checking ownership. Check the action for other inputs, including uploads. Framework endpoints and custom handlers outside the declaration are omitted.
+Tram reads [config/routes.go](blog/config/routes.go) even with broken controllers or stale output. For a [controller in its own package](#test-the-archive-page-while-another-controller-is-broken), look for the package in the action column. The list describes declarations. It cannot confirm the database schema, compiled code, access policy or what a deployed binary serves. `PERMIT` lists keys bound to Create parameters. A dash means no generated fields. For example, [reply settings](blog/app/controllers/reply_settings.go) reads the required `closed` field after checking ownership. Check the action for other inputs, including uploads. Framework endpoints and custom handlers outside the declaration are omitted.
 
 When the server reports `controller error on "POST /posts/{post_id}/comments": HTTP 500`, look up the pattern above and reproduce the failure with test data. An error **after response started** means the client may already have received a successful status. The [router](app/http.go) leaves that response alone. It omits the actual URL and returned error text from its controller logs. Check your own logs and messages shown to users separately. [D103](DECISIONS.md#d103-diagnose-an-action-without-logging-its-inputs) explains the tradeoff.
 
@@ -1546,7 +1576,7 @@ Use one literal segment starting with an ASCII letter or digit. Later characters
 
 ### Keep an existing link
 
-A resource can use a literal `Path` for its only action, `Show`. The blog links each date to a [monthly archive](blog/app/controllers/archives.go). The [chapter reader](internal/check/testdata/rails/reader/) keeps links from an older app. These declarations belong in the respective apps’ `config/routes.go`.
+A resource can use a literal `Path` for its only action, `Show`. The blog links each date to a [monthly archive](blog/app/controllers/history/archives.go). The [chapter reader](internal/check/testdata/rails/reader/) keeps links from an older app. These declarations belong in the respective apps’ `config/routes.go`.
 
 ```go
 // Blog

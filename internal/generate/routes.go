@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tramhq/tram/route"
+	"golang.org/x/mod/module"
 )
 
 func loadRoutes(src fs.FS) (route.Map, error) {
@@ -134,6 +135,18 @@ func actions(x ast.Expr) route.Actions {
 	return map[string]route.Actions{"Index": route.Index, "Show": route.Show, "Create": route.Create}[selector(x)]
 }
 
+// One importable path element shared by the controller and its router.
+// internal is reserved for the router's own aliases. Go skips testdata
+// and vendor in ./... and a main package cannot be imported.
+// tram dev skips node_modules, so controller edits there would go unnoticed.
+func validControllerPackage(name string) bool {
+	switch name {
+	case "internal", "main", "node_modules", "testdata", "vendor":
+		return false
+	}
+	return identifier.MatchString(name) && !token.Lookup(name).IsKeyword() && module.CheckImportPath(name) == nil
+}
+
 func resource(x ast.Expr) (route.Resource, error) {
 	var r route.Resource
 	l, ok := x.(*ast.CompositeLit)
@@ -152,6 +165,11 @@ func resource(x ast.Expr) (route.Resource, error) {
 		}
 		seen[key] = true
 		switch key {
+		case "ControllerPackage":
+			r.ControllerPackage = literal(kv.Value)
+			if !validControllerPackage(r.ControllerPackage) {
+				return r, fmt.Errorf("invalid ControllerPackage %q: choose one importable package name like history under app/controllers", r.ControllerPackage)
+			}
 		case "Name":
 			r.Name = literal(kv.Value)
 		case "Under":

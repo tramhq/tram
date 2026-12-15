@@ -33,9 +33,13 @@ func scaffoldStem(name string) string {
 
 // Don't seed a second copy alongside an older scaffold, or edit a parent
 // when a different build could pick up the old controller as well.
-func controllerStem(src fs.FS, table string) (string, error) {
-	base := "app/controllers/" + table
-	stem := "app/controllers/" + scaffoldStem(table)
+func controllerStem(src fs.FS, pkg, table string) (string, error) {
+	dir := path.Join("app/controllers", pkg)
+	if err := checkDirs(src, dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	base := dir + "/" + table
+	stem := dir + "/" + scaffoldStem(table)
 	if stem != base {
 		for _, suffix := range []string{".go", "_test.go"} {
 			if err := checkOldPath(src, base+suffix, stem+suffix); err != nil {

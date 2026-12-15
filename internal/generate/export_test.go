@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tramhq/tram/internal/generate"
@@ -105,4 +106,103 @@ func TestExport(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+}
+
+func TestControllerPackageSelection(t *testing.T) {
+	parent := t.TempDir()
+	if err := project.New(t.Context(), parent, "paper"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "paper")
+	write := func(name, data string) {
+		t.Helper()
+		dst := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(pkg, want string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", pkg)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOWORK=off", "CGO_ENABLED=0")
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != (want == "") || !strings.Contains(string(out), want) {
+			t.Fatalf("%s: expected %q, got %v\n%s", pkg, want, err, out)
+		}
+	}
+	const controller = `package history
+import "github.com/tramhq/tram/app"
+type ArchivesController struct{}
+func (*ArchivesController) Show(c *app.Context, year, month string, extras ...string) error {
+ return c.TextStatus(200,year+"-"+month)
+}`
+	const config = `package config
+import "github.com/tramhq/tram/route"
+var Routes = route.Map{
+ {Name:"archives", ControllerPackage:"history", Only:route.Show, Path:"/archive/{year}/{month}"},
+ {Name:"pages", ControllerPackage:"history", Only:route.Index, Root:true},
+ {Name:"comments", ControllerPackage:"discussion", Under:"pages", Only:route.Create, Form:true, Permit:[]string{"body"}},
+}`
+	const test = `package router
+import ("net/http/httptest";"testing")
+func TestArchive(t *testing.T){
+ w:=httptest.NewRecorder()
+ New(nil).ServeHTTP(w,httptest.NewRequest("GET","/archive/2024/02",nil))
+ if w.Code!=200||w.Body.String()!="2024-02"{t.Fatalf("archive got %d %s",w.Code,w.Body.String())}
+}`
+	write("config/routes.go", config)
+	write("app/controllers/history/archives.go", controller+`
+type PagesController struct{}
+func (*PagesController) Index(c *app.Context) error { return c.TextStatus(200,"pages") }
+`)
+	write("app/controllers/discussion/comments.go", `package discussion
+import ("fmt";"github.com/tramhq/tram/app")
+type CommentsController struct{}
+type CommentParams struct {Body string}
+func (*CommentsController) Create(c *app.Context,id int64,p CommentParams) error {
+ return c.TextStatus(200,fmt.Sprintf("%d %s",id,p.Body))
+}`)
+	write("internal/router/discussion/comments_test.go", `package discussion_test
+import ("net/http";"net/http/httptest";"testing";"strings";"example.com/paper/internal/router";"example.com/paper/internal/router/discussion")
+func TestNestedForm(t *testing.T) {
+ for _,handler:=range []http.Handler{discussion.New(nil),router.New(nil)} {
+ w:=httptest.NewRecorder()
+ req:=httptest.NewRequest("POST","/pages/31/comments",strings.NewReader("body=One"))
+ req.Header.Set("Content-Type","application/x-www-form-urlencoded")
+ handler.ServeHTTP(w,req)
+ if w.Code!=200||w.Body.String()!="31 One"{t.Fatalf("form got %d %s",w.Code,w.Body.String())}
+ }
+}`)
+	write("app/controllers/archives.go", strings.NewReplacer("package history", "package controllers", "year, month", "month, year").Replace(controller))
+	write("internal/router/archives_test.go", test)
+	write("internal/router/history/archives_test.go", strings.Replace(test, "package router", "package history", 1))
+	if err := generate.Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	check("./internal/router/...", "")
+	// Simulate regeneration by a previous tool. It emits the ordinary flat
+	// router and paths but knows nothing about the two leftover files.
+	leftovers := map[string]string{}
+	for _, name := range []string{"internal/router/history/group_gen.go", "internal/router/history/internal/controllers/aliases_gen.go"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		leftovers[name] = string(data)
+	}
+	write("config/routes.go", `package config
+import "github.com/tramhq/tram/route"
+var Routes=route.Map{{Name:"archives",Only:route.Show,Path:"/archive/{year}/{month}"}}`)
+	if err := generate.Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range leftovers {
+		write(name, data)
+	}
+	check("./internal/router/history", "undefined: routes.ControllerPackages")
+	check("./internal/router", "archive got 200 02-2024")
 }
