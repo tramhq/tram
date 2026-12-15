@@ -123,6 +123,7 @@ func New(database *db.Database) http.Handler {
 func draw(handle func(string, func(*app.Context) error)) {
 `)
 	var functions strings.Builder
+	var registrations []string
 	var current, delegated string
 	for _, e := range endpoints(in.Routes) {
 		if e.action == "Redirect" {
@@ -135,7 +136,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 		r := e.resource
 		if r.ControllerPackage != group {
 			if delegated != r.Name {
-				fmt.Fprintf(&src, "group%s.Draw%s(handle)\n", capitalized(r.ControllerPackage), e.pattern)
+				registrations = append(registrations, "group"+capitalized(r.ControllerPackage)+".Draw"+e.pattern)
 				delegated = r.Name
 			}
 			continue
@@ -150,7 +151,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 			if group != "" {
 				fmt.Fprintf(&functions, "\nvar _ = routes.ControllerPackages{}.%s\n", controllerField(r))
 			}
-			fmt.Fprintf(&src, "%s%s(handle)\n", prefix, e.pattern)
+			registrations = append(registrations, prefix+e.pattern)
 			fmt.Fprintf(&functions, "\nfunc %s%s(handle func(string, func(*app.Context) error)) {\n", prefix, e.pattern)
 			fmt.Fprintf(&functions, "%s := new(%s)\n", controllerVar(r), controllerType(exported(r.Name)+"Controller"))
 		}
@@ -175,6 +176,22 @@ func draw(handle func(string, func(*app.Context) error)) {
 		default:
 			action(&functions, e, "", nil)
 		}
+	}
+	if len(imports) == 0 {
+		for _, name := range registrations {
+			fmt.Fprintf(&src, "%s(handle)\n", name)
+		}
+	} else {
+		// An edit in one controller package can recompile the full router.
+		// Calling through a local array keeps that compile small even when
+		// hundreds of other registrations share this function.
+		src.WriteString(`type registration func(handle func(string, func(*app.Context) error))
+for _, register := range [...]registration{
+`)
+		for _, name := range registrations {
+			fmt.Fprintf(&src, "%s,\n", name)
+		}
+		src.WriteString("} {\nregister(handle)\n}\n")
 	}
 	src.WriteString("}\n")
 	if current != "" {

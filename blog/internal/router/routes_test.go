@@ -43,7 +43,8 @@ func TestDeclaredRoutes(t *testing.T) {
 				t.Fatal("root must select one top-level index")
 			}
 			root = path
-			declared = append(declared, "GET /{$}")
+			// The redirect precedes every resource, wherever Root was declared.
+			declared = append([]string{"GET /{$}"}, declared...)
 		}
 		if resource.Only&route.Index != 0 {
 			declare("Index", "GET", path)
@@ -64,8 +65,6 @@ func TestDeclaredRoutes(t *testing.T) {
 			declare("Create", "POST", path)
 		}
 	}
-	slices.Sort(registered)
-	slices.Sort(declared)
 	if !slices.Equal(registered, declared) {
 		t.Fatalf("stale router\nregistered %q\ndeclared   %q", registered, declared)
 	}

@@ -89,7 +89,7 @@ func TestControllerPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := out["internal/router/router_gen.go"]
-	if strings.TrimSpace(out[controllerAliases]) != "package controllers" || strings.Contains(root, "/controllers") || !strings.Contains(root, "groupStories.DrawPosts(handle)\ngroupDiscussion.DrawPostComments(handle)\ngroupStories.DrawArchive(handle)") {
+	if strings.TrimSpace(out[controllerAliases]) != "package controllers" || strings.Contains(root, "/controllers") || !strings.Contains(root, "groupStories.DrawPosts,\ngroupDiscussion.DrawPostComments,\ngroupStories.DrawArchive,") {
 		t.Fatalf("unexpected full router:\n%s", root)
 	}
 	for pkg, parts := range map[string][]string{
@@ -105,6 +105,32 @@ func TestControllerPackages(t *testing.T) {
 				t.Errorf("%s missing %q in %s", pkg, want, src)
 			}
 		}
+	}
+}
+
+func TestMixedRegistrationOrder(t *testing.T) {
+	in := input{Module: "example.org/site", Routes: route.Map{
+		{Name: "pages", Only: route.Index},
+		{Name: "posts", ControllerPackage: "stories", Only: route.Index | route.Show, Root: true},
+		{Name: "comments", Under: "posts", Only: route.Index | route.Create, Form: true},
+		{Name: "reviews", Under: "posts", ControllerPackage: "stories", Only: route.Index | route.Create, Form: true},
+	}}
+	out := files{}
+	if err := router(in, out); err != nil {
+		t.Fatal(err)
+	}
+	// Redirect first, then one function per resource, including those
+	// with multiple actions and non-adjacent uses of the same package.
+	root := out["internal/router/router_gen.go"]
+	const order = `for _, register := range [...]registration{
+drawPages,
+groupStories.DrawPosts,
+drawPostComments,
+groupStories.DrawPostReviews,
+`
+	_, after, ok := strings.Cut(root, `handle("GET /{$}"`)
+	if !ok || !strings.Contains(after, order) || strings.Count(root, "register(handle)") != 1 {
+		t.Fatalf("unexpected mixed router:\n%s", root)
 	}
 }
 

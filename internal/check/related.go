@@ -41,6 +41,11 @@ func growRelated(ctx context.Context, parent, tram string, n int, name string) e
 			if err := cmd.Run(); err != nil {
 				return fmt.Errorf("scaffold %s: %w", args[0], err)
 			}
+			if name == "deskform" && args[0] == "Post" {
+				if err := movePublishingDesk(dir); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if name == "editions" {
@@ -66,6 +71,8 @@ func growRelated(ctx context.Context, parent, tram string, n int, name string) e
 		switch name {
 		case "editions":
 			return checkEditions(ctx, dir, s, log, before)
+		case "deskform":
+			return checkDeskForm(ctx, dir, s, log, before)
 		case "modelgrowth":
 			return checkModelSaves(ctx, dir, s, log, before)
 		}
@@ -94,7 +101,13 @@ func growRelated(ctx context.Context, parent, tram string, n int, name string) e
 		}
 		return errors.Join(result, growthChanges(edited, after, commentButton.file, "app/views/comments/list_gen.go"))
 	})
-	return errors.Join(live, check(), testFamilies(ctx, dir, families))
+	fresh := check()
+	start := time.Now()
+	tests := testFamilies(ctx, dir, families)
+	if name == "deskform" {
+		fmt.Println("Scaffold creation tests including build:", time.Since(start))
+	}
+	return errors.Join(live, fresh, tests)
 }
 
 // Exercise every create route through the scaffold's own controller test.

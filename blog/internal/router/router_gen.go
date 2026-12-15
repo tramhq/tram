@@ -23,22 +23,27 @@ func draw(handle func(string, func(*app.Context) error)) {
 	handle("GET /{$}", func(ctx *app.Context) error {
 		return ctx.Redirect(routes.PostsPath())
 	})
-	drawPosts(handle)
-	drawMyPosts(handle)
-	drawBookmarks(handle)
-	drawDrafts(handle)
-	drawPublications(handle)
-	groupHistory.DrawArchive(handle)
-	drawPostExport(handle)
-	drawPostComments(handle)
-	drawPostAttachments(handle)
-	drawPostCorrections(handle)
-	drawPostReplySettings(handle)
-	drawPostSaves(handle)
-	drawSessions(handle)
-	drawPasswords(handle)
-	drawPasswordResets(handle)
-	drawSignOuts(handle)
+	type registration func(handle func(string, func(*app.Context) error))
+	for _, register := range [...]registration{
+		drawPosts,
+		drawMyPosts,
+		drawBookmarks,
+		drawDrafts,
+		drawPublications,
+		groupHistory.DrawArchive,
+		drawPostExport,
+		drawPostComments,
+		drawPostAttachments,
+		drawPostCorrections,
+		drawPostReplySettings,
+		drawPostSaves,
+		drawSessions,
+		drawPasswords,
+		drawPasswordResets,
+		drawSignOuts,
+	} {
+		register(handle)
+	}
 }
 
 func drawPosts(handle func(string, func(*app.Context) error)) {

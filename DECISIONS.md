@@ -3021,6 +3021,12 @@ This removed placeholder numbering and delegated scanning. [FindForReply](blog/a
 
 Keep the current generator. [Try sqlc again](#d154-choose-what-tram-must-maintain) for reports with several distinct result shapes where it could replace entire scanners. See sections 5 and 6.
 
+### Editing a model across desks
+
+**Keep the layout open.** [D211](#d211-edit-a-form-on-one-desk) helps a controller edit. Changing the model still took [more than two seconds](DEV_LOOP.md#changing-one-form-in-a-large-journal) at 128 resources. In a private trial we moved Post and its three children to one package and moved the regional controller that reads the lead story. Both model edits then took under a second with the ordered registrations. The move touched 27 editable files. The old tool could still regenerate, report clean output and leave a broken build.
+
+**Which package owns a link?** In [Gitea](https://github.com/go-gitea/gitea/pull/32506) moving a repository transfer required breaking a dependency from Team back to Repository. On a smaller journal our [citation file](internal/project/testdata/journal/app/models/citation.go) mixed methods on Post and Source parameters. Moving it whole left both packages broken. We kept the source validator with its type and the citation reader with `Post.Cite`. Publishing still checked approval with a broken Source model. It still needed the real `sources` table. [GitLab describes this difference](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/modular_monolith/domain_layer/) between code and data dependencies. The trial used fixed names and destinations. No new convention.
+
 ## D173. Find a model left behind after a restore
 
 **Confirmed.** Extend [the check before regeneration](#d86-check-the-submitted-app-before-repairing-it). In a new Post app we tried the [Citation scaffold](#d172-change-one-model-in-a-large-app) on a separate SQLite copy. We put back the Post files and database, then set aside the new sources printed by the scaffold. Migration had generated more files. The old check listed two obsolete views. After regeneration it passed. The build then stopped inside `citation_gen.go` at `params.Validate`.
@@ -3405,6 +3411,8 @@ A maintainer used [an app query](#d160-read-one-page-of-invoices) to return up t
 
 ## D201. Test one controller package
 
+See [D211](#d211-edit-a-form-on-one-desk) for a save that still recompiled the full router.
+
 **Extend [the export exercise](#d134-test-the-monthly-export-in-isolation) to HTTP.** A draft edit stopped the test of a public archive that needed just three columns. Moving the archive action to a package and leaving a Go alias in `app/controllers` still built drafts through the app’s `apptest`. [Shopify found dependencies by running tests in isolation](https://shopify.engineering/a-packwerk-retrospective). [A Rails engine can have its own test application](https://guides.rubyonrails.org/engines.html#testing-an-engine). We can run one registration with the existing Go test helper.
 
 **Keep the controller choice with the route.** In the [earlier split](#d172-change-one-model-in-a-large-app) a maintainer had to search for the new location. `tram routes` now lists `app/controllers/history.ArchivesController.Show`. A test using the right URL pattern on its own router still expected 404 for `.html` after the real action started serving it. A generated callback shared the parsing but required an exact method type and broke [a working variadic action](internal/generate/export_test.go). The test also picked the right method while a production wrapper exchanged year and month. The first real request returned 404.
@@ -3537,3 +3545,11 @@ In a private [MySQL 8.4.13 trial](#d147-keep-mysql-in-production) a changed temp
 **Give each test app an empty database.** Sharing one on the private server failed when the second app created its queue. Clearing the queue and running tests one at a time made the controllers pass. A fresh app still saw the first app’s post. [Rails can separate parallel workers](https://guides.rubyonrails.org/testing.html#parallel-testing). [Tram promises isolation](#d18-test-isolation) even between two `apptest.New(t)` calls in one test. Creating a database per app works here. It needs [permission to create databases](https://dev.mysql.com/doc/refman/8.4/en/create-database.html).
 
 **Keep the experiment optional.** A different pool alone failed on generated SQL. Even after changing the placeholders, leaving [`rank` unquoted](https://dev.mysql.com/doc/refman/8.4/en/keywords.html) broke the form. The test changes three temporary source files and replaces test setup. Changes to those inputs may require updating the experiment. The application keeps its tests and dependencies. We supplied MySQL tables and alterations by hand. [Migrations, deployment and Aurora MySQL](#d147-keep-mysql-in-production) remain open. See sections 4 and 13 and invariants 2 and 6.
+
+## D211. Edit a form on one desk
+
+**Keep the small app as it is.** The publishing desk moved four controllers into its own package. We tried a form change in that [192-resource journal](REFERENCE.md#explain-a-rejected-story-on-one-desk). Adding a method before `Create` still made Go compile the root router. In one trace the root took 511 ms by itself. Changing the [model location](#d172-change-one-model-in-a-large-app) was unnecessary to reproduce this delay.
+
+**Keep the same registration functions.** With [controller packages](#d201-test-one-controller-package) the root now calls them in order from a local array while building the router. The [same edit with the array](DEV_LOOP.md#changing-one-form-in-a-large-journal) took 169 ms in the root. The compiler still rebuilt it. Each application pays for the loop when it creates a router, including in tests. Requests still reach the same typed actions. Keep the [controller aliases](#d142-keep-the-router-when-only-a-controller-body-changes).
+
+**Why the array?** Grouping consecutive calls also helped in a private trial. It needed another generated package and had to split a group when a different desk appeared between two of its routes. The array kept each registration visible in [declaration order](blog/internal/router/router_gen.go) without new files. The blog’s test used to sort the two route lists. Swap two declarations without regenerating and the [order check](blog/internal/router/routes_test.go) now fails. Regenerate after switching tools in either direction. No routing or schema change. See sections 2, 4 and 13 and invariants 1, 3 and 8.

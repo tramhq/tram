@@ -2270,6 +2270,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `related` | [Edit a post with three child collections](#edit-a-post-with-three-child-collections) at 4 to 128 resources on SQLite. Run separately from other builds. |
 | `modelgrowth` | [Change a model](#change-a-date-and-a-validation-rule) at the same sizes. Expect missed deadlines in the larger apps. |
 | `editions` | [Share a rule with an import preview](#share-a-rule-with-an-import-preview) in the 128-resource app. Run separately from other builds. |
+| `deskform` | [Change a form on one desk](#explain-a-rejected-story-on-one-desk) at 192 resources. Run separately from other builds. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go) and [check its digest](internal/check/scheduled.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. [Keep a saved list open](#keep-a-saved-list-open) through a change and sign-out on a second copy. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
@@ -2344,6 +2345,26 @@ if len([]rune(strings.TrimSpace(p.Title))) < 3 {
 ```
 
 The check posts “Go” and an empty body directly to `/posts` over HTTP. Both versions reject it with 422, so that request is safe to repeat. The timer runs from the write until the form shows the new title error. With a filled body the old server would save another post. The check sends that request only once after the new message appears. It expects the same title error, then saves “Run” and verifies that the table holds just the two accepted posts.
+
+### Explain a rejected story on one desk
+
+The publishing desk wants its form to say “Story not published. Body is required.” The regional desk should still say “Body is required.” Leave the [validation rule](DECISIONS.md#d40-validate-create-parameters-in-the-model-package) alone. Run this SQLite exercise by itself on Linux. Allow several minutes for the disposable app.
+
+```sh
+go run ./internal/check deskform
+```
+
+[Move PostsController](internal/check/deskform.go) to the publishing package before adding its three children. Grow the app to 48 such families, leaving the other 47 in the original package. Just before `PostsController.Create` add
+
+```go
+func (c *PostsController) publishError(invalid app.Invalid) string {
+	return "Story not published. " + invalid.Error()
+}
+```
+
+In `Create`, pass `c.publishError(invalid)` to `c.index` in place of `invalid.Error()`. The check times that one save until a POST to `/posts` returns the new message with 422. Both versions reject an empty body, so the check can repeat the request safely. Expect the new message in under a second, the original one on `/post01s` and both the earlier and new stories on each desk.
+
+All 192 creation tests must pass. Their separate time includes building and running the tests. Compare [the two registrations](DEV_LOOP.md#changing-one-form-in-a-large-journal). If the generated router is out of date, run `go tool tram generate` with the app’s pinned tool and then `go tool tram generate --check`. Switching the pin back and regenerating restores the older calls and their build cost.
 
 ### Share a rule with an import preview
 

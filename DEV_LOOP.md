@@ -2610,6 +2610,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Interrupt a generated insert](REFERENCE.md#check-a-generated-create) | 517 / 523 | 614 / 621 | 552 / 568 | 624 / 626 | 444 / 460 | 452 / 463 | 4.735 s |
 | [Add the partial scan check](db/insert_test.go) | 516 / 522 | 597 / 603 | 555 / 558 | 622 / 637 | 434 / 446 | 443 / 453 | 4.661 s |
 | [Regenerate a reply on MySQL](internal/check/testdata/mysql/#regenerate-a-reply) | 521 / 538 | 599 / 606 | 546 / 559 | 619 / 635 | 431 / 462 | 452 / 454 | 4.682 s |
+| [Edit a form on one desk](REFERENCE.md#explain-a-rejected-story-on-one-desk) | 519 / 537 | 602 / 607 | 550 / 557 | 621 / 646 | 447 / 459 | 448 / 459 | 4.820 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2970,3 +2971,46 @@ Run [the same two edits](REFERENCE.md#change-a-date-and-a-validation-rule) with 
 | 128 | **2278** / **2306** | **2357** / **2366** | 2188 / 2222 | 2273 / 2293 |
 
 Each run passed all 228 creation tests and failed the one-second requirement on both saves at 64 and 128 resources. On those eight saves generation took 9–21 ms. Go compilation and linking alone exceeded the limit on each miss. The rounded values on the new version were 42–79 ms higher on those four edits. No repeats. A single run on each version cannot establish the cost of the new generic call.
+
+## Changing one form in a large journal
+
+December 15, 2026. WSL2, Go 1.27.5, cgo off, SQLite. Each save starts before the file write and ends on the first changed HTTP response. Times in milliseconds. Start from [the previous tool](https://github.com/tramhq/tram/commit/5f62313143a53a6eeff2563a10e0dac248b41c58).
+
+**What changes when a desk adds a method?** In a private journal the publishing controller checked a short title before processing a form. A second desk compared its title with the lead story. We inserted a method above `PostsController.Create` and called it in that action. Keep the model locations. Compare the original calls and an [ordered array](DECISIONS.md#d211-edit-a-form-on-one-desk) with one warm save on each, then repeat each edit on a fresh copy without tracing Go’s build.
+
+| Resources | Registration | Traced save | Root compile in trace | Save without trace | Go build without trace |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 128 | Calls | 939 | 294 | 929 | 860 |
+| 128 | Array | 771 | 127 | 762 | 679 |
+| 192 | Calls | **1236** | 500 | **1251** | **1142** |
+| 192 | Array | 902 | 181 | 895 | 780 |
+
+Each trace compiled five app packages and no views. At 192 resources generation took 29 ms on both untraced saves. Comparing the route lists and registration order accounted for 290 and 434 method and path pairs respectively. The 192 creation tests and a regional headline check passed on the original router. Go reported 55 seconds in the shared controller test package alone. That covers the tests, including setup. It cannot tell us how much went to migrations.
+
+**Repeat with an app anyone can build.** [Change just the publishing desk’s explanation](REFERENCE.md#explain-a-rejected-story-on-one-desk) of a missing body. Each run starts a fresh journal with the same 192 scaffolds. Both the original and new form return 422. Check the message and the saved stories on both desks.
+
+| Tool | Save to HTTP | Generation | Go build | Root compile in a separate build |
+| --- | ---: | ---: | ---: | ---: |
+| Previous | **1197** | 29 | **1099** | 511 |
+| Ordered registrations | 891 | 29 | 779 | 169 |
+
+The first run used the new exercise on the previous generator. Both passed all 192 creation tests. The second run timed that final command separately at 55.625 seconds including its build. The profiled builds ran separately from the HTTP timings. One observation per tool.
+
+A second maintainer ran the exercise from clean sources with all three check files on both tools. The previous save missed again at 1,219 ms, with 1,116 ms in Go. The new response took 899 ms with 776 ms in Go. Generation took 29 ms in each. Both passed 192 creation tests in separate commands taking 61.054 and 57.937 seconds including their builds. Each save changed one of 2,278 files.
+
+**Cost at startup.** On one copy of the 192-resource journal, regenerate first with the previous tool and then with the new one. In `testing.B.Loop` assign `router.New(nil)` to a package variable. Three 500 ms runs per tool with `-benchmem`. The median time to create a router was 814 µs before and 823 µs after. Allocations went from 5,913 to 5,914 per router. No requests ran. This small sample cannot establish a change in request latency.
+
+### Changing the model in the same journal
+
+[Run the original model check](REFERENCE.md#change-a-date-and-a-validation-rule). All 228 creation tests passed. The date and validation saves took 562 and 602 ms at four resources and 898 and 934 at 32. They missed at 64 (1,349 and 1,636 ms) and 128 (2,331 and 2,470 ms). At 128, Go builds alone took 2,234 and 2,381 ms. Generation took 19 ms each time.
+
+On the 128-resource journal with a regional reader the same edits took 2,321 and 2,387 ms under trace. We tried the [private model move](DECISIONS.md#editing-a-model-across-desks) with four publishing models and a separate regional controller. Four views compiled. Each pair below gives the date and validation saves on one warmed copy. Repeat without tracing on a fresh copy.
+
+| Root registration | Traced | Without trace | Root compile on traced validation |
+| --- | ---: | ---: | ---: |
+| Calls into an extra package | 689 / 997 | 683 / 984 | 244 |
+| Adjacent calls grouped in that package | 702 / 782 | 683 / 811 | 30 |
+| Array with that package | 683 / 802 | 688 / 766 | 35 |
+| Array with the ordinary file locations | 690 / 886 | 688 / 876 | 127 |
+
+The last arrangement needed one less generated package. These observations do not establish a ranking. The private generator recognized fixed names. The supported app still has a single model package and the model test still fails at the larger sizes.

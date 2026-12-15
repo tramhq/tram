@@ -9,18 +9,18 @@
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [finish a reply on another copy](REFERENCE.md#finish-a-reply-on-another-server), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [switch editions](REFERENCE.md#switch-editions-with-a-warm-discussion), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Check the schema on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect) and [interrupt a generated insert](REFERENCE.md#check-a-generated-create). [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/) or [regenerate a reply](internal/check/testdata/mysql/#regenerate-a-reply). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Change one rule in a growing journal](#try-next). |
+| Next | [Measure the cost of preparing a test database](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can the publishing desk change a title rule without rebuilding the rest of the journal? Run the [two model edits](REFERENCE.md#change-a-date-and-a-validation-rule) on Linux with no other builds running.
+How long does a controller test spend preparing an empty database before the action runs? Start with the [large journal](REFERENCE.md#explain-a-rejected-story-on-one-desk). Run it alone on Linux.
 
 ```sh
-go run ./internal/check modelgrowth
+go run ./internal/check deskform
 ```
 
-Expect 228 creation tests to pass and the command to fail. [Both saves missed one second](DEV_LOOP.md#changing-a-model-after-protecting-inserts) at 64 and 128 resources. Find which Go packages have to change when the regional desk also reads the lead story. Keep both pages working, add a child and regenerate. A test that passes only until regeneration or an edit that still rebuilds unrelated views would rule out that layout.
+Expect a new form message in under a second, then 192 passing creation tests. Time one setup separately from the whole suite as migrations accumulate. Compare SQLite with PostgreSQL. Reject a shortcut if a test sees another test’s records or [passes a migration that fails on deployment](DECISIONS.md#d206-test-the-migration-that-will-run-on-deployment).
 
 ## Which app goes where
 
@@ -30,7 +30,7 @@ Expect 228 creation tests to pass and the command to fail. [Both saves missed on
 
 ## Evidence and open choices
 
-* **Codebase growth.** Every Linux save must finish in under a second. [Repairing a test](DEV_LOOP.md#fixing-one-test-in-a-large-app) passed at 64 resources. [Changing a model](DEV_LOOP.md#changing-a-model-after-protecting-inserts) missed at 64 and 128. [Moving four models](DEV_LOOP.md#a-regional-reader-after-grouping-the-models) kept two publishing tests working during a regional edit. Validation still missed at 128. [Two desks and an import preview](REFERENCE.md#share-a-rule-with-an-import-preview) share a private title rule. A [comment on the public function](DEV_LOOP.md#editing-a-shared-title-rule) still rebuilt 128 views.
+* **Codebase growth.** Every Linux save must finish in under a second. [Repairing a test](DEV_LOOP.md#fixing-one-test-in-a-large-app) passed at 64 resources. [Change a form](REFERENCE.md#explain-a-rejected-story-on-one-desk) at 192. [Changing a model](DEV_LOOP.md#changing-the-model-in-the-same-journal) still missed at 64 and 128. A [private move](DECISIONS.md#editing-a-model-across-desks) reduced the rebuild but broke a downgrade. [Two desks and an importer](REFERENCE.md#share-a-rule-with-an-import-preview) can share a rule. A [comment on its public function](DEV_LOOP.md#editing-a-shared-title-rule) rebuilt 128 views.
 * **Database work.** A page of [20 orders](DECISIONS.md#d160-read-one-page-of-invoices) or [25 replies](REFERENCE.md#check-the-work-behind-25-replies) can still scan thousands of unrelated records. [Add payments after paging invoices](REFERENCE.md#add-payments-after-paging-invoices). The scaffold still uses `All`. [Count calls](REFERENCE.md#count-sql-calls-on-a-page) and [measure rows](REFERENCE.md#check-a-private-list-as-other-accounts-grow) separately.
 * **Multiple copies.** [Returning to a saved search](REFERENCE.md#keep-a-saved-list-open) costs a read. [Cheaper signals](REFERENCE.md#notice-a-save-from-another-device) missed changes. [More mail senders](REFERENCE.md#compare-mail-senders-on-postgresql) can exhaust the relay. [One reply can still produce two emails](REFERENCE.md#lose-a-sender-after-the-relay-accepts-mail).
 * **Upgrades.** [Migration history](DECISIONS.md#d126-use-the-checked-migration-history) alone cannot establish ownership or prove that the schema matches. [Compare installations](REFERENCE.md#compare-two-installations) and [recover a leftover model](REFERENCE.md#recover-a-model-after-a-partial-restore). Verify [all four Linux jobs](AGENTS.md#which-checks-to-expect) before and after merging.
