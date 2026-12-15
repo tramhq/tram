@@ -9,7 +9,7 @@ var Routes = route.Map{
 	{Name: "bookmarks", Only: route.Index},
 	{Name: "drafts", Only: route.Index | route.Create, Permit: []string{"title", "body", "revision"}},
 	{Name: "publications", Only: route.Index | route.Create, Form: true, Permit: []string{"draft_id", "revision"}},
-	{Name: "archives", Only: route.Show, Path: "/archive/{year}/{month}"},
+	{Name: "archives", ControllerPackage: "history", Only: route.Show, Path: "/archive/{year}/{month}"},
 	{Name: "post_exports", Only: route.Show, Path: "/{year}/{month}/posts/{id}.md"},
 	{Name: "comments", Under: "posts", Only: route.Index | route.Create, Permit: []string{"body"}},
 	{Name: "attachments", Under: "posts", Only: route.Index | route.Create, Form: true},

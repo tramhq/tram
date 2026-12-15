@@ -10,7 +10,6 @@ type BookmarksController = appcontrollers.BookmarksController
 type DraftsController = appcontrollers.DraftsController
 type PublicationsController = appcontrollers.PublicationsController
 type PublicationParams = appcontrollers.PublicationParams
-type ArchivesController = appcontrollers.ArchivesController
 type PostExportsController = appcontrollers.PostExportsController
 type CommentsController = appcontrollers.CommentsController
 type AttachmentsController = appcontrollers.AttachmentsController

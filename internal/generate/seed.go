@@ -62,6 +62,13 @@ func (p *seedPlan) checkTarget(name string) error {
 	switch {
 	case name == "config/routes.go":
 		targets = []string{"routes/paths_gen.go", "internal/router/router_gen.go", controllerAliases, "apptest/app_gen.go"}
+		routes, err := readRoutes([]byte(p.next[name]))
+		if err != nil {
+			return err
+		}
+		for _, pkg := range slices.Sorted(maps.Keys(controllerGroups(routes))) {
+			targets = append(targets, groupFile(pkg), groupAliases(pkg))
+		}
 	case strings.HasSuffix(name, ".html"):
 		targets = []string{strings.TrimSuffix(name, ".html") + "_gen.go"}
 	}

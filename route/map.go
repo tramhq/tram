@@ -18,6 +18,9 @@ type Resource struct {
 	Path        string // explicit Show path, e.g. "/{year}/posts/{id}.md" (extension required when present)
 	HTMLAliases bool   // also serve the path with .html, / or .html/
 	Root        bool   // redirect GET / to this top-level collection's index
+	// ControllerPackage selects one subpackage of app/controllers.
+	// Omit this field to use app/controllers itself.
+	ControllerPackage string
 }
 
 type Actions uint8

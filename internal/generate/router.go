@@ -2,6 +2,7 @@ package generate
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -51,10 +52,30 @@ func endpoints(routes route.Map) []endpoint {
 const controllerAliases = "internal/router/internal/controllers/aliases_gen.go"
 
 func router(in input, out files) error {
+	groups := controllerGroups(in.Routes)
+	names := slices.Sorted(maps.Keys(groups))
+	for _, pkg := range names {
+		group := in
+		group.Routes = groups[pkg]
+		if err := emitRouter(group, out, pkg, nil); err != nil {
+			return err
+		}
+	}
+	return emitRouter(in, out, "", names)
+}
+
+// The full router calls each group's exported registrations in declaration
+// order. A group's New calls the same code without importing other controllers.
+func emitRouter(in input, out files, group string, imports []string) error {
 	// Keep direct Go calls, but let Go reuse the compiled router when
 	// editing a controller leaves the package of aliases unchanged.
 	var aliases strings.Builder
-	fmt.Fprintf(&aliases, "package controllers\n\nimport appcontrollers %q\n\n", in.Module+"/app/controllers")
+	controllerPath := in.Module + "/app/controllers"
+	if group != "" {
+		controllerPath += "/" + group
+		aliases.WriteString(groupMarker(groupAliases(group)))
+	}
+	fmt.Fprintf(&aliases, "package controllers\n\nimport appcontrollers %q\n\n", controllerPath)
 	seen := make(map[string]bool)
 	controllerType := func(name string) string {
 		if !seen[name] {
@@ -65,21 +86,31 @@ func router(in input, out files) error {
 	}
 
 	var src strings.Builder
-	fmt.Fprintf(&src, `package router
-
-import (
-	"net/http"
-
-	%q
-`, in.Module+"/internal/router/internal/controllers")
+	pkg, prefix := "router", "draw"
+	if group != "" {
+		pkg, prefix = group, "Draw"
+		src.WriteString(groupMarker(groupFile(group)))
+	}
+	fmt.Fprintf(&src, "package %s\n\nimport (\n\t\"net/http\"\n\n", pkg)
+	local := slices.ContainsFunc(in.Routes, func(r route.Resource) bool { return r.ControllerPackage == group })
+	if group != "" {
+		fmt.Fprintf(&src, "%q\n", in.Module+"/internal/router/"+group+"/internal/controllers")
+	} else if local {
+		fmt.Fprintf(&src, "%q\n", in.Module+"/internal/router/internal/controllers")
+	}
+	for _, name := range imports {
+		fmt.Fprintf(&src, "group%s %q\n", capitalized(name), in.Module+"/internal/router/"+name)
+	}
 	for _, r := range in.Routes {
-		if !r.Form && r.Only&route.Create != 0 {
+		if r.ControllerPackage == group && !r.Form && r.Only&route.Create != 0 {
 			fmt.Fprintf(&src, "\t%q\n", in.Module+"/app/models")
 			break
 		}
 	}
-	fmt.Fprintf(&src, `	%q
-	"github.com/tramhq/tram/app"
+	if local || slices.ContainsFunc(in.Routes, func(r route.Resource) bool { return r.Root }) {
+		fmt.Fprintf(&src, "%q\n", in.Module+"/routes")
+	}
+	src.WriteString(`	"github.com/tramhq/tram/app"
 	"github.com/tramhq/tram/db"
 )
 
@@ -90,9 +121,9 @@ func New(database *db.Database) http.Handler {
 }
 
 func draw(handle func(string, func(*app.Context) error)) {
-`, in.Module+"/routes")
+`)
 	var functions strings.Builder
-	var current string
+	var current, delegated string
 	for _, e := range endpoints(in.Routes) {
 		if e.action == "Redirect" {
 			fmt.Fprintf(&src, `handle("GET /{$}", func(ctx *app.Context) error {
@@ -102,6 +133,13 @@ func draw(handle func(string, func(*app.Context) error)) {
 			continue
 		}
 		r := e.resource
+		if r.ControllerPackage != group {
+			if delegated != r.Name {
+				fmt.Fprintf(&src, "group%s.Draw%s(handle)\n", capitalized(r.ControllerPackage), e.pattern)
+				delegated = r.Name
+			}
+			continue
+		}
 		if r.Name != current {
 			// Endpoints are grouped by resource. Its first pattern already
 			// has a unique Go name, even when controller names coincide.
@@ -109,8 +147,11 @@ func draw(handle func(string, func(*app.Context) error)) {
 				functions.WriteString("}\n")
 			}
 			current = r.Name
-			fmt.Fprintf(&src, "draw%s(handle)\n", e.pattern)
-			fmt.Fprintf(&functions, "\nfunc draw%s(handle func(string, func(*app.Context) error)) {\n", e.pattern)
+			if group != "" {
+				fmt.Fprintf(&functions, "\nvar _ = routes.ControllerPackages{}.%s\n", controllerField(r))
+			}
+			fmt.Fprintf(&src, "%s%s(handle)\n", prefix, e.pattern)
+			fmt.Fprintf(&functions, "\nfunc %s%s(handle func(string, func(*app.Context) error)) {\n", prefix, e.pattern)
 			fmt.Fprintf(&functions, "%s := new(%s)\n", controllerVar(r), controllerType(exported(r.Name)+"Controller"))
 		}
 		switch {
@@ -136,8 +177,20 @@ func draw(handle func(string, func(*app.Context) error)) {
 		}
 	}
 	src.WriteString("}\n")
-	functions.WriteString("}\n")
-	out[controllerAliases] = aliases.String()
+	if current != "" {
+		functions.WriteString("}\n")
+	}
+	if group != "" {
+		out[groupFile(group)] = src.String() + functions.String()
+		out[groupAliases(group)] = aliases.String()
+		return nil
+	}
+	if local {
+		out[controllerAliases] = aliases.String()
+	} else {
+		// Do not import the flat controller package once its last action moves.
+		out[controllerAliases] = "package controllers\n"
+	}
 	out["internal/router/router_gen.go"] = src.String() + functions.String()
 	return nil
 }

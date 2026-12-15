@@ -1,4 +1,4 @@
-package controllers
+package history
 
 import (
 	"database/sql"

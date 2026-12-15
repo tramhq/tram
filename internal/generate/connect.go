@@ -117,7 +117,14 @@ func matchesShow(sig string, params []string) bool {
 // All unrelated bytes stay as they were. No application package is loaded.
 func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	table := s.ParentKey + "s"
-	stem, err := controllerStem(plan.root.FS(), table)
+	var pkg string
+	for _, r := range routes {
+		if r.Name == table {
+			pkg = r.ControllerPackage
+			break
+		}
+	}
+	stem, err := controllerStem(plan.root.FS(), pkg, table)
 	if err != nil {
 		return err
 	}

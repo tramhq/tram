@@ -119,6 +119,10 @@ func (p pass) run(ctx context.Context, dir string, check bool) error {
 			return err
 		}
 	}
+	routers, err := obsoleteRouters(src, out)
+	if err != nil {
+		return err
+	}
 	obsolete := files{}
 	if err := p.views(in, out, obsolete); err != nil {
 		return err
@@ -131,9 +135,13 @@ func (p pass) run(ctx context.Context, dir string, check bool) error {
 		return err
 	}
 	if check {
+		maps.Copy(obsolete, routers)
 		return report(changes, obsolete)
 	}
 	if err := write(ctx, root, changes); err != nil {
+		return err
+	}
+	if err := removeRouters(ctx, root, routers); err != nil {
 		return err
 	}
 	return removeViews(ctx, root, obsolete)
@@ -289,6 +297,9 @@ func readGenerated(src fs.FS, name string) (string, error) {
 		return "", err
 	}
 	owned := strings.HasPrefix(old, header)
+	if _, pkg := groupDestination(name); pkg != "" {
+		owned = groupOutput(name, pkg, old)
+	}
 	if strings.HasPrefix(name, "app/views/") {
 		pkg := generatedViewPackage(name, old)
 		if pkg != "" && pkg != path.Base(path.Dir(name)) {
