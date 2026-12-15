@@ -7,20 +7,20 @@
 | First afternoon | [Start with `tram new`](README.md#quick-start) or [just Go](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Test the archive](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken) or [add citations](REFERENCE.md#add-citations-while-another-controller-is-broken) while another controller is broken, [share a source](REFERENCE.md#cite-one-source-from-two-posts), [upgrade an old story](REFERENCE.md#test-a-migration-with-existing-rows), [check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [try a new reply field](REFERENCE.md#check-a-new-reply-field), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [finish a reply on another copy](REFERENCE.md#finish-a-reply-on-another-server), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [switch editions](REFERENCE.md#switch-editions-with-a-warm-discussion), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
-| Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
+| Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Keep the notices](REFERENCE.md#keep-notices-when-the-writer-changes). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Check the schema on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect) and [interrupt a generated insert](REFERENCE.md#check-a-generated-create). [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/) or [regenerate a reply](internal/check/testdata/mysql/#regenerate-a-reply). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep notifications working when Rails hands off a write](#try-next). |
+| Next | [Check what a queue installation lets Tram migrate](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can an editor hear about every title correction while Rails and Go take turns writing? [Interrupt a correction](internal/check/testdata/rails/#give-a-title-correction-back-to-rails).
+Can installing a queue change which tables Tram will migrate? [Try a database that already has a table](db/target_test.go).
 
 ```sh
-go -C blog test -count=1 ./testdata/rails_editor
+go test -count=1 -run '^TestUntrackedTables$' ./db
 ```
 
-Expect one new revision and one history entry. Now stop each writer just after it commits. Can a surviving worker tell which changes still need a notice? Try using the history Rails already owns. Reject a design that loses a notice, reports a rolled-back edit or needs the old app to stay running after the move. Switch back with work pending, then finish the move.
+Expect both status and migration to refuse the target, even with an empty history table. Now leave only the migration records for jobs. Try the first scaffold in an app that began with jobs alone. Repeat after restoring another app’s tables without their history. Check what each command reports and what it actually writes. The first app needs its new table. The restore needs a warning before any change.
 
 ## Which app goes where
 
