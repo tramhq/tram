@@ -132,7 +132,11 @@ A writer saves a comment and a pending notification. A second writer gets the sa
 
 A passing test reproduces both cases of duplication. Then try inserting a unique receipt and checking the original submission on reuse. Require one comment with its original ID and one notification in **both** directions. Changing just the post or just the spelling must conflict. Another form can deliberately say the same thing.
 
-The test uses synthetic form numbers, plain text in the receipts and two small writers. The [blog](../../../../REFERENCE.md#retry-a-guest-reply) uses random IDs and hashes. These attempts run in order. The test does not use a Tram adapter, switch live HTTP traffic, send email or interrupt a commit.
+Now two Go transactions read before the original save. Once it commits, each tries to insert the same form number. Both get duplicate key error 1062. While both transactions stay open, expect `Café` to reuse the original and `Cafe` to conflict. Check that the comment ID and its pending notification survive.
+
+To see [why the read matters](../../../../DECISIONS.md#d198-read-one-receipt-during-two-mysql-retries), change only `compareReceipt` on a disposable copy. Drop `FOR SHARE` and the older snapshot misses the receipt. Replace it with `FOR UPDATE` and the read times out waiting for the other transaction (1205).
+
+The test uses synthetic form numbers, plain text in the receipts and two small writers. The [blog](../../../../REFERENCE.md#retry-a-guest-reply) uses random IDs and hashes. The Rails and Go handoffs run in sequence. Only the two Go retries overlap. The test does not use a Tram adapter, switch live HTTP traffic, send email or interrupt a commit.
 
 ## Read replies after a commenter leaves
 
