@@ -1,6 +1,7 @@
 package mysqltest
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -36,23 +37,58 @@ func wantError(t *testing.T, err error, number uint16) {
 	}
 }
 
+// Disconnect immediately before CREATE (empty statement) or after it succeeds.
+// Closing a sql.Conn alone can leave the server session idle in the pool.
+func interruptCreate(t *testing.T, db *sql.DB, create string) {
+	t.Helper()
+	db.SetMaxIdleConns(0)
+	defer db.SetMaxIdleConns(2)
+	conn, err := db.Conn(t.Context())
+	check(t, err)
+	defer conn.Close()
+	var id uint64
+	check(t, conn.QueryRowContext(t.Context(), `SELECT CONNECTION_ID()
+        FROM performance_schema.threads WHERE PROCESSLIST_ID=CONNECTION_ID()`).Scan(&id))
+	_, err = conn.ExecContext(t.Context(), "START TRANSACTION")
+	check(t, err)
+	if create != "" {
+		_, err = conn.ExecContext(t.Context(), create)
+		check(t, err)
+	}
+	check(t, conn.Close())
+
+	// Wait for MySQL to remove the original session before the editor continues.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	observer, err := db.Conn(ctx)
+	check(t, err)
+	defer observer.Close()
+	for {
+		var current uint64
+		var present bool
+		check(t, observer.QueryRowContext(ctx, `SELECT CONNECTION_ID(),
+            EXISTS(SELECT 1 FROM performance_schema.threads WHERE PROCESSLIST_ID=?)`, id).Scan(&current, &present))
+		if current == id {
+			t.Fatalf("reused migration session %d after Close", id)
+		}
+		if !present {
+			t.Logf("session %d confirmed migration session %d ended", current, id)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("migration session %d still visible after Close", id)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
 func migration(t *testing.T, db *sql.DB) {
 	const create = "CREATE TABLE notes (id BIGINT PRIMARY KEY, body TEXT NOT NULL)"
 	const claim = "INSERT INTO tram_migrations (version) VALUES (?)"
 	execSQL(t, db, "CREATE TABLE tram_migrations (version VARBINARY(255) PRIMARY KEY)")
 
-	// Lose the migration connection between CREATE and recording the version.
-	// No idle connections means Close disconnects rather than returning it to the pool.
-	db.SetMaxIdleConns(0)
-	conn, err := db.Conn(t.Context())
-	check(t, err)
-	defer conn.Close()
-	_, err = conn.ExecContext(t.Context(), "START TRANSACTION")
-	check(t, err)
-	_, err = conn.ExecContext(t.Context(), create)
-	check(t, err)
-	check(t, conn.Close())
-	db.SetMaxIdleConns(2)
+	interruptCreate(t, db, create)
 	snapshot := func() string {
 		var name, ddl string
 		check(t, db.QueryRow("SHOW CREATE TABLE notes").Scan(&name, &ddl))
@@ -64,7 +100,7 @@ func migration(t *testing.T, db *sql.DB) {
 		return ddl
 	}
 	interrupted := snapshot()
-	_, err = db.Exec(create)
+	_, err := db.Exec(create)
 	wantError(t, err, 1050)
 	execSQL(t, db, "DROP TABLE notes")
 	// A table made by another application presents the same evidence.
