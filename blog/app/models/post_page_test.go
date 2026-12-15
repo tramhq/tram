@@ -38,7 +38,7 @@ func TestPostPageRead(t *testing.T) {
 		t.Error("an empty account must not select public or ownerless posts")
 	}
 
-	check := func(ids []int64, read func(int64) (models.PostPage, error)) {
+	check := func(ids []int64, read func(int64) (models.PostPage, error), limit int, extra ...string) {
 		t.Helper()
 		slices.Reverse(ids)
 		var before int64
@@ -47,7 +47,7 @@ func TestPostPageRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := ctx.SummaryCount(t), min(21, len(ids)); got != want {
+			if got, want := ctx.SummaryCount(t, extra...), min(limit, len(ids)); got != want {
 				t.Fatalf("before %d: database returned %d rows, want %d", before, got, want)
 			}
 			n := min(20, len(ids))
@@ -71,8 +71,8 @@ func TestPostPageRead(t *testing.T) {
 	}
 	check(all, func(before int64) (models.PostPage, error) {
 		return models.Posts().IndexPage(ctx, models.PostFilter{Before: before})
-	})
+	}, 21)
 	check(mine, func(before int64) (models.PostPage, error) {
 		return models.Posts().AuthorPage(ctx, owner, models.PostFilter{Before: before})
-	})
+	}, 20, "total", "reply_count", "excerpt")
 }

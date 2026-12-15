@@ -1072,14 +1072,31 @@ Search for part of a title, such as [50%](http://127.0.0.1:3000/posts?q=50%25). 
 
 The [index](blog/app/views/posts/index.html) shows 20 matching titles at a time. **Older posts** starts below the last visible ID. A newer publication cannot push that post onto the next page. **Latest posts**, **All posts** and **My posts** keep the search and start over. **Clear search** removes it.
 
-The [controller](blog/app/controllers/posts.go) reads the search and page boundary with `ctx.Query()`. It accepts at most one `q` and one positive `before`. The [author controller](blog/app/controllers/my_posts.go) takes the account from the session. Both pass a [filter](blog/app/models/post_page.go) to the same query.
+The [controller](blog/app/controllers/posts.go) reads the search and page boundary with `ctx.Query()`. It accepts at most one `q` and one positive `before`. The [author controller](blog/app/controllers/my_posts.go) takes the account from the session. Both use the same [filters and page boundary](blog/app/models/post_page.go).
 
 ```go
 filter := models.PostFilter{TitleContains: "50%", Before: before}
 page, err := models.Posts().AuthorPage(ctx, session.ID, filter)
 ```
 
-Use `models.PostFilter{}` for the first page without a search. A nonzero `page.NextBefore` gives the next boundary. The query returns IDs, titles and creation times. A [migration](blog/db/migrate/2026121104_index_posts_by_author.go) adds the index with `m.AddIndex("posts", "author_id", "id")`. Plan a migration window on a busy site. [D74](DECISIONS.md#d74-find-one-authors-posts-by-account-and-position) records the read and write costs. A [title fragment](DECISIONS.md#d96-find-a-post-by-part-of-its-title) can still require scanning many titles.
+Use `models.PostFilter{}` for the first page without a search. A nonzero `page.NextBefore` gives the next boundary. Both pages return IDs, titles and creation times. Only [the author’s list](#check-a-busy-discussion-on-my-posts) also reads replies. A [migration](blog/db/migrate/2026121104_index_posts_by_author.go) adds the index with `m.AddIndex("posts", "author_id", "id")`. Plan a migration window on a busy site. [D74](DECISIONS.md#d74-find-one-authors-posts-by-account-and-position) records the read and write costs. A [title fragment](DECISIONS.md#d96-find-a-post-by-part-of-its-title) can still require scanning many titles.
+
+### Check a busy discussion on My posts
+
+On **My posts** each story shows a count and the [last reply](#check-the-work-behind-25-replies) by ID, even if its date is earlier. At 1,000 the count is exact. At 1,001 expect **Over 1,000 replies**. Choose **View total replies** for the [exact total](#count-a-quiet-story-after-five-busy-reads). Add a distinctive reply and reload. The preview should change even if the count label stays the same. It uses the first 80 Unicode code points, folding whitespace. Open the story if that whole stretch is blank.
+
+Run on SQLite and again with a [dedicated PostgreSQL test database](#checks).
+
+```sh
+go -C blog test -count=1 ./app/controllers -run '^Test(MyDiscussions|ReplyCountBoundary)$'
+go -C blog test -count=1 -v ./app/models -run '^TestAuthorDiscussionsRead$' -reply-skew
+```
+
+Expect two SQL calls including the session. [One statement](blog/app/models/discussions.go) considers 21 stories for the link. For at most 20 stories it counts up to 1,001 matches and reads the last reply separately.
+
+[The second command](blog/app/models/discussions_test.go) starts with 100,000 replies on one story. Expect at most 512 PostgreSQL shared block accesses per page here. With [statistics](https://www.postgresql.org/docs/18/monitoring-stats.html) on, look for zero reply entries on pages that omit the busy story and up to 1,002 on the older page. Then 20 stories get 10,000 replies each, in turn. Expect at most 20,040 entries across those stories. They can span [many more blocks](DECISIONS.md#d231-choose-a-discussion-on-my-posts).
+
+The test counts rows in sequential scans and entries in the paired index. It misses other indexes. SQLite shows the plan. Remove just the count limit in a disposable copy. The labels should stay the same and the PostgreSQL test should fail.
 
 ### Save a post for later
 

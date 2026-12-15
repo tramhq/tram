@@ -1,7 +1,6 @@
 package models
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 
@@ -12,6 +11,7 @@ import (
 type PostSummary = published.Summary
 
 type PostPage struct {
+	Replies    map[int64]ReplySummary // Only AuthorPage loads replies.
 	Posts      []PostSummary
 	NextBefore int64 // Zero on the last page.
 }
@@ -26,13 +26,6 @@ func (PostQuery) IndexPage(ctx db.Context, filter PostFilter) (PostPage, error) 
 	return postList{}.page(ctx, filter)
 }
 
-func (PostQuery) AuthorPage(ctx db.Context, accountID string, filter PostFilter) (PostPage, error) {
-	if accountID == "" {
-		return PostPage{}, errors.New("an author page requires an account")
-	}
-	return postList{authorID: accountID}.page(ctx, filter)
-}
-
 func (PostQuery) SavedPage(ctx db.Context, readerID string, filter PostFilter) (PostPage, error) {
 	if err := (BookmarkParams{ReaderID: readerID}).Validate(); err != nil {
 		return PostPage{}, err
@@ -45,8 +38,9 @@ type postList struct {
 	readerID string
 }
 
-func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
-	const size = 20
+const postPageSize = 20
+
+func (list postList) candidates(filter PostFilter) (string, []any) {
 	query := published.SelectSummaries
 	var args []any
 	bind := func(value any) string {
@@ -91,7 +85,12 @@ func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
 	if len(filters) > 0 {
 		query += " WHERE " + strings.Join(filters, " AND ")
 	}
-	query += " ORDER BY " + order + " LIMIT " + strconv.Itoa(size+1)
+	query += " ORDER BY " + order + " LIMIT " + strconv.Itoa(postPageSize+1)
+	return query, args
+}
+
+func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
+	query, args := list.candidates(filter)
 	rows, err := ctx.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return PostPage{}, err
@@ -100,7 +99,7 @@ func (list postList) page(ctx db.Context, filter PostFilter) (PostPage, error) {
 	var page PostPage
 	var before int64
 	for rows.Next() {
-		if len(page.Posts) == size {
+		if len(page.Posts) == postPageSize {
 			page.NextBefore = before
 			break
 		}
