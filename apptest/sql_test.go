@@ -411,3 +411,60 @@ func TestCountWarmStatementAcrossTransactions(t *testing.T) {
 		}
 	}
 }
+
+func TestNewDatabaseWithSQLCounts(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	install := func(ctx context.Context, d *db.Database) ([]string, error) {
+		_, err := d.ExecContext(ctx, "CREATE TABLE counts_test (value INTEGER)")
+		return []string{"counts_test"}, err
+	}
+	d, count := NewDatabaseWithSQLCounts(t, install)
+	other, elsewhere := NewDatabaseWithSQLCounts(t)
+	got := count(func() {
+		if n := elsewhere(func() {
+			var one int
+			if err := other.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
+				t.Fatal("second database query failed")
+			}
+		}); n != 1 {
+			t.Fatalf("second pool counted %d calls", n)
+		}
+		tr, err := app.BeginTx(ctx, d, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tr.Rollback()
+		if _, err = tr.Tx().DB().ExecContext(ctx, "INSERT INTO counts_test VALUES (7)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		var saved int
+		if err := d.QueryRowContext(ctx, "SELECT value FROM counts_test").Scan(&saved); err != nil || saved != 7 {
+			t.Fatal("missing committed value")
+		}
+	})
+	if got != 2 {
+		t.Fatalf("counted %d calls, want insert and read", got)
+	}
+	if got := count(func() {}); got != 0 {
+		t.Fatalf("empty block counted %d calls", got)
+	}
+}
+
+func TestCountRejectsReplacedDatabase(t *testing.T) {
+	t.Parallel()
+	d, c := countedDatabase(t, nil)
+	other := NewDatabase(t)
+	original := d.DB
+	defer func() { d.DB = original }()
+	const message = "use the original test database to count SQL calls"
+	wantFailure(t, message, func() {
+		c.count(captureFailure{t}, d, func() { d.DB = other.DB }, message)
+	})
+	wantFailure(t, message, func() {
+		c.count(captureFailure{t}, d, func() { t.Error("ran with another pool") }, message)
+	})
+}

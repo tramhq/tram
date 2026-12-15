@@ -1753,6 +1753,36 @@ Use the same database and cache settings when comparing sizes. Keep other work o
 
 Use `apptest.New(t)` unless you need the counter. Only the counted session wraps the driver connection, which changes what `sql.Conn.Raw` receives. After upgrading [regenerate](#upgrade-an-installed-app) to get the new helper. See [D149](DECISIONS.md#d149-count-sql-calls-for-the-whole-request).
 
+### Count calls in a model transaction
+
+A reader wants to change tonight’s reading order while **Saved posts** still lists the newest saves first. [Move one story](blog/testdata/readingorder/order.go) and check the work before wiring a button. Import `github.com/tramhq/tram/apptest` and the app’s migrations as in [the model test](blog/testdata/readingorder/order_test.go).
+
+```go
+d, count := apptest.NewDatabaseWithSQLCounts(t)
+```
+
+Use `d` as you would [an ordinary test database](#test-a-migration-with-existing-rows). After setting up the saves, count just the move.
+
+```go
+tr, err := app.BeginTx(t.Context(), d, nil)
+if err != nil {
+	t.Fatal(err)
+}
+defer tr.Rollback()
+var changed int64
+calls := count(func() {
+	changed, err = MoveBefore(tr.Tx(), reader, moving, target)
+})
+```
+
+Check the error, the calls and the changed rows. Commit and read back the list. Try rollback too. The counter covers driver calls on that pool, even from other goroutines. Keep other work off it. As with [a page](#count-sql-calls-on-a-page), it omits transaction setup, commit and rollback.
+
+```sh
+go -C blog test -count=1 -v ./testdata/readingorder
+```
+
+On SQLite and PostgreSQL expect three calls to move up one place and two saves changed. Moving the last story to the front of 200 still takes three calls. **All 200 saves change.** An immediate repeat changes none. Add a query inside the measured block and expect the call check to fail. The upgrade test keeps the original page boundary after a move, removal and re-save and refuses a stale move. The extra column lives only in this test. [D229](DECISIONS.md#d229-count-the-calls-in-a-model-transaction) explains the cost and limits.
+
 ### Check a private list as other accounts grow
 
 With `TRAM_TEST_POSTGRES_URL` unset, run this from the repo root for SQLite. Then set it to a [dedicated PostgreSQL test database](#checks) and run it again.
@@ -2606,7 +2636,7 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 
 | Name | What it checks |
 | --- | --- |
-| `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. Rehearses both restores and runs `queued` below. |
+| `test` | Checks the submitted blog with `generate --check`, then runs both modules, including [controller tests](blog/app/controllers/), [reading order](#count-calls-in-a-model-transaction), migration rollback and upgrades, generation from deleted outputs, view compiler diagnostics and package boundaries. Rehearses both restores and runs `queued` below. |
 | `d3` | Confirms a stale field breaks compilation, then introduces a syntax error. Detects a stale view without touching it. Checks failed migration, deleted outputs, byte-for-byte regeneration, recovery from a broken view, a no-op migration, a working build and a failing app test through the CLI. [Both migration commands](internal/check/refusal.go) must leave an untracked app table, its row and the generated files untouched. |
 | `cgo` | Builds with cgo disabled, checks the executable metadata and exercises migration, forms and both discussion views from the standalone binary. On Linux it [stops the server during a reply](internal/check/shutdown.go) and checks the saved reply after restart. |
 | `devloop` | Times five controller saves through the changed HTTP response. Every Linux sample must be under one second. For a slow controller or view edit, [read the build breakdown](DECISIONS.md#account-for-time-after-linking). |

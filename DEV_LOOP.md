@@ -2628,6 +2628,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [What a form offers](DECISIONS.md#d226-test-what-the-button-sends) | 519 / 533 | 603 / 608 | 552 / 565 | 622 / 636 | 444 / 453 | 453 / 453 | 4.764 s |
 | [A missing post](DECISIONS.md#d227-give-a-reader-a-way-back) | 535 / 556 | 613 / 619 | 561 / 566 | 626 / 629 | 455 / 461 | 456 / 459 | 4.872 s |
 | [The installed starter](DECISIONS.md#d228-test-the-starter-from-this-checkout) | 531 / 545 | 607 / 611 | 559 / 601 | 628 / 634 | 448 / 455 | 447 / 459 | 3.772 s |
+| [Changing reading order](DECISIONS.md#d229-count-the-calls-in-a-model-transaction) | 559 / 594 | 621 / 642 | 562 / 611 | 623 / 643 | 455 / 496 | 469 / 496 | 5.079 s |
 
 From [the installed starter](DECISIONS.md#d228-test-the-starter-from-this-checkout) onward, the benchmark installs a private copy from the checkout before starting the timer. The installation for that row took 375 ms with a warm build cache. The two earlier runs that missed a broken starter, 8.104 s and 3.962 s to a reply, both used the wrong executable. Neither measures the changed starter.
 
