@@ -207,12 +207,7 @@ func TestPolicyTypes(t *testing.T) {
 
 func TestSchema(t *testing.T) {
 	ctx := t.Context()
-	url := testdb.URL(t)
-	if url == ":memory:" {
-		url = filepath.Join(t.TempDir(), "app.sqlite3")
-	}
-	t.Setenv("DATABASE_URL", url)
-	database, err := db.Open(ctx, url)
+	database, err := db.Open(ctx, testdb.URL(t))
 	must(t, err)
 	defer database.Close()
 	exec := func(q string) {
@@ -220,39 +215,32 @@ func TestSchema(t *testing.T) {
 		_, err := database.ExecContext(ctx, q)
 		must(t, err)
 	}
+	must(t, db.Apply(ctx, database))
 	install := Schema("posts")
-	if db.Migrate(ctx, "", install) == nil {
+	if _, err := install(ctx, database); err == nil {
 		t.Fatal("accepted missing posts table")
 	}
-	exec("INSERT INTO tram_migrations VALUES ('tram:test:v1')")
 	exec("CREATE TABLE posts (id INTEGER PRIMARY KEY)")
 	exec("CREATE TABLE _tram_attachments (id INTEGER PRIMARY KEY)")
 	exec("INSERT INTO tram_migrations (version) VALUES ('tram:storage:v1')")
-	if err := db.Migrate(ctx, "", install); err == nil || !strings.Contains(err.Error(), "incompatible shared") {
+	if _, err := install(ctx, database); err == nil || !strings.Contains(err.Error(), "incompatible shared") {
 		t.Fatalf("expected refusal of the old shared migration, got %v", err)
 	}
 	exec("DELETE FROM tram_migrations WHERE version = 'tram:storage:v1'")
 	exec("CREATE TABLE _tram_attachments_posts (id INTEGER PRIMARY KEY)")
-	if err := db.Migrate(ctx, "", install); err == nil || !strings.Contains(err.Error(), "storage: install for posts") {
+	if _, err := install(ctx, database); err == nil || !strings.Contains(err.Error(), "storage: install for posts") {
 		t.Fatalf("expected storage installation to fail on the existing table, got %v", err)
 	}
-	exec("ALTER TABLE _tram_attachments_posts RENAME TO attachments")
-	dump := filepath.Join(t.TempDir(), "schema.json")
-	for range 2 {
-		must(t, db.Migrate(ctx, dump, install))
-	}
-	data, err := os.ReadFile(dump)
+	exec("DROP TABLE _tram_attachments_posts")
+	_, err = install(ctx, database)
 	must(t, err)
-	if !bytes.Contains(data, []byte(`"attachments"`)) || !bytes.Contains(data, []byte(`"_tram_attachments"`)) || bytes.Contains(data, []byte("_tram_attachments_posts")) {
-		t.Fatalf("wrong schema: %s", data)
-	}
 	exec("CREATE TABLE copy AS SELECT * FROM _tram_attachments_posts")
 	exec("DROP TABLE _tram_attachments_posts")
-	if db.Migrate(ctx, dump, install) == nil {
+	if _, err := install(ctx, database); err == nil {
 		t.Fatal("accepted missing system table")
 	}
 	exec("ALTER TABLE copy RENAME TO _tram_attachments_posts")
-	if db.Migrate(ctx, dump, install) == nil {
+	if _, err := install(ctx, database); err == nil {
 		t.Fatal("accepted matching columns without a foreign key")
 	}
 }

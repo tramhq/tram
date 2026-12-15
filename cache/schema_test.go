@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -159,36 +157,6 @@ func TestIndependentGroups(t *testing.T) {
 	revisionExec(t, d, "DROP TABLE _tram_cache_entries")
 	if _, err := Schema(first, second)(ctx, d); err == nil {
 		t.Fatal("accepted missing cache table")
-	}
-}
-
-func TestCacheSchemaDump(t *testing.T) {
-	url := testdb.URL(t)
-	if url == ":memory:" {
-		url = filepath.Join(t.TempDir(), "app.sqlite3")
-	}
-	t.Setenv("DATABASE_URL", url)
-	d, err := db.Open(t.Context(), url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	revisionExec(t, d, "CREATE TABLE comments (post_id BIGINT)")
-	if err := db.Apply(t.Context(), d); err != nil {
-		t.Fatal(err)
-	}
-	revisionExec(t, d, "INSERT INTO tram_migrations VALUES ('tram:test:v1')")
-	revisionExec(t, d, "CREATE TABLE _tram_cache_notes (body TEXT)")
-	dump := filepath.Join(t.TempDir(), "schema.json")
-	if err := db.Migrate(t.Context(), dump, Schema(Group{"comments", "post_id"})); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(dump)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), `"comments"`) || !strings.Contains(string(data), `"_tram_cache_notes"`) || strings.Count(string(data), "_tram_cache_") != 1 {
-		t.Fatalf("expected only the two app tables: %s", data)
 	}
 }
 

@@ -12,8 +12,12 @@ import (
 // tracker. Custom constraints can still reject an insert.
 // SQLite reserves sqlite_ for its internal objects, including sqlite_sequence.
 const sqliteTarget = `
-SELECT EXISTS (SELECT 1 FROM main.sqlite_schema
-               WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name <> 'tram_migrations'),
+WITH tables AS (
+    SELECT name FROM main.sqlite_schema
+    WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name <> 'tram_migrations'
+)
+SELECT EXISTS (SELECT 1 FROM tables),
+       EXISTS (SELECT 1 FROM tables WHERE name NOT GLOB '_*'),
        EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type <> 'trigger' AND name = 'tram_migrations' COLLATE NOCASE),
        EXISTS (SELECT 1 FROM main.sqlite_schema WHERE name = 'tram_migrations' AND type = 'table')
          AND (SELECT count(*) FROM pragma_table_xinfo('tram_migrations')) = 1
@@ -39,8 +43,11 @@ WITH local AS (
     SELECT c.* FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = current_schema()
+), tables AS (
+    SELECT relname FROM local WHERE relkind IN ('r','p','f') AND relname <> 'tram_migrations'
 )
-SELECT EXISTS (SELECT FROM local WHERE relkind IN ('r','p','f') AND relname <> 'tram_migrations'),
+SELECT EXISTS (SELECT FROM tables),
+       EXISTS (SELECT FROM tables WHERE left(relname, 1) <> '_'),
        EXISTS (SELECT FROM local WHERE relname = 'tram_migrations'),
        EXISTS (SELECT FROM local t
                JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = 1
@@ -58,6 +65,7 @@ const recovery = ". Use a dedicated empty database or schema, or restore the rea
 
 var ambiguousTarget = errors.New("ambiguous PostgreSQL migration target. Set search_path to one application schema before migrating, using an empty schema for a new app.")
 var untrackedTables = errors.New("existing tables have no Tram migration history" + recovery)
+var frameworkOnly = errors.New("existing tables require app migration history, but only framework migrations are recorded" + recovery)
 var missingMigration = errors.New("this build lacks an applied migration. Check DATABASE_URL and retry with an app build that includes all applied migrations.")
 var invalidHistory = errors.New("invalid Tram migration history" + recovery)
 var customHistory = errors.New("tram_migrations has a custom trigger or rule. Verify the schema and migration history against a trusted backup. Retry without custom triggers or rules on tram_migrations.")
@@ -89,7 +97,7 @@ func checkHistoryTriggers(ctx context.Context, d Executor, postgres bool) error 
 }
 
 type targetTables struct {
-	tables, tracker, valid bool
+	tables, ordinary, tracker, valid bool
 }
 
 func inspectTarget(ctx context.Context, d Executor, postgres bool) (targetTables, error) {
@@ -112,7 +120,7 @@ func inspectTarget(ctx context.Context, d Executor, postgres bool) (targetTables
 		query = postgresTarget
 	}
 	var found targetTables
-	if err := d.QueryRowContext(ctx, query).Scan(&found.tables, &found.tracker, &found.valid); err != nil {
+	if err := d.QueryRowContext(ctx, query).Scan(&found.tables, &found.ordinary, &found.tracker, &found.valid); err != nil {
 		return targetTables{}, err
 	}
 	return found, nil
@@ -141,14 +149,29 @@ func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]boo
 			applied[step.version] = false
 		}
 		recorded, err := hasHistory(ctx, d, applied)
-		if err != nil || recorded {
-			return applied, err
+		if err != nil {
+			return nil, err
+		}
+		if recorded {
+			if found.ordinary && !hasAppVersion(applied) {
+				return nil, frameworkOnly
+			}
+			return applied, nil
 		}
 	}
 	if tables {
 		return nil, untrackedTables
 	}
 	return nil, nil
+}
+
+func hasAppVersion(applied map[string]bool) bool {
+	for version, recorded := range applied {
+		if recorded && !strings.HasPrefix(version, "tram:") {
+			return true
+		}
+	}
+	return false
 }
 
 func hasHistory(ctx context.Context, d Executor, applied map[string]bool) (bool, error) {

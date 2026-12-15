@@ -34,7 +34,8 @@ func RegisteredMigrationVersions() ([]string, error) {
 // OpenReader, SQLite may create WAL side files. Run in a separate process
 // from SQLite writers and keep paths and schema stable during inspection.
 // PostgreSQL needs access to the target schema and SELECT on tram_migrations
-// if present. The result describes recorded versions only.
+// if present. It applies the same target history checks as [Migrate].
+// The result describes recorded versions only.
 func MigrationStatus(ctx context.Context) ([]MigrationVersion, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -93,7 +94,7 @@ func statusError(ctx context.Context, err error) error {
 		return ctx.Err()
 	}
 	switch err {
-	case customHistory, invalidHistory, ambiguousTarget, untrackedTables, missingMigration:
+	case customHistory, invalidHistory, ambiguousTarget, untrackedTables, frameworkOnly, missingMigration:
 		return err
 	}
 	return errors.New("cannot read migration history. Check DATABASE_URL and read permissions")
