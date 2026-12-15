@@ -157,6 +157,48 @@ Reject an order with a blank description. Start typing a correction. Find the fi
 
 From a framework checkout run `go test -count=1 ./internal/project -run '^TestInvoiceWorkflow$'` on [both databases](#checks). The [test](internal/project/invoice_test.go) reads the installed example, checks both owners and requires one query with `LIMIT 21` for each invoice page. The history UI belongs to the shop.
 
+### Add payments after paging invoices
+
+Start from [the billing app](#scaffold-an-invoice). On the account page show just the 20 invoices with the highest IDs. Leave the full list available at the **Invoices** link. Copy the `Page` example from `go doc github.com/tramhq/tram/db.Collect` to `app/models/invoice_page.go` and add
+
+```go
+type InvoicePage struct {
+    Items []Invoice
+}
+```
+
+In `app/controllers/accounts.go`, replace the `record.Invoices().All(ctx)` assignment and its error check with
+
+```go
+items, _, err := record.Invoices().Page(ctx, 0)
+if err != nil {
+    return err
+}
+invoices := models.InvoicePage{Items: items}
+```
+
+Keep `accounts.Show(record, invoices)`. In `app/views/accounts/show.html`, change the first line and the call that renders the form. Keep the rest of the file.
+
+```html
+{{ view Show(record models.Account, invoices models.InvoicePage) }}
+```
+
+```html
+{{ render invoiceList(record, invoices.Items) }}
+```
+
+Now add another collection. Use sample data. Like the other scaffolds, the new form is public.
+
+```sh
+go tool tram generate scaffold Payment account:references amount_cents:integer
+go tool tram db:migrate
+go tool tram test
+```
+
+Expect `payments []models.Payment` after `invoices models.InvoicePage`. The scaffold can keep the original slice or an exported name like `models.InvoicePage` for each existing collection. Preserve the parent type, argument names, order and spacing. Keep the final call that passes those arguments to the view. Review the diff and update any other callers of `accounts.Show`. If an earlier tool still expects `invoices []models.Invoice`, [upgrade the app](#upgrade-an-installed-app) and keep the page type.
+
+The [workflow test](internal/project/invoice_test.go) does this with an unfinished controller. It checks that the account shows the payment and the latest 20 invoices. The oldest invoice remains on the full list. [Paging the separate list and keeping a saved invoice in view](DECISIONS.md#d197-add-payments-after-paging-invoices) take additional app code.
+
 ### Find a scaffold that Go skipped
 
 In a new app try `go tool tram generate scaffold BookingWindow title:string`. The URL is `/booking_windows`. The controller is `app/controllers/booking-windows.go`. Go treats a final `_windows.go` as a build constraint, so Tram uses a hyphen there. Ordinary names like `app/models/booking_window.go` stay the same. [The starter test](cmd/tram/main_test.go) adds a nested resource and checks both builds.

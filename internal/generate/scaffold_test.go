@@ -170,6 +170,53 @@ func TestSeveralChildren(t *testing.T) {
 			t.Errorf("%s: missing %q in %s", name, fragment, files[name])
 		}
 	}
+	// A third child must preserve the first child's page and the second's slice.
+	const show = "app/views/blog_posts/show.html"
+	const controller = "app/controllers/blog_posts.go"
+	addLink := func() error {
+		_, err := Scaffold(t.Context(), dir, "Link", []string{"blog_post:references", "body:text"}, noRegistrations)
+		return err
+	}
+	write := func(path, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(src), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const params = "record models.BlogPost, reviews models.ReviewPage, notes []models.Note"
+	page := strings.Replace(files[show], "reviews []models.Review", "reviews models.ReviewPage", 1)
+	page = strings.ReplaceAll(page+"<aside>Keep me</aside>\n", "\n", "\r\n")
+	for _, changed := range []string{
+		"record models.Other, reviews models.ReviewPage, notes []models.Note",
+		"record models.BlogPost, notes []models.Note, reviews models.ReviewPage",
+		"record models.BlogPost, reviews models.ReviewPage",
+		params + ", more bool",
+		strings.Replace(params, "reviews ", "items ", 1),
+		strings.Replace(params, "ReviewPage", "ReviewPage)", 1),
+		strings.Replace(params, "ReviewPage", "private", 1),
+		strings.Replace(params, "[]models.Note", "...models.Note", 1),
+		strings.Replace(params, "[]models.Note", "[]models.Review", 1),
+	} {
+		write(show, strings.Replace(page, params, changed, 1))
+		before := seedSnapshot(t, dir)
+		if err := addLink(); err == nil || !strings.Contains(err.Error(), "exported type from models") || !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatalf("expected untouched app for %q, got %v", changed, err)
+		}
+	}
+	write(show, page)
+	write(controller, strings.Replace(files[controller], "Show(record, reviews, notes)", "Show(record, notes, reviews)", 1))
+	before := seedSnapshot(t, dir)
+	if err := addLink(); err == nil || !strings.Contains(err.Error(), controller) || !maps.Equal(before, seedSnapshot(t, dir)) {
+		t.Fatalf("expected untouched custom action, got %v", err)
+	}
+	write(controller, files[controller])
+	if err := addLink(); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(page, params, params+", links []models.Link", 1)
+	if !strings.HasPrefix(seedSnapshot(t, dir)[show], want) {
+		t.Fatal("adding a third child changed the existing view")
+	}
 }
 
 func TestParentFormCachePolicy(t *testing.T) {
