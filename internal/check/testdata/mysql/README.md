@@ -170,6 +170,25 @@ To see [why the read matters](../../../../DECISIONS.md#d198-read-one-receipt-dur
 
 The test uses synthetic form numbers, plain text in the receipts and two small writers. The [blog](../../../../REFERENCE.md#retry-a-guest-reply) uses random IDs and hashes. The Rails and Go handoffs run in sequence. Only the two Go retries overlap. The test does not use a Tram adapter, switch live HTTP traffic, send email or interrupt a commit.
 
+## Move just the approved replies
+
+Use the [disposable server](#interrupt-a-migration-and-save-a-reply) for the [correction](move_test.go). No Rails installation is needed.
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestMoveReplies$' .
+```
+
+Two imported replies belong on story 2. A guest on story 1 wrote the same text between them. Another editor changes the last import from `Cafe` to `CAFÉ` without changing either date. Watch two checks miss that edit in the same transaction.
+
+* At repeatable read, a plain lookup of the second reply still sees the old body.
+* An update matches every original field and moves the changed reply. The column’s [collation](https://dev.mysql.com/doc/refman/8.4/en/charset-collation-names.html) ignores case and accents.
+
+After updating each imported ID on the original story, require one affected row and read the reply back in that transaction. [InnoDB sees its own writes](https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html). Go sees the new spelling, so the move rolls back. Approve the edit, retry the move and replay the guest’s submission. Expect one move receipt and one notice for the guest, whose reply stayed on story 1. The move changes neither timestamp. If either date changes automatically, revisit the comparison.
+
+**Make it fail.** In a disposable copy, remove the read after the update and its comparison. The first move can now commit the edited reply. Expect `unapproved edit was moved`.
+
+Use the [blog check](../../../../REFERENCE.md#move-an-imported-discussion) for SQLite and PostgreSQL. This is a small InnoDB comparison. It does not run the blog or establish support for MySQL or Aurora MySQL.
+
 ## Read replies after a commenter leaves
 
 Use the [MySQL and Ruby setup](#read-a-rails-post-during-two-corrections). Run from the repository root
