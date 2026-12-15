@@ -2883,3 +2883,19 @@ In the [reference blog](blog/), run each command once to warm it, then seven tim
 | `--help` | 131.7 | 131.7 | 2.6 |
 
 The installed command answers help itself. For the other two commands it asks Go to run the app’s tool. [Looking up the tool again](DECISIONS.md#start-without-a-checkout) previously more than doubled the time to list routes. These runs cover warm startup, separate from an install or a live edit.
+
+## Embedding the Journal icons
+
+On `fb79f42` with WSL2, Go 1.27.5 and SQLite, run `go run ./internal/check devloop viewloop watchloop`. Each pair gives the median and worst time in milliseconds over five saves.
+
+| Run | Controller | View |
+| --- | ---: | ---: |
+| Direct | 568 / 973 | 678 / 722 |
+| Live | 617 / 643 | 678 / 1,152 |
+| Separate `watchtrace` | 578 / 611 | 668 / 693 |
+| Unchanged `watchloop` repeat | 562 / 631 | 653 / 906 |
+| New app in `benchmark` | 461 / 484 | 464 / 488 |
+
+The first live view save by rename missed one second. Generation took 3 ms, the Go command took 1,109 ms and startup took 8 ms. The [separate trace](DECISIONS.md#trace-a-running-build) and unchanged repeat did not reproduce the delay. The empty-directory benchmark took 4.903 s to save a reply in Chrome.
+
+The [Journal icons](blog/icons.go) are embedded at build time. Restart `tram dev` after changing only an SVG or PNG.
