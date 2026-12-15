@@ -524,6 +524,20 @@ DATABASE_URL=mysql2://localhost/tram_demo go -C blog tool tram db:status
 
 Expect a nonzero exit and the MySQL message without the address. Check with the version your app uses. An older build can report a SQLite path problem instead.
 
+### Keep the same startup options on reconnect
+
+Two editions can have different stories with the same ID. [`db.Open`](db/db.go) reads PostgreSQL connection settings such as `PGOPTIONS` when it opens a pool. Changing a default inside the running process used to affect the next connection added to that same pool. Name the intended schema explicitly in the database URL, for example `?search_path=morning`. Confirm the schema and a known record before directing traffic there.
+
+**Changing settings.** Open a new pool with the new settings. Check a real read through it, move the callers and close the old pool after outstanding work finishes. A restart with the new configuration also opens a new pool. Changing a variable in a separate shell leaves a running process alone. Server routing, later session changes and the freshness of a read still need [their own checks](#read-a-story-while-replies-wait).
+
+From the repository root, with [a dedicated PostgreSQL test database](#checks) and direct sessions, run
+
+```sh
+go test -count=1 -v ./apptest -run '^TestPostgresPoolDestination$'
+```
+
+The [test](apptest/pool_test.go) opens an extra connection while the first is busy, then replaces both. Each read of story 1 should return “Morning”. Change the default and open a new pool to see “Evening”. The URL that explicitly selects the first schema still returns “Morning”. Without PostgreSQL the test skips. For SQLite, run `go test -count=1 ./apptest -run '^TestSQLitePoolReconnect$'` to check the app’s registered function and connection limit after reconnecting.
+
 ### Select the right SQLite file
 
 Use an ordinary filename in an existing directory. Check the resolved path and a known record on a disposable copy first. For a new database, only the final file can be missing. The [reader](db/reader.go) requires an existing regular file. The writer can create a file. Both reject a dangling final link and nonregular files.
@@ -1134,6 +1148,14 @@ Try SQLite first, then [a dedicated PostgreSQL database](#checks) with direct co
 Both runs take a sample with the job still paused and the submission in flight. Expect a redirect, both story changes, a visible reply, its receipt and one pending notification. The handler reports the time for two updates. The handler starts after the worker claims the job and ends before commit. Its return value cannot tell you how the transaction ended.
 
 **Try to fool the check.** In the job, make the second update directly through `tx.DB().ExecContext` using the same SQL and argument, bypassing `update`. The stored changes should pass inspection. The missing observation should fail the check. Restore the call and run again. This tests those two operations. An extra query outside that rule would need its own evidence. See [what a driver can observe](DECISIONS.md#d194-find-out-why-a-reply-is-waiting).
+
+**Check a statement the app prepares at startup.** Run these [tests](apptest/sql_test.go) on each database.
+
+```sh
+go test -count=1 ./apptest -run '^Test(CountWarmStatementAcrossTransactions|SQLCallsInTransactions|SQLCallsByRequest)$'
+```
+
+Expect two update attempts on commit and two on rollback. Check both fields inside the transaction and again on the pool. Only the first pair should remain. Keep the other two tests in the run. Counting a direct update twice can [hide a missed prepared update](DECISIONS.md#observe-a-transaction-in-progress).
 
 ### Start a fourth copy while replies wait
 

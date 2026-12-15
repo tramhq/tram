@@ -2,7 +2,6 @@ package apptest
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"sync/atomic"
@@ -10,30 +9,14 @@ import (
 
 // Wrap the pinned drivers below database/sql so cache and transaction code
 // still see the original *sql.DB and *sql.Tx. Do not register a global driver.
+func (c *sqlCounter) wrap(connector driver.Connector) driver.Connector {
+	return &countConnector{connector, &c.total}
+}
+
 type countConnector struct {
-	driver driver.Driver
-	name   string
-	total  *atomic.Int64
+	driver.Connector
+	total *atomic.Int64
 }
-
-func (c *countConnector) open(driverName, name string) (*sql.DB, error) {
-	// Get the registered driver without opening a connection. In particular,
-	// the registered SQLite driver may have app-defined functions.
-	pool, err := sql.Open(driverName, name)
-	if err != nil {
-		return nil, err
-	}
-	c.driver, c.name = pool.Driver(), name
-	if err := pool.Close(); err != nil {
-		return nil, err
-	}
-	if _, ok := c.driver.(driver.DriverContext); ok {
-		return nil, errors.New("apptest: SQL counting requires a driver without OpenConnector")
-	}
-	return sql.OpenDB(c), nil
-}
-
-func (c *countConnector) Driver() driver.Driver { return c.driver }
 
 // Both drivers implement these methods. Preserve the PostgreSQL argument
 // converter separately. Recheck optional interfaces when updating drivers.
@@ -50,8 +33,8 @@ type connection interface {
 	driver.Validator
 }
 
-func (c *countConnector) Connect(context.Context) (driver.Conn, error) {
-	raw, err := c.driver.Open(c.name)
+func (c *countConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	raw, err := c.Connector.Connect(ctx)
 	if err != nil {
 		return nil, err
 	}

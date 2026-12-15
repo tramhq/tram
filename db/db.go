@@ -4,6 +4,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"os"
 	"strings"
@@ -11,8 +12,8 @@ import (
 
 	"github.com/tramhq/tram/internal/dbopen"
 
-	_ "github.com/lib/pq"
-	_ "modernc.org/sqlite"
+	"github.com/lib/pq"
+	"modernc.org/sqlite"
 )
 
 type Database struct {
@@ -167,15 +168,20 @@ func sqliteFile(name string) (os.FileInfo, error) {
 // SQLite transactions reserve the writer when they start. Passing
 // &sql.TxOptions{ReadOnly: true} to BeginTx skips that reservation but
 // does not prevent writes on SQLite.
+//
+// PostgreSQL reads connection options such as PGOPTIONS when the pool
+// opens. Open a new pool to pick up changes to those options.
 func Open(ctx context.Context, name string) (*Database, error) {
 	if name == "" {
 		name = defaultDatabase
 	}
-	driver, err := databaseDriver(name)
+	kind, err := databaseDriver(name)
 	if err != nil {
 		return nil, err
 	}
-	if driver == "sqlite" {
+	var connector driver.Connector
+	switch kind {
+	case "sqlite":
 		if strings.Contains(name, "?") {
 			return nil, errors.New("expected a SQLite filename or PostgreSQL URL")
 		}
@@ -187,16 +193,20 @@ func Open(ctx context.Context, name string) (*Database, error) {
 		// Reserve SQLite's writer before a transaction reads, since upgrading
 		// a read lock can fail immediately despite the busy timeout.
 		name += "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+		connector, err = sqlite.NewConnector(name)
+	case "postgres":
+		connector, err = pq.NewConnector(name)
+	default:
+		return nil, errors.New("unsupported database driver")
 	}
-	open := sql.Open
-	if test, ok := ctx.(dbopen.Context); ok {
-		open = test.Open
-	}
-	pool, err := open(driver, name)
 	if err != nil {
 		return nil, err
 	}
-	if driver == "sqlite" {
+	if test, ok := ctx.(dbopen.Context); ok {
+		connector = test.Wrap(connector)
+	}
+	pool := sql.OpenDB(connector)
+	if kind == "sqlite" {
 		// In particular, every connection to :memory: has its own database.
 		pool.SetMaxOpenConns(1)
 	}
@@ -204,5 +214,5 @@ func Open(ctx context.Context, name string) (*Database, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &Database{DB: pool, postgres: driver == "postgres"}, nil
+	return &Database{DB: pool, postgres: kind == "postgres"}, nil
 }
