@@ -19,7 +19,8 @@ import (
 // migrating. SQLite opens the file read-only and may create WAL side files.
 // PostgreSQL defaults each connection to read-only and starts database/sql
 // transactions read-only even with zero TxOptions. SQL can override this.
-// Use a role with only the required SELECT grants.
+// Use a role with only the required SELECT grants. The PostgreSQL URL
+// must name a database and follow the same option rules as [Open].
 //
 // In a PostgreSQL sql.Conn.Raw callback, call Unwrap() driver.Conn on the
 // reader connection before passing it to pq functions such as pq.NoticeHandler.
@@ -100,12 +101,7 @@ func readerPath(name string) (string, error) {
 func postgresReader(name string) (*sql.DB, error) {
 	invalid := errors.New("provide a valid PostgreSQL URL naming the database to read")
 	u, err := url.Parse(name)
-	if err != nil || strings.Contains(name, "%00") || strings.Contains(name, "#") {
-		return nil, invalid
-	}
-	// pq uses URL.Query, which silently discards malformed parameters.
-	q, err := url.ParseQuery(u.RawQuery)
-	if err != nil || (strings.Trim(u.Path, "/") == "" && q.Get("dbname") == "") {
+	if err != nil || (strings.Trim(u.Path, "/") == "" && u.Query().Get("dbname") == "") {
 		return nil, invalid
 	}
 	cfg, err := pq.NewConfig(name)
