@@ -9,22 +9,22 @@
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [switch editions](REFERENCE.md#switch-editions-with-a-warm-discussion), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Check the schema on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect). [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Test citations during a regional model edit](#try-next). |
+| Next | [Cite one source in two stories](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can the publishing desk keep working during a regional model edit? Start with [the citation test](REFERENCE.md#add-citations-while-another-controller-is-broken) in a disposable blog. After fixing the other controller, add a regional desk.
+Can two posts share one approved source? Work in the [disposable blog](REFERENCE.md#add-citations-while-another-controller-is-broken) **before** generating Citation. Run
 
 ```sh
-go tool tram generate scaffold RegionalPost title:string body:text
+go tool tram generate scaffold Source title:string url:string
 go tool tram db:migrate
-go test -count=1 ./app/controllers/publishing
+go tool tram generate scaffold Citation post:references source:references caption:string
 ```
 
-Expect a pass. In `app/models/regional_post.go`, change `p.Title` to `p.Headline` and run the test again. The [whole model package](DECISIONS.md#d205-scaffold-a-child-beside-its-parent-controller) has to compile. Use `go list -deps -test ./app/controllers/publishing` to check the imports.
+Expect the last command to stop at the second reference. Even [a handwritten migration](DECISIONS.md#d206-test-the-migration-that-will-run-on-deployment) hits that limit. Try one real catalogue entry and two different captions. Correct the source once and read both stories. Reject a missing source without changing either story.
 
-The regional desk should still be able to read the lead post. Try a one-way dependency. Keep full-app checks, ordinary scaffolds and an easy way back. Measure [both model edits](REFERENCE.md#change-a-date-and-a-validation-rule) again. Before letting the tables decide where code goes, try a citation that [reuses an approved source](DECISIONS.md#d205-scaffold-a-child-beside-its-parent-controller).
+Keep the choice of source under the app’s control. Check the related Go imports and [try an interrupted regional edit](DECISIONS.md#d205-scaffold-a-child-beside-its-parent-controller). An association that forces both desks to import one another would change the design.
 
 ## Which app goes where
 
@@ -34,7 +34,7 @@ The regional desk should still be able to read the lead post. Try a one-way depe
 
 ## Evidence and open choices
 
-* **Codebase growth.** Every Linux save must finish in under a second. [Repairing a test](DEV_LOOP.md#fixing-one-test-in-a-large-app) passed at 64 resources. [Changing a model](DEV_LOOP.md#rechecking-edits-after-controller-packages) missed at 64 and 128. [Two desks and an import preview](REFERENCE.md#share-a-rule-with-an-import-preview) share a private title rule. A [comment on the public function](DEV_LOOP.md#editing-a-shared-title-rule) still rebuilt 128 views.
+* **Codebase growth.** Every Linux save must finish in under a second. [Repairing a test](DEV_LOOP.md#fixing-one-test-in-a-large-app) passed at 64 resources. [Changing a model](DEV_LOOP.md#rechecking-edits-after-controller-packages) missed at 64 and 128. [Moving four models](DEV_LOOP.md#a-regional-reader-after-grouping-the-models) kept two publishing tests working during a regional edit. Validation still missed at 128. [Two desks and an import preview](REFERENCE.md#share-a-rule-with-an-import-preview) share a private title rule. A [comment on the public function](DEV_LOOP.md#editing-a-shared-title-rule) still rebuilt 128 views.
 * **Database work.** A page of [20 orders](DECISIONS.md#d160-read-one-page-of-invoices) or [25 replies](REFERENCE.md#check-the-work-behind-25-replies) can still scan thousands of unrelated records. [Add payments after paging invoices](REFERENCE.md#add-payments-after-paging-invoices). The scaffold still uses `All`. [Count calls](REFERENCE.md#count-sql-calls-on-a-page) and [measure rows](REFERENCE.md#check-a-private-list-as-other-accounts-grow) separately.
 * **Multiple copies.** [Returning to a saved search](REFERENCE.md#keep-a-saved-list-open) costs a read. [Cheaper signals](REFERENCE.md#notice-a-save-from-another-device) missed changes. [More mail senders](REFERENCE.md#compare-mail-senders-on-postgresql) can exhaust the relay. [One reply can still produce two emails](REFERENCE.md#lose-a-sender-after-the-relay-accepts-mail).
 * **Upgrades.** [Migration history](DECISIONS.md#d126-use-the-checked-migration-history) alone cannot establish ownership or prove that the schema matches. [Compare installations](REFERENCE.md#compare-two-installations) and [recover a leftover model](REFERENCE.md#recover-a-model-after-a-partial-restore). Verify [all four Linux jobs](AGENTS.md#which-checks-to-expect) before and after merging.

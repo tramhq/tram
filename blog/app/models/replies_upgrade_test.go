@@ -7,7 +7,6 @@ import (
 	"example.com/blog/app/models"
 	_ "example.com/blog/db/migrate"
 	"github.com/tramhq/tram/apptest"
-	"github.com/tramhq/tram/db"
 )
 
 func TestOldPostStillAcceptsReplies(t *testing.T) {
@@ -28,8 +27,8 @@ func TestOldPostStillAcceptsReplies(t *testing.T) {
 	if err := d.QueryRowContext(ctx, "INSERT INTO posts (title, body) VALUES ('Walk', 'Park') RETURNING id").Scan(&id); err != nil {
 		t.Fatal("insert old post")
 	}
-	if err := db.Apply(ctx, d); err != nil {
-		t.Fatal("upgrade old post")
+	if err := d.Migrate(ctx); err != nil {
+		t.Fatalf("upgrade old post: %v", err)
 	}
 	tx := beginReplyTransaction(t, d)
 	post, err := models.Posts().FindForReply(tx.Tx(), id)

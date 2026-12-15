@@ -10,7 +10,8 @@ import (
 
 // NewDatabase ignores DATABASE_URL. Tests must opt into a dedicated PostgreSQL
 // test database; otherwise each test gets its own in-memory SQLite connection.
-// As in db.Migrate, explicit system schemas run after the app migrations.
+// It checks pending app migrations as in db.Migrate, then runs the
+// supplied system installers.
 func NewDatabase(t *testing.T, systems ...db.SystemSchema) *db.Database {
 	t.Helper()
 	return newDatabase(t, t.Context(), systems...)
@@ -19,20 +20,16 @@ func NewDatabase(t *testing.T, systems ...db.SystemSchema) *db.Database {
 func newDatabase(t *testing.T, ctx context.Context, systems ...db.SystemSchema) *db.Database {
 	t.Helper()
 	database := openDatabase(t, ctx)
-	if err := db.Apply(t.Context(), database); err != nil {
+	if err := database.Migrate(t.Context(), systems...); err != nil {
 		t.Fatal(err)
-	}
-	for _, install := range systems {
-		if _, err := install(t.Context(), database); err != nil {
-			t.Fatal(err)
-		}
 	}
 	return database
 }
 
 // NewDatabaseBefore creates an isolated test database as in NewDatabase,
 // stopping before the named app migration. Seed the old schema with SQL,
-// then call db.Apply. No framework tables are installed.
+// then call database.Migrate(ctx) to check the remaining migrations or
+// db.Apply for the low-level path. No framework tables are installed.
 func NewDatabaseBefore(t *testing.T, version string) *db.Database {
 	t.Helper()
 	database := openDatabase(t, t.Context())

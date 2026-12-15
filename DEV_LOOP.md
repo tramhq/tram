@@ -2604,6 +2604,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Switch editions with a warm discussion](REFERENCE.md#switch-editions-with-a-warm-discussion) | 522 / 525 | 600 / 606 | 548 / 553 | 626 / 675 | 441 / 461 | 445 / 461 | 4.780 s |
 | [Test a migration with existing rows](REFERENCE.md#test-a-migration-with-existing-rows) | 516 / 520 | 604 / 617 | 551 / 552 | 626 / 626 | 441 / 460 | 454 / 479 | 4.705 s |
 | [Scaffold a child beside its parent controller](REFERENCE.md#add-citations-while-another-controller-is-broken) | 523 / 545 | 607 / 614 | 553 / 561 | 614 / 642 | 428 / 449 | 447 / 452 | 4.701 s |
+| [Check pending migrations during test setup](REFERENCE.md#test-a-migration-with-existing-rows) | 515 / 525 | 598 / 618 | 545 / 572 | 621 / 636 | 460 / 471 | 451 / 475 | 4.698 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2935,3 +2936,19 @@ Run [the model exercise](REFERENCE.md#change-a-date-and-a-validation-rule) on [t
 | 128 | **2239** | **2281** |
 
 All 228 creation tests passed. `go build` alone took 1278 and 1322 ms at 64, then 2169 and 2203 ms at 128. Generation took 10, 10, 20 and 19 ms on those saves. No repeats. Moving controllers can [isolate a test](REFERENCE.md#add-citations-while-another-controller-is-broken). The test still needs its models to compile.
+
+### A regional reader after grouping the models
+
+Repeat [the journal exercise](REFERENCE.md#edit-a-post-with-three-child-collections) with [the new child scaffold](https://github.com/tramhq/tram/commit/fb031c7c561782913ce1433339aca770c8387c1b). In a private prototype we taught the generator just one destination for Post, Comment, Review and Bookmark. The controller layout still came from the routes. The regional desk read the latest lead story with `publishing.Posts().Last(ctx)`. We then moved only that reader out of the shared controller package.
+
+| Regional controller, 128 resources | Date to HTTP in ms | Rule to HTTP in ms | Of that, `go build` in ms |
+| --- | ---: | ---: | ---: |
+| Shared, with build trace | 853 | **1242** | 1141 |
+| Separate, with build trace | 687 | **1045** | 951 |
+| Separate, trace off | 684 | **1024** | 942 |
+
+December 15, 2026. WSL2, Go 1.27.5, cgo off, SQLite. One warmed session per row, [same two edits](REFERENCE.md#change-a-date-and-a-validation-rule) in `app/models/publishing/post.go`. Each trace showed four views recompiling. For the rule, moving the reader replaced 280 ms in the shared controllers with 31 ms in the regional package. The root router still took 294 ms and linking took 253 ms. Removing the trace did not account for the miss.
+
+Before the move a regional model error stopped both publishing tests. After it, with two unrelated models broken, adding Citation and running both tests worked. The full build failed on both edits until we repaired them. This took 26 editable files for the first move and two more for the reader. Only the prototype understood the new paths. [Model placement](DECISIONS.md#d172-change-one-model-in-a-large-app) is still open.
+
+On a small copy we tried [gopls v0.25.0](https://go.dev/gopls/release/v0.25.0#move-declaration) first. From the root of a **disposable** `example.com/blog` with Post and Comment, run `gopls move_decl -pkg example.com/blog/app/models Post Posts app/models/publishing/post.go`. It [edits files in place](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/cmd/move_decl.go). The new file mixed handwritten and generated code. Go callers changed, HTML sources did not. Tests passed. After `go tool tram generate`, `generate --check` passed and the build failed on missing validation methods. Restore the whole copy. For the prototype we kept just the edits to handwritten Go callers, moved the original methods, fixed one import alias and updated the HTML signatures. Only Tram wrote generated files.
