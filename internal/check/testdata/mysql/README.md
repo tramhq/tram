@@ -21,6 +21,22 @@ Changing the foreign key target from `posts` to `notes` should fail. So should c
 
 This is hand-written SQL for two parts of the blog. A full trial still needs the [generated app](../../../../REFERENCE.md#start-from-an-empty-directory), an interrupted upgrade with existing data and a verified recovery path. The test does not exercise Aurora MySQL.
 
+## Regenerate a reply
+
+Use the [same MySQL setup](#interrupt-a-migration-and-save-a-reply) and a local checkout with GNU `patch` on PATH. No Ruby needed. From the repository root run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestGeneratedReply$' .
+```
+
+[Start a blog](generated_test.go) with Post and Comment on SQLite. In temporary builds, change the [SQL and insert helper](testdata/generated/mysql.patch) and give [each test app](testdata/generated/database.go) an empty MySQL database. Look for the same three scaffold tests and `TestIsolation` to pass twice, before and after adding `caption` and `rank`.
+
+Try to save a reply in one test app using a post from another. Expect error 1452 and no reply. On a disposable copy, remove the `ALTER TABLE` line in `testdata/generated/database.go`. `TestIsolation` should now fail even though the test server’s original tables still enforce the foreign key.
+
+The earlier reply must keep its ID, parent, body and microseconds. [Read the new reply](testdata/generated/after_test.go) after another writer has saved one on the same post. Try both a standalone save and one inside the caller’s transaction. Expect each to return its own reply. In the two `bad` cases the timestamp read should fail and leave just the other writer’s reply from that pair. On a disposable copy, find the added `INSERT` line in `mysql.patch`. In its `SELECT` change `WHERE id = ?` to `WHERE id >= ? ORDER BY id DESC LIMIT 1`. Both `good` cases should fail on the other writer’s reply.
+
+The stock tool should report two stale models. Regenerate and the SQLite app should pass again. Only the test uses the [Go overlay](https://pkg.go.dev/cmd/go#hdr-Compile_packages_and_dependencies) and alternate module file. It supplies MySQL tables and both new columns by hand. [D210](../../../../DECISIONS.md#d210-read-the-reply-that-this-writer-saved) explains the remaining gaps.
+
 ## Read a Rails post during two corrections
 
 Use the [same prerequisites](#interrupt-a-migration-and-save-a-reply) and a local Ruby environment with `ruby` on PATH, the [editor’s Rails version](../rails/Gemfile) and `mysql2`. The trial used Ruby 3.3.8, Railties, Action Pack and Active Record 8.1.4.1, and mysql2 0.5.3. Only the Rails side needs the native MySQL client library. From the repository root run

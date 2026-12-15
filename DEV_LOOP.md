@@ -2609,6 +2609,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Finish a reply on another server](REFERENCE.md#finish-a-reply-on-another-server) | 524 / 531 | 606 / 617 | 552 / 599 | 630 / 635 | 436 / 456 | 448 / 460 | 4.665 s |
 | [Interrupt a generated insert](REFERENCE.md#check-a-generated-create) | 517 / 523 | 614 / 621 | 552 / 568 | 624 / 626 | 444 / 460 | 452 / 463 | 4.735 s |
 | [Add the partial scan check](db/insert_test.go) | 516 / 522 | 597 / 603 | 555 / 558 | 622 / 637 | 434 / 446 | 443 / 453 | 4.661 s |
+| [Regenerate a reply on MySQL](internal/check/testdata/mysql/#regenerate-a-reply) | 521 / 538 | 599 / 606 | 546 / 559 | 619 / 635 | 431 / 462 | 452 / 454 | 4.682 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
