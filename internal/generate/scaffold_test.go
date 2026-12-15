@@ -718,6 +718,78 @@ func TestChildOfMovedParent(t *testing.T) {
 	}
 }
 
+func TestScaffoldNestedModule(t *testing.T) {
+	for _, mod := range []string{
+		"app/models/calendar/go.mod", "app/controllers/calendar/go.mod",
+		"app/models/go.mod", "app/go.mod", "internal/router/calendar/go.mod", "db/migrate/go.mod",
+	} {
+		t.Run(mod, func(t *testing.T) {
+			dir := seedApp(t)
+			authWrite(t, dir, mod, "module example.com/legacy\n")
+			before := seedSnapshot(t, dir)
+			_, err := Scaffold(t.Context(), dir, "calendar.Event", []string{"title:string"}, unexpectedInspection(t))
+			if err == nil || !strings.Contains(err.Error(), mod) || !maps.Equal(before, seedSnapshot(t, dir)) {
+				t.Fatalf("expected %s to stop the scaffold before writes, got %v", mod, err)
+			}
+		})
+	}
+
+	dir := seedApp(t)
+	authWrite(t, dir, "app/models/legacy/go.mod", "module example.com/legacy\n")
+	if _, err := Scaffold(t.Context(), dir, "calendar.Event", []string{"title:string"}, noRegistrations); err != nil {
+		t.Fatal(err)
+	}
+	const mod = "app/controllers/calendar/go.mod"
+	before := seedSnapshot(t, dir)
+	inspect := func(context.Context) ([]string, error) {
+		before[mod] = "module example.com/other\n"
+		authWrite(t, dir, mod, before[mod])
+		return nil, nil
+	}
+	_, err := Scaffold(t.Context(), dir, "Guest", []string{"event:references", "name:string"}, inspect)
+	if err == nil || !strings.Contains(err.Error(), mod) || !maps.Equal(before, seedSnapshot(t, dir)) {
+		t.Fatalf("child scaffold crossed %s after inspection: %v", mod, err)
+	}
+}
+
+func TestNamedScaffoldPackages(t *testing.T) {
+	const controllers = "app/controllers/calendar/"
+	const models = "app/models/calendar/"
+	dir := seedApp(t)
+	write := func(file, data string) { authWrite(t, dir, file, data) }
+	write(controllers+"events.go", "package desk\nfunc unfinished(")
+	write(controllers+"events_test.go", "package desk_test\n")
+	write(controllers+"optional.go", "//go:build ignore\n\npackage main\n")
+	write(controllers+"_draft.go", "package old\n")
+	write(models+"event.go", "package calendar\n")
+	write(models+"event_test.go", "package calendar_test\n")
+	write("app/controllers/broken/broken.go", "package ")
+	if _, err := Scaffold(t.Context(), dir, "calendar.Venue", []string{"title:string"}, noRegistrations); err != nil {
+		t.Fatal(err)
+	}
+	code := seedSnapshot(t, dir)[controllers+"venues.go"]
+	if !strings.HasPrefix(code, "package desk\n") || !strings.Contains(code, "calendar.Venues()") {
+		t.Fatal(code)
+	}
+	for _, tc := range []struct{ file, want string }{
+		{controllers + "other.go", "package desk"},
+		{models + "other.go", "package calendar"},
+	} {
+		write(tc.file, "package other\n")
+		before := seedSnapshot(t, dir)
+		_, err := Scaffold(t.Context(), dir, "calendar.Room", []string{"title:string"}, unexpectedInspection(t))
+		if err == nil || !strings.Contains(err.Error(), tc.file) || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("expected conflict with %s, got %v", tc.file, err)
+		}
+		if !maps.Equal(before, seedSnapshot(t, dir)) {
+			t.Fatal("changed files despite conflicting packages")
+		}
+		if err := os.Remove(filepath.Join(dir, tc.file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestChildUsesParentPackageClause(t *testing.T) {
 	dir := seedApp(t)
 	files := seedSnapshot(t, dir)

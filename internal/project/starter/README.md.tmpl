@@ -38,7 +38,7 @@ Run `go tool tram --help` for the commands in your pinned version. Add `--help` 
 2. Find the action and its tests in [app/controllers](app/controllers/). Follow calls into the model and the [HTML view](app/views/). Startup and the HTTP handler live in [main.go](main.go).
 3. Add a test for the behavior you want. Run `go tool tram test` to regenerate and test in isolation.
 
-If `routes` lists a subpackage such as `app/controllers/history`, run `go tool tram generate --check` and `go test -count=1 ./app/controllers/history` first. The app’s `apptest` builds all controllers. To test just these routes, use your app’s `internal/router/history` with `github.com/tramhq/tram/apptest`.
+If `routes` lists a subpackage such as `app/controllers/history`, run `go tool tram generate --check` and `go test -count=1 ./app/controllers/history` first. The app’s `apptest` builds all controllers. See the [isolated test example](#grow-a-feature-in-its-own-go-packages).
 
 For a GET form, call `query, err := ctx.Query()`. Return `err` for a malformed query. Check `len(query["q"])` before `query.Get("q")` if your action expects at most one value. Use `net/url` to build links, for example `url.Values{"q": {term}}.Encode()`. That keeps a literal plus sign distinct from a space. Submitted values can appear in shared links and browser history.
 
@@ -172,6 +172,46 @@ A blank title keeps the draft. If the body contains NUL or invalid UTF-8, the sc
 Keep the response **returned by** `AssertStatus`. A content check on the original response expects HTTP 200.
 
 Use `page.Body()` to read the whole response as a string. For example, check `strings.Count(page.Body(), "Keep my draft")` if the draft should appear just once. Report the count on failure. Printing the page can expose private data. See `go doc github.com/tramhq/tram/apptest.Response`.
+
+## Grow a feature in its own Go packages
+
+Most scaffolds put models in `app/models` and controllers in `app/controllers`. For a new feature that needs its own packages, qualify the first model. In a fresh app, try these commands.
+
+```sh
+go tool tram generate scaffold calendar.Event title:string starts_on:string
+go tool tram generate scaffold Reservation event:references seats:integer
+go tool tram db:migrate
+go tool tram test
+```
+
+Visit `/events`. The tables are `events` and `reservations`. Both models live in `app/models/calendar`. Use `calendar.Events().Find(ctx, id)` and `event.Reservations().All(ctx)`. A child follows its parent's model and controller packages separately, even before migration.
+
+[config/routes.go](config/routes.go) records model packages by table in `ModelPackages`. A generated association puts the parent and child in the same Go package. Keep the table entries when removing public routes. Use `ControllerPackage` on the route to choose where an action lives. In a view signature, use the model package as in `items []calendar.Event`.
+
+The scaffold checks text and integers. Add your own rules in the model's `Validate` method and update the creation test and fixture examples to match. Anyone can submit the scaffold forms.
+
+The child scaffold adds an argument to `events.Show` in `app/controllers/calendar/events.go` and `app/views/events/show.html`. If a custom page no longer matches, compare those files with a fresh scaffold in a separate app.
+
+For all routes, use your app’s `apptest`. To test just this calendar without sign-in, save this as `app/controllers/calendar/calendar_test.go` and run `go test -count=1 ./app/controllers/calendar`.
+
+```go
+package calendar_test
+
+import (
+	"testing"
+
+	_ "APP/db/migrate"
+	"APP/internal/router/calendar"
+	"github.com/tramhq/tram/apptest"
+)
+
+func TestCalendar(t *testing.T) {
+	s := apptest.New(t, calendar.New)
+	s.Get("/events").AssertStatus(200)
+}
+```
+
+Stop old watchers before switching versions. Restore the app source, generated files and tool pin together. If an older tool expects only `var Routes` in this file, check the pin before regenerating. A migration can succeed and save the schema even when generation fails.
 
 ## Add a column
 

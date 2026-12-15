@@ -16,7 +16,7 @@ func adapter(in input, out files) error {
 		constructor = "inheritedDatabase()"
 		alias = "type InheritedDatabase = apptest.InheritedDatabase\n"
 	}
-	modelsImport := ""
+	modelPkgs := modelImports{}
 	setupImport, systems := "", ""
 	if in.Setup {
 		setupImport = fmt.Sprintf("%q\n", in.Module+"/db/setup")
@@ -31,11 +31,9 @@ func adapter(in input, out files) error {
 		if schema.ReferenceCount(in.Tables[table]) > 1 {
 			continue
 		}
-		if modelsImport == "" {
-			modelsImport = fmt.Sprintf("%q\n", in.Module+"/app/models")
-		}
+		pkg := modelPkgs.add(in.ModelPackages[table])
 		name := exported(singular(table))
-		args := fmt.Sprintf("[models.%s, models.%sParams]", name, name)
+		args := fmt.Sprintf("[%s.%s, %s.%sParams]", pkg, name, pkg, name)
 		fmt.Fprintf(&fields, "%s *apptest.FixtureSet%s\n", table, args)
 		fmt.Fprintf(&initializers, "%s: apptest.NewFixtureSet%s(s),\n", table, args)
 	}
@@ -97,6 +95,6 @@ func Last[T any](s *Session, query apptest.LastQuery[T]) T {
  s.fixtures.t.Helper()
  return apptest.Last(s.Session, query)
 }
-`, modelsImport, in.Module+"/db/migrate", setupImport, in.Module+"/internal/router", alias, fields.String(), constructor, systems, constructor, systems, initializers.String())
+`, modelPkgs.source(in.Module), in.Module+"/db/migrate", setupImport, in.Module+"/internal/router", alias, fields.String(), constructor, systems, constructor, systems, initializers.String())
 	return nil
 }

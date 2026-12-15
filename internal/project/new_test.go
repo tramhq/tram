@@ -81,8 +81,15 @@ func TestStarter(t *testing.T) {
 		if got := run("check-attr", "-a", "--", "var/storage/upload_gen.go", "var/storage/upload.html", "assets/photo.png"); got != "" {
 			t.Fatalf("unexpected attributes outside generated code and views: %s", got)
 		}
-		if got := run("check-attr", "eol", "--", "app/models/post_gen.go"); !strings.Contains(got, ": eol: lf") {
-			t.Fatalf("future scaffold model: %s", got)
+		for _, path := range []string{
+			"app/models/post_gen.go",
+			"app/models/calendar/event_gen.go",
+			"internal/router/calendar/group_gen.go",
+			"internal/router/calendar/internal/controllers/aliases_gen.go",
+		} {
+			if got := run("check-attr", "eol", "--", path); !strings.Contains(got, ": eol: lf") {
+				t.Errorf("future scaffold: %s", got)
+			}
 		}
 	})
 	for _, args := range [][]string{

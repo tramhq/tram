@@ -74,11 +74,11 @@ func (s scaffold) routeEntry(root bool) string {
 	extra, actions := "", "route.Index | route.Show | route.Create"
 	if s.Parent != "" {
 		extra, actions = fmt.Sprintf("Under: %q, ", s.ParentKey+"s"), "route.Index | route.Create"
-		if s.ControllerPackage != "" {
-			extra += fmt.Sprintf("ControllerPackage: %q, ", s.ControllerPackage)
-		}
 	} else if root {
 		extra = "Root: true, "
+	}
+	if s.ControllerPackage != "" {
+		extra += fmt.Sprintf("ControllerPackage: %q, ", s.ControllerPackage)
 	}
 	return fmt.Sprintf("\t{Name: %q, %sOnly: %s, Permit: []string{%s}},\n", s.Table, extra, actions, strings.Join(names, ", "))
 }
@@ -93,7 +93,7 @@ func childArgument(table string) string {
 
 // A child may have replaced its generated slice with a named model such
 // as models.InvoicePage. Keep the scaffold's names, order and parent type.
-func matchesShow(sig string, params []string) bool {
+func matchesShow(sig, pkg string, params []string) bool {
 	fields, ok := strings.CutPrefix(sig, "{{ view Show(")
 	if !ok {
 		return false
@@ -108,7 +108,7 @@ func matchesShow(sig string, params []string) bool {
 			continue
 		}
 		name, _, _ := strings.Cut(want, " ")
-		model, ok := strings.CutPrefix(got[i], name+" models.")
+		model, ok := strings.CutPrefix(got[i], name+" "+pkg+".")
 		if !ok || !token.IsIdentifier(model) || !ast.IsExported(model) {
 			return false
 		}
@@ -134,23 +134,23 @@ func (s *scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	if err != nil {
 		return err
 	}
-	args, params := "record", []string{"record models." + s.Parent}
+	args, params := "record", []string{"record " + s.Models() + "." + s.Parent}
 	for _, r := range routes {
 		if r.Under == table {
 			args += ", " + childArgument(r.Name)
-			params = append(params, childArgument(r.Name)+" []models."+exported(singular(r.Name)))
+			params = append(params, childArgument(r.Name)+" []"+s.Models()+"."+exported(singular(r.Name)))
 		}
 	}
 	sig, _, newline := strings.Cut(html, "\n")
 	sig = strings.TrimSuffix(sig, "\r")
-	if !newline || !matchesShow(sig, params) {
+	if !newline || !matchesShow(sig, s.Models(), params) {
 		hint := ""
 		if len(params) > 1 {
-			hint = " (each child can also use an exported type from models)"
+			hint = " (each child can also use an exported type from " + s.Models() + ")"
 		}
 		return fmt.Errorf("%s: expected scaffold signature {{ view Show(%s) }}%s, leaving your custom view untouched", view, strings.Join(params, ", "), hint)
 	}
-	call := "return ctx.HTML(" + pagePackage(table) + ".Show(" + args + "))"
+	call := "return ctx.HTML(" + s.pagePackage(table) + ".Show(" + args + "))"
 	set := token.NewFileSet()
 	file, err := parser.ParseFile(set, code, controller, parser.SkipObjectResolution)
 	if err != nil {
@@ -173,9 +173,9 @@ func (s *scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	if err != nil {
 		return err
 	}
-	%sreturn ctx.HTML(%s.Show(%s, %s))`, child, s.Collection, policy, pagePackage(table), args, child)
+	%sreturn ctx.HTML(%s.Show(%s, %s))`, child, s.Collection, policy, s.pagePackage(table), args, child)
 	controller = controller[:at] + lineEndings(body, controller) + controller[at+len(call):]
-	sigNext := strings.TrimSuffix(sig, ") }}") + ", " + child + " []models." + s.Name + ") }}"
+	sigNext := strings.TrimSuffix(sig, ") }}") + ", " + child + " []" + s.Models() + "." + s.Name + ") }}"
 	markup := fmt.Sprintf(`<h2><a href="{{ routes.%s%sPath(record.ID) }}">%s</a></h2>
 {{ render %s(record, %s) }}
 `, s.Parent, s.Collection, s.Label, s.ListHelper(), child)

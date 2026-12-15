@@ -14,11 +14,15 @@ import (
 )
 
 func loadRoutes(src fs.FS) (route.Map, error) {
+	return loadConfig(src, modelPackages{})
+}
+
+func loadConfig(src fs.FS, owners modelPackages) (route.Map, error) {
 	data, err := fs.ReadFile(src, "config/routes.go")
 	if err != nil {
 		return nil, err
 	}
-	routes, err := readRoutes(data)
+	routes, err := readConfig(data, owners)
 	if err != nil {
 		return nil, fmt.Errorf("config/routes.go: %w", err)
 	}
@@ -28,6 +32,10 @@ func loadRoutes(src fs.FS) (route.Map, error) {
 // Accept the literal declaration only. Never load packages, run init, or
 // inspect a controller to decide which endpoints are public.
 func readRoutes(src []byte) (route.Map, error) {
+	return readConfig(src, modelPackages{})
+}
+
+func readConfig(src []byte, owners modelPackages) (route.Map, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), "routes.go", src, 0)
 	if err != nil {
 		return nil, err
@@ -36,19 +44,30 @@ func readRoutes(src []byte) (route.Map, error) {
 		return nil, fmt.Errorf("expected package config importing only github.com/tramhq/tram/route")
 	}
 	var routes route.Map
+	var hasOwners bool
 	for _, decl := range f.Decls {
 		d, ok := decl.(*ast.GenDecl)
 		if ok && d.Tok == token.IMPORT {
 			continue
 		}
-		if !ok || d.Tok != token.VAR || len(d.Specs) != 1 || routes != nil {
+		if !ok || d.Tok != token.VAR || len(d.Specs) != 1 {
 			return nil, fmt.Errorf("expected only var Routes = route.Map{...}")
 		}
 		spec := d.Specs[0].(*ast.ValueSpec)
-		if len(spec.Names) != 1 || spec.Names[0].Name != "Routes" || len(spec.Values) != 1 || spec.Type != nil {
+		if len(spec.Names) != 1 || len(spec.Values) != 1 || spec.Type != nil {
 			return nil, fmt.Errorf("expected var Routes = route.Map{...}")
 		}
 		m, ok := spec.Values[0].(*ast.CompositeLit)
+		if ok && spec.Names[0].Name == "ModelPackages" && !hasOwners {
+			if err := owners.parse(m); err != nil {
+				return nil, err
+			}
+			hasOwners = true
+			continue
+		}
+		if spec.Names[0].Name != "Routes" || routes != nil {
+			return nil, fmt.Errorf("expected only var Routes and optional ModelPackages")
+		}
 		if !ok || selector(m.Type) != "Map" {
 			return nil, fmt.Errorf("expected route.Map literal")
 		}

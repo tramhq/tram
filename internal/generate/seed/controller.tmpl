@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"[[.Module]]/app/models"
+	[[.ModelImport]]
 	[[if ne .Pages .Table]][[.Pages]] [[end]]"[[.Module]]/app/views/[[.Table]]"
 	"[[.Module]]/routes"
 	"github.com/tramhq/tram/app"
@@ -14,14 +14,14 @@ import (
 type [[.Collection]]Controller struct{}
 
 [[if .Parent]]func (c *[[.Collection]]Controller) Index(ctx *app.Context, parentID int64) error {
-	parent, err := models.[[.ParentCollection]]().Find(ctx, parentID)
+	parent, err := [[.ModelQualifier]].[[.ParentCollection]]().Find(ctx, parentID)
 	if err != nil {
 		return err
 	}
 	return c.discussion(ctx, parent, http.StatusOK, [[.Pages]].Input{}, "")
 }
 
-func (c *[[.Collection]]Controller) discussion(ctx *app.Context, parent models.[[.Parent]], statusCode int, input [[.Pages]].Input, message string) error {
+func (c *[[.Collection]]Controller) discussion(ctx *app.Context, parent [[.ModelQualifier]].[[.Parent]], statusCode int, input [[.Pages]].Input, message string) error {
 	items, err := parent.[[.Collection]]().All(ctx)
 	if err != nil {
 		return err
@@ -30,8 +30,8 @@ func (c *[[.Collection]]Controller) discussion(ctx *app.Context, parent models.[
 	return ctx.HTMLStatus(statusCode, [[.Pages]].Index(parent, items, input, message))
 }
 
-func (c *[[.Collection]]Controller) Create(ctx *app.Context, parentID int64, submitted models.[[.Name]]Params) error {
-	parent, err := models.[[.ParentCollection]]().Find(ctx, parentID)
+func (c *[[.Collection]]Controller) Create(ctx *app.Context, parentID int64, submitted [[.ModelQualifier]].[[.Name]]Params) error {
+	parent, err := [[.ModelQualifier]].[[.ParentCollection]]().Find(ctx, parentID)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func (c *[[.Collection]]Controller) Create(ctx *app.Context, parentID int64, sub
 }
 
 func (c *[[.Collection]]Controller) index(ctx *app.Context, statusCode int, input [[.Pages]].Input, message string) error {
-	all, err := models.[[.Collection]]().All(ctx)
+	all, err := [[.ModelQualifier]].[[.Collection]]().All(ctx)
 	if err != nil {
 		return err
 	}
@@ -54,15 +54,15 @@ func (c *[[.Collection]]Controller) index(ctx *app.Context, statusCode int, inpu
 }
 
 func (c *[[.Collection]]Controller) Show(ctx *app.Context, id int64) error {
-	record, err := models.[[.Collection]]().Find(ctx, id)
+	record, err := [[.ModelQualifier]].[[.Collection]]().Find(ctx, id)
 	if err != nil {
 		return err
 	}
 	return ctx.HTML([[.Pages]].Show(record))
 }
 
-func (c *[[.Collection]]Controller) Create(ctx *app.Context, submitted models.[[.Name]]Params) error {
-	record, err := models.[[.Collection]]().Create(ctx, submitted)
+func (c *[[.Collection]]Controller) Create(ctx *app.Context, submitted [[.ModelQualifier]].[[.Name]]Params) error {
+	record, err := [[.ModelQualifier]].[[.Collection]]().Create(ctx, submitted)
 	if err != nil {
 		[[template "invalid" .]]
 	}

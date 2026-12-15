@@ -3,7 +3,7 @@ package controllers_test
 import (
 	"testing"
 
-	[[if not .Parent]]"[[.Module]]/app/models"
+	[[if not .Parent]][[.ModelImport]]
 	[[end]]"[[.Module]]/apptest"
 	"[[.Module]]/routes"
 )
@@ -23,7 +23,7 @@ import (
 	if record.[[.Parent]]ID != parent.ID {
 		t.Fatal("wrong saved [[.Parent]]ID")
 	}
-	[[else]]record := apptest.Last(s, models.[[.Collection]]())
+	[[else]]record := apptest.Last(s, [[.ModelQualifier]].[[.Collection]]())
 	res.AssertRedirect(routes.[[.Name]]Path(record.ID))
 	[[end]][[range .Fields]][[if .Integer]]if record.[[.Name]] != [[.Sample]] {
 		t.Fatalf("[[.Name]] = %d, want [[.Sample]]", record.[[.Name]])

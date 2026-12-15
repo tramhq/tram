@@ -1,4 +1,4 @@
-{{ view List(parent models.[[.Parent]], items []models.[[.Name]], input Input, message string) }}
+{{ view List(parent [[.Models]].[[.Parent]], items [][[.Models]].[[.Name]], input Input, message string) }}
 <turbo-frame id="[[.Table]]" data-turbo="true">
   <section>
     {{ if len(items) == 0 }}

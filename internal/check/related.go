@@ -36,6 +36,9 @@ func growRelated(ctx context.Context, parent, tram string, n int, name string) e
 			{"Review" + suffix, ref, "rating:integer", "feedback:text"},
 			{"Bookmark" + suffix, ref, "label:string"},
 		} {
+			if name == "deskmodel" && args[0] == "Post" {
+				args[0] = "publishing.Post"
+			}
 			cmd := command(ctx, dir, append([]string{tram, "generate", "scaffold"}, args...)...)
 			cmd.Stdout = nil
 			if err := cmd.Run(); err != nil {
@@ -74,7 +77,9 @@ func growRelated(ctx context.Context, parent, tram string, n int, name string) e
 		case "deskform":
 			return checkDeskForm(ctx, dir, s, log, before)
 		case "modelgrowth":
-			return checkModelSaves(ctx, dir, s, log, before)
+			return checkModelSaves(ctx, dir, s, log, before, "app/models/post.go")
+		case "deskmodel":
+			return checkModelSaves(ctx, dir, s, log, before, "app/models/publishing/post.go")
 		}
 		headings := liveCheck{}.checkSaves(ctx, dir, s, log)
 		edited, err := growthFiles(dir)

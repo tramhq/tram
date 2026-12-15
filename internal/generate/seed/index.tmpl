@@ -1,4 +1,4 @@
-{{ view Index(title string, items []models.[[.Name]], input Input, message string) }}
+{{ view Index(title string, items [][[.Models]].[[.Name]], input Input, message string) }}
 {{ layout layouts.Page(title) }}
 <h1>{{ title }}</h1>
 {{ if len(items) == 0 }}

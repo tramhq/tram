@@ -2623,6 +2623,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Test old stories](REFERENCE.md#test-an-inherited-database) | 522 / 526 | 612 / 636 | 554 / 570 | 621 / 630 | 452 / 454 | 442 / 462 | 4.701 s |
 | [Choose one edition](REFERENCE.md#choose-one-edition) | 549 / 568 | 611 / 617 | 553 / 587 | 628 / 631 | 442 / 453 | 453 / 462 | 4.809 s |
 | [Read during a migration](REFERENCE.md#restore-a-story-while-a-migration-waits) | 521 / 529 | 608 / 628 | 552 / 560 | 624 / 634 | 443 / 452 | 455 / 475 | 4.772 s |
+| [Calendar in its own packages](REFERENCE.md#start-a-calendar-beside-the-news) | 518 / 522 | 609 / 626 | 553 / 565 | 625 / 629 | 437 / 453 | 447 / 461 | 4.696 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -3054,3 +3055,39 @@ Compare [the previous version](https://github.com/tramhq/tram/commit/c9ee1f669b5
 | | 192 | 15.12 | 27.96 | 15.25 |
 
 The middle build regressed on batches. [An independent run](DECISIONS.md#d212-prepare-a-fresh-database-for-each-test) first exposed it. The last build reads the entire catalog when several tables gain columns. With one table per version at 192, total allocations went from 54.4 to 18.8 MB per database. We still [check names and selectors](internal/schema/names.go) across earlier tables after each change.
+
+## Adding a calendar to the journal
+
+December 15, 2026. Linux on WSL2, Go 1.27.5, cgo off, SQLite. Run [modelgrowth](REFERENCE.md#change-a-date-and-a-validation-rule) and [deskmodel](REFERENCE.md#make-the-same-edits-in-a-separate-package) separately. Each pair shows a date edit then a validation edit in milliseconds from save to the changed HTTP response. Each column used one warm session per size and checked all 228 creation tests.
+
+| Resources | Shared models | First `publishing.Post` trial | After correcting the [watcher](DECISIONS.md#d224-add-a-calendar-without-moving-the-news) |
+| ---: | ---: | ---: | ---: |
+| 4 | 538 / 609 | 558 / 631 | 549 / 628 |
+| 32 | 904 / 952 | 595 / 695 | 594 / 672 |
+| 64 | **1350 / 1380** | 620 / 754 | 625 / 740 |
+| 128 | **2325 / 2364** | 717 / 884 | 675 / 885 |
+
+**Independent run after [checking module boundaries](DECISIONS.md#d224-add-a-calendar-without-moving-the-news).** The same two edits to the separate package took 564 / 616, 594 / 669, 622 / 747 and 673 / 863 ms at 4, 32, 64 and 128 resources. All 228 creation tests passed.
+
+The shared model check failed on four saves. Generation took 10 and 10 ms at 64, 19 and 20 ms at 128. The Go build alone took 1304 and 1333 ms, then 2246 and 2288 ms. The first two columns used the initial implementation. The last repeats the new layout after fixing the cache for named model imports. In this check no other desk reads a publishing model.
+
+**Add two resources to the 128.** In a separate trial we [scaffolded events and reservations](REFERENCE.md#start-a-calendar-beside-the-news). The four saves changed the event’s date display, changed the invalid date rule, edited a comment on a public method and changed a story. Each row used a fresh set of edits. We checked the HTTP result, including a rejected date without a new row. For a comment we waited for the server switch and checked that behavior stayed the same.
+
+| Layout | Date | Rule | Comment | News |
+| --- | ---: | ---: | ---: | ---: |
+| Shared models | **2330** | **2421** | **2377** | **2355** |
+| Separate controllers and date helper | **1098** | **2191** | **2109** | **2192** |
+| Also use a stable database adapter | 538 | **2277** | **2212** | **2192** |
+| Fixed destination prototype | 678 | 832 | 819 | **2170** |
+| Fix the blank date message, trace off | 665 | 862 | 823 | **2144** |
+| Show latest event on one story | 881 | **1065** | **1083** | **2211** |
+| Same link, trace off | 867 | **1076** | **1061** | **2182** |
+| Move just that reader to its own controller package | 705 | 876 | 828 | **2202** |
+| Real scaffold with that link, shared news controllers | 891 | **1084** | **1067** | **2214** |
+| Same link, trace off | 879 | **1093** | **1116** | **2197** |
+| Same link after the watcher fix | 871 | **1094** | **1076** | **2133** |
+| After the fix, trace off | 863 | **1076** | **1031** | **2173** |
+
+The first four trials reported an invalid date before a missing date. The later trials check missing input first. Traces showed all 128 news views recompiling on all three calendar changes in the shared model. Both helper trials spared those views only for the date. Moving the types spared all 128. Calling `calendar.Events().Last(ctx)` from `PostsController.Show` and passing the event to the story view brought back one view and the shared controllers. After fixing the watcher, generation on each warm save took 19 ms instead of 51–52 ms. The rule still spent 1000 ms in `go build`. Moving the reader was a private experiment on the fixed destination prototype.
+
+**Change only the address of the news.** On the three-resource app we changed `/posts` to `/stories`. A build without [the restore check](DECISIONS.md#d224-add-a-calendar-without-moving-the-news) recompiled ten app subpackages and allowed a stale importer to write. The check added one compile of the calendar models, 26 ms of compiler work. A [type alias](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes) kept that compile and added another 5 ms. The build trace measures compiler work. It cannot tell us the extra time a reader waits.

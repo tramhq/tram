@@ -1,16 +1,22 @@
 package generate
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"embed"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"time"
@@ -41,6 +47,7 @@ func (f seedField) Refill() bool {
 }
 
 type scaffold struct {
+	ModelPackage, ModelQualifier        string
 	ControllerPackage, GoPackage        string
 	Module, Version                     string
 	Name, Key, Table, Collection        string
@@ -52,15 +59,54 @@ type scaffold struct {
 
 // A resource called Item, for example, should not lose its name to a
 // local slice named items. Only alias the imports that would collide.
-func pagePackage(table string) string {
+func (s scaffold) pagePackage(table string) string {
 	switch table {
-	case "models", "routes", "items", "messages", "errors":
+	case s.ModelPackage, "models", "routes", "items", "messages", "errors":
 		return "pageViews"
 	}
 	return table
 }
 
-func (s scaffold) Pages() string { return pagePackage(s.Table) }
+func (s scaffold) Pages() string  { return s.pagePackage(s.Table) }
+func (s scaffold) Models() string { return cmp.Or(s.ModelPackage, "models") }
+
+// Render named imports with an alias first. Keep the ordinary package
+// spelling unless another identifier in this file could shadow it.
+func (s scaffold) render(name string) (string, error) {
+	render := func() (string, error) {
+		var b strings.Builder
+		err := seedTemplates.ExecuteTemplate(&b, name+".tmpl", s)
+		return b.String(), err
+	}
+	s.ModelQualifier = s.Models()
+	if s.ModelPackage == "" {
+		return render()
+	}
+	s.ModelQualifier += "Models"
+	code, err := render()
+	if err != nil || !strings.Contains(code, s.ModelImport()) {
+		return code, err
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), "", code, parser.SkipObjectResolution)
+	if err != nil {
+		return "", err
+	}
+	for n := range ast.Preorder(file) {
+		if id, ok := n.(*ast.Ident); ok && id != file.Name && id.Name == s.ModelPackage {
+			return code, nil
+		}
+	}
+	s.ModelQualifier = s.ModelPackage
+	return render()
+}
+
+func (s scaffold) ModelImport() string {
+	path := strconv.Quote(s.Module + "/" + modelDir(s.ModelPackage))
+	if s.ModelQualifier != s.Models() {
+		return s.ModelQualifier + " " + path
+	}
+	return path
+}
 
 func (s scaffold) ListHelper() string {
 	return strings.ToLower(s.Name[:1]) + s.Name[1:] + "List"
@@ -111,23 +157,68 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 	if err != nil {
 		return nil, err
 	}
-	routes, err := readRoutes([]byte(config))
+	owners := modelPackages{}
+	routes, err := readConfig([]byte(config), owners)
 	if err != nil {
 		return nil, fmt.Errorf("config/routes.go: %w", err)
+	}
+	pkg, baseName, named := strings.Cut(name, ".")
+	if named {
+		if !validModelPackage(pkg) {
+			return nil, fmt.Errorf("invalid model package %q, use a name like calendar.Event", pkg)
+		}
+		name = baseName
 	}
 	s, err := describeScaffold(name, fields, routes)
 	if err != nil {
 		return nil, err
 	}
+	if owners[s.Table] != "" {
+		return nil, fmt.Errorf("config/routes.go: ModelPackages already declares %s", s.Table)
+	}
+	if s.Parent != "" {
+		s.ModelPackage = owners[s.ParentKey+"s"]
+		if named && pkg != s.ModelPackage {
+			return nil, fmt.Errorf("scaffold %s without a package to follow %s in %s", s.Name, s.Parent, modelDir(s.ModelPackage))
+		}
+	} else if named {
+		s.ModelPackage = pkg
+		s.ControllerPackage = pkg
+	}
+	dirs := moduleDirs{}
+	for _, dir := range []string{modelDir(s.ModelPackage), path.Join("app/controllers", s.ControllerPackage), "db/migrate"} {
+		if err := dirs.check(root.FS(), dir); err != nil {
+			return nil, err
+		}
+	}
 	s.Module = module
-	s.GoPackage = "controllers"
+	s.GoPackage = cmp.Or(s.ControllerPackage, "controllers")
+	if s.ModelPackage != "" {
+		if _, err := scaffoldPackage(root.FS(), modelDir(s.ModelPackage), s.ModelPackage); err != nil {
+			return nil, err
+		}
+		if s.Parent == "" {
+			s.GoPackage, err = scaffoldPackage(root.FS(), "app/controllers/"+s.ControllerPackage, "")
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	config, err = appendRoutes(config, routes, s.Parent == "", s.routeEntry)
 	if err != nil {
 		return nil, err
 	}
+	if s.ModelPackage != "" {
+		owners[s.Table] = s.ModelPackage
+		plan.owners = owners
+		config, err = appendModelPackage(config, s.Table, s.ModelPackage)
+		if err != nil {
+			return nil, err
+		}
+	}
 	plan.next["config/routes.go"] = config
 
-	model, err := modelStem(root.FS(), s.Key)
+	model, err := modelStem(root.FS(), s.ModelPackage, s.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -182,11 +273,11 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 	}
 	// Reject conflicts before executing app initialization. apply checks
 	// the paths again after the inspector exits.
-	if err := plan.checkTarget("config/routes.go"); err != nil {
+	if err := plan.checkTarget("config/routes.go", dirs); err != nil {
 		return nil, err
 	}
 	for _, path := range slices.Sorted(maps.Keys(files)) {
-		if err := plan.checkTarget(path); err != nil {
+		if err := plan.checkTarget(path, dirs); err != nil {
 			return nil, err
 		}
 	}
@@ -203,11 +294,11 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 	}
 	files["db/migrate/"+scaffoldStem(s.Version)+".go"] = "migration"
 	for _, path := range slices.Sorted(maps.Keys(files)) {
-		var b strings.Builder
-		if err := seedTemplates.ExecuteTemplate(&b, files[path]+".tmpl", s); err != nil {
-			return nil, err
+		src, err := s.render(files[path])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		src := strings.TrimRight(b.String(), "\n") + "\n"
+		src = strings.TrimRight(src, "\n") + "\n"
 		if strings.HasSuffix(path, ".go") {
 			code, err := format.Source([]byte(src))
 			if err != nil {

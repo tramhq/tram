@@ -101,12 +101,13 @@ func emitRouter(in input, out files, group string, imports []string) error {
 	for _, name := range imports {
 		fmt.Fprintf(&src, "group%s %q\n", capitalized(name), in.Module+"/internal/router/"+name)
 	}
+	modelPkgs := modelImports{}
 	for _, r := range in.Routes {
 		if r.ControllerPackage == group && !r.Form && r.Only&route.Create != 0 {
-			fmt.Fprintf(&src, "\t%q\n", in.Module+"/app/models")
-			break
+			modelPkgs.add(in.ModelPackages[r.Name])
 		}
 	}
+	src.WriteString(modelPkgs.source(in.Module))
 	if local || slices.ContainsFunc(in.Routes, func(r route.Resource) bool { return r.Root }) {
 		fmt.Fprintf(&src, "%q\n", in.Module+"/routes")
 	}
@@ -168,7 +169,7 @@ func draw(handle func(string, func(*app.Context) error)) {
 			var params string
 			name := exported(singular(r.Name)) + "Params"
 			if !r.Form {
-				params = "models." + name
+				params = modelPkgs.add(in.ModelPackages[r.Name]) + "." + name
 			} else if len(fields) > 0 {
 				params = controllerType(name)
 			}

@@ -1,4 +1,4 @@
-{{ view Show(record models.[[.Name]]) }}
+{{ view Show(record [[.Models]].[[.Name]]) }}
 {{ layout layouts.Page([[if .First.Integer]]view.Text(record.[[.First.Name]])[[else]]record.[[.First.Name]][[end]]) }}
 <a href="{{ routes.[[.Collection]]Path() }}">← All [[.PluralLabel]]</a>
 <article>

@@ -11,6 +11,23 @@ import (
 	"testing"
 )
 
+func TestNestedModulePreservesObsoleteFiles(t *testing.T) {
+	for _, mod := range []string{"app/views/archive/go.mod", "internal/router/history/go.mod"} {
+		t.Run(mod, func(t *testing.T) {
+			dir := copyBlog(t)
+			const config = "config/routes.go"
+			old := seedSnapshot(t, dir)[config]
+			authWrite(t, dir, config, strings.Replace(old, `ControllerPackage: "history", `, "", 1))
+			authWrite(t, dir, "app/views/archive/old_gen.go", header+"package archive\n\n//line old.html:1\nfunc Old() {}\n")
+			authWrite(t, dir, mod, "module example.com/archive\n")
+			before := seedSnapshot(t, dir)
+			if err := Run(t.Context(), dir); err == nil || !strings.Contains(err.Error(), mod) || !maps.Equal(before, seedSnapshot(t, dir)) {
+				t.Fatalf("expected %s to stop generation before writes and removals, got %v", mod, err)
+			}
+		})
+	}
+}
+
 func TestRemovedViews(t *testing.T) {
 	dir := copyBlog(t)
 	posts := filepath.Join(dir, "app/views/posts")
