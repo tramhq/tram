@@ -73,9 +73,31 @@ func TestReply(t *testing.T) {
 	expect(saveReply(t, found, "upsert", 2, 7, "Cocoa"), "1", 2)
 	t.Log("duplicate upsert: Active Record and Go with ClientFoundRows returned 1 and doubled both writes, default Go returned 0")
 
-	// A unique insert identifies the winner. Check the exact original
-	// request on reuse, including a spelling change SQL might miss.
+	// Both retries take a snapshot before the original commits. Keep both
+	// duplicate inserts' shared locks until each retry has read the winner.
+	retry := func() *sql.Tx {
+		tx, err := writer.Begin()
+		check(t, err)
+		t.Cleanup(func() { tx.Rollback() })
+		execSQL(t, tx, "SET SESSION innodb_lock_wait_timeout=1")
+		var id int
+		if err := tx.QueryRow("SELECT id FROM receipts WHERE id=3").Scan(&id); err != sql.ErrNoRows {
+			t.Fatalf("before commit: got %v, want no receipt", err)
+		}
+		return tx
+	}
+	same, changed := retry(), retry()
 	expect(saveReply(t, writer, "insert", 3, 7, "Café"), "created", 3)
+	_, err = same.Exec(insertReceipt, 3, 7, "Café")
+	wantError(t, err, 1062)
+	_, err = changed.Exec(insertReceipt, 3, 7, "Cafe")
+	wantError(t, err, 1062)
+	expect(compareReceipt(t, same, 3, 7, "Café"), "reuse")
+	expect(compareReceipt(t, changed, 3, 7, "Cafe"), "conflict")
+	check(t, same.Rollback())
+	check(t, changed.Rollback())
+
+	// Check the exact original request, including a spelling change SQL might miss.
 	expect(ruby("insert", 3, 7, "Café"), "Active Record reuse")
 	expect(ruby("insert", 3, 7, "Cafe"), "Active Record conflict")
 	expect(ruby("insert", 3, 8, "Café"), "Active Record conflict")
@@ -85,31 +107,37 @@ func TestReply(t *testing.T) {
 	expect(saveReply(t, writer, "insert", 4, 8, "Café"), "conflict")
 }
 
+const insertReceipt = "INSERT INTO receipts(id,post_id,body) VALUES (?,?,?)"
+
+func compareReceipt(t *testing.T, tx *sql.Tx, form, post int, body string) string {
+	t.Helper()
+	var originalPost int
+	var originalBody string
+	check(t, tx.QueryRow("SELECT post_id,body FROM receipts WHERE id=? FOR SHARE", form).Scan(&originalPost, &originalBody))
+	if originalPost != post || originalBody != body {
+		return "conflict"
+	}
+	return "reuse"
+}
+
 func saveReply(t *testing.T, db *sql.DB, mode string, form, post int, body string) string {
 	t.Helper()
 	tx, err := db.Begin()
 	check(t, err)
 	defer tx.Rollback()
-	const insert = "INSERT INTO receipts(id,post_id,body) VALUES (?,?,?)"
 	result := "created"
 	switch mode {
 	case "upsert":
-		n, err := execSQL(t, tx, insert+" ON DUPLICATE KEY UPDATE id=id", form, post, body).RowsAffected()
+		n, err := execSQL(t, tx, insertReceipt+" ON DUPLICATE KEY UPDATE id=id", form, post, body).RowsAffected()
 		check(t, err)
 		result = strconv.FormatInt(n, 10)
 		if n != 1 {
 			return result
 		}
 	case "insert":
-		if _, err := tx.Exec(insert, form, post, body); err != nil {
+		if _, err := tx.Exec(insertReceipt, form, post, body); err != nil {
 			wantError(t, err, 1062)
-			var originalPost int
-			var originalBody string
-			check(t, tx.QueryRow("SELECT post_id,body FROM receipts WHERE id=? FOR UPDATE", form).Scan(&originalPost, &originalBody))
-			if originalPost != post || originalBody != body {
-				return "conflict"
-			}
-			return "reuse"
+			return compareReceipt(t, tx, form, post, body)
 		}
 	default:
 		t.Fatal(mode)

@@ -23,7 +23,9 @@ go run ./internal/check benchmark
 
 Expect the [pending form check](REFERENCE.md#wait-for-an-invoice-to-appear) to hold a reply after one byte of the redirected page. The form offers a link to check the result. A list of the latest 20 may already have moved on.
 
-Extend the [billing app](REFERENCE.md#add-payments-after-paging-invoices) to page through the full list too. Commit one invoice. Lose the redirect and save 21 more before checking. Try the same submission on another server and an intentional second invoice with the same amount. Can the clerk tell which one was saved? Compare [the blog’s receipts](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost). Reject a design that silently repeats a save or combines two intended invoices.
+Try the [billing app](REFERENCE.md#add-payments-after-paging-invoices) with both lists paged. Lose the redirect. Save 21 more invoices including one with identical values. In a SQLite trial the latest page had no match and the older page had two. Resubmitting through a second router created invoice 23.
+
+Can the clerk use the same form to recover just their invoice? Compare [a guest’s receipt](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost) and [overlapping retries](DECISIONS.md#d198-read-one-receipt-during-two-mysql-retries). Try both a commit and a rollback. Reject an answer that silently repeats a save, combines two intended invoices or leaves the clerk stuck.
 
 ## Which app goes where
 
