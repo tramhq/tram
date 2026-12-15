@@ -5,14 +5,13 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/tramhq/tram/internal/schema"
 )
 
 func adapter(in input, out files) error {
 	var fields, initializers strings.Builder
 	modelsImport := ""
-	if len(in.Tables) > 0 {
-		modelsImport = fmt.Sprintf("%q\n", in.Module+"/app/models")
-	}
 	setupImport, systems := "", ""
 	if in.Setup {
 		setupImport = fmt.Sprintf("%q\n", in.Module+"/db/setup")
@@ -24,6 +23,12 @@ func adapter(in input, out files) error {
 	// Only storage depends on the schema. Fixture methods are editable app
 	// code and need not exist (or compile) to regenerate this adapter.
 	for _, table := range slices.Sorted(maps.Keys(in.Tables)) {
+		if schema.ReferenceCount(in.Tables[table]) > 1 {
+			continue
+		}
+		if modelsImport == "" {
+			modelsImport = fmt.Sprintf("%q\n", in.Module+"/app/models")
+		}
 		name := exported(singular(table))
 		args := fmt.Sprintf("[models.%s, models.%sParams]", name, name)
 		fmt.Fprintf(&fields, "%s *apptest.FixtureSet%s\n", table, args)

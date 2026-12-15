@@ -59,7 +59,7 @@ For framework development, run `go install ./cmd/tram` from the repo root. Apps 
 
 New apps include a [short README](blog/README.md) for the next maintainer. It points to the app’s own files, tests and the installed package guides. Regeneration leaves your edits to that README, `.gitignore` and `.gitattributes` alone. If you maintain an older app, add `/var/storage/` to `.gitignore` before saving local uploads there.
 
-The starter [files](internal/project/starter/) and [scaffold templates](internal/generate/seed/) become yours to edit. Use singular names like `Article` and snake_case fields. Tram appends `s` to make collections. The scaffold supports required `string`, `text` and [`integer`](#store-a-whole-number) fields plus one `references` field to an existing top-level scaffold. It generates an index, a form, a create action and a show page for each top-level resource. A nested resource adds a discussion to its parent. Both resources can be scaffolded before the first migration.
+The starter [files](internal/project/starter/) and [scaffold templates](internal/generate/seed/) become yours to edit. Use singular names like `Article` and snake_case fields. Tram appends `s` to make collections. The scaffold supports required `string`, `text` and [`integer`](#store-a-whole-number) fields plus one `references` field to an existing top-level scaffold. It generates an index, a form, a create action and a show page for each top-level resource. A nested resource adds a discussion to its parent. Both resources can be scaffolded before the first migration. To [share one source between posts](#cite-one-source-from-two-posts), use two references in a handwritten migration.
 
 Scaffolding builds and initializes `db/migrate` and its imports to [order the new migration](#check-merged-migrations). Use trusted code that only registers migrations at startup. No database connection is needed.
 
@@ -1106,6 +1106,40 @@ Run `go test -count=1 ./app/controllers/publishing`. A blank caption should leav
 
 Keep `app/controllers/citations_test.go` too. It uses the whole app and its fixtures. Repair `pages.go` and run `go tool tram test`. Check that both `TestCreateCitation` and `TestCitation` run with `go test -count=1 -v ./app/controllers/...`. If the child is already in another package, [move it explicitly](#test-the-archive-page-while-another-controller-is-broken). Regeneration never moves editable code.
 
+### Cite one source from two posts
+
+Keep a source’s title and address in one place. Give each post its own caption. Run [the journal](internal/project/journal_test.go) from the repository root on SQLite and again with a [disposable PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v ./internal/project -run '^TestSharedSourceWorkflow$'
+```
+
+To try it yourself, start a fresh `tram new journal` with [this version of Tram](#start-from-an-empty-directory). Run `cd journal` and `go tool tram generate scaffold Post title:string`. Use sample data. This example accepts public submissions.
+
+Copy the four Go files from [the journal](internal/project/testdata/journal/) into the same directories in your app. In [the migration](internal/project/testdata/journal/db/migrate/create_citations.go) replace `20060102150405` with a UTC timestamp one second after the Post migration. Put that same prefix and an underscore before the filename. [Tram orders versions by their registered names](#check-merged-migrations). In `config/routes.go` add an entry to `route.Map`.
+
+```go
+{Name: "citations", Under: "posts", Only: route.Create, Form: true, Permit: []string{"choice", "caption"}},
+```
+
+```sh
+go tool tram db:migrate
+go tool tram generate --check
+go test -count=1 -v ./app/controllers -run '^TestSharedSource$'
+```
+
+The [action](internal/project/testdata/journal/app/controllers/citations.go) takes the post ID from the URL. `Form: true` lets the controller define its own input. There’s no public route to edit sources. In [app/models/citation.go](internal/project/testdata/journal/app/models/citation.go) follow the two calls.
+
+```go
+citation, err := post.Cite(ctx, sourceID, caption)
+// After checking err, read the current titles and addresses.
+lines, err := post.Citations(ctx)
+```
+
+For this table with two references, Tram generates the record, a column list and a scanner in `app/models/citation_gen.go`. Write the queries beside it. `Cite` checks the caption and inserts only if the source is approved. The unique index allows the same source on another post. Missing, unapproved and duplicate choices return `sql.ErrNoRows`. The [test](internal/project/testdata/journal/app/controllers/citations_test.go) checks both foreign keys, the text response and both captions after one correction. Then one post cites a second source. Withdrawing approval hides the citations on the next read. The app supplies the rule. Other SQL writers must observe it too.
+
+Try `go tool tram generate migration add citations page:integer`, then repeat the checks above. The generated scanner picks up the new field. [Keep the same pinned tool](#check-which-copy-go-selected) while you finish the change. Earlier generators reject the second reference.
+
 ### Upgrade a worker with pending jobs
 
 For an app using `jobs.Cron`, `jobs.OnDemand` or `jobs.Drain`, [back up](#verify-a-backup) and stop writers, including workers. Run the new app’s migration with [`jobs.Schema`](jobs/schema.go) before serving. For the deployed blog run `./blog migrate` with the deployment database. Building the index can block writes. A mail-only app can still start with the previous queue schema.
@@ -1569,7 +1603,7 @@ If the fields on a `Create` belong to the controller, set `Form: true` in the ro
 
 The login handler verifies the token from `auth.LoginToken(ctx)` through `auth.SignIn`.
 
-The generator covers the reference app's conventions. Use regular plurals ending in `s`, one level of nesting, integer IDs, non-null text and [integer fields](#store-a-whole-number), optional timestamps and at most one parent reference. Generated queries cover Create, Last, All and top-level Find. Add [custom reads](#find-an-older-post) in ordinary Go beside the generated model.
+The generator covers the reference app’s conventions. Use regular plurals ending in `s`, one level of nesting, integer IDs, non-null text and [integer fields](#store-a-whole-number) and optional timestamps. With zero or one parent, generated queries cover Create, Last, All and top-level Find. Add [custom reads](#find-an-older-post) in ordinary Go beside the generated model. For [multiple references](#cite-one-source-from-two-posts), write a migration and your own queries.
 
 #### Give a form its own fields
 

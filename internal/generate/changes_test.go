@@ -345,3 +345,66 @@ func TestBooleanBindings(t *testing.T) {
 		t.Errorf("bound a private field: %s", binding)
 	}
 }
+
+func TestMultipleReferences(t *testing.T) {
+	id := schema.Column{Name: "id", Type: "integer", PrimaryKey: true}
+	ref := func(name string) schema.Column {
+		return schema.Column{Name: name + "_id", Type: "integer", References: name + "s"}
+	}
+	post, source := ref("post"), ref("source")
+	for _, keys := range [][]schema.Column{{post, source}, {source, post}, {source, ref("editor"), post}} {
+		cols := append([]schema.Column{id}, keys...)
+		in := input{Tables: map[string][]schema.Column{"citations": cols}}
+		out := files{}
+		if err := models(in, out); err != nil {
+			t.Fatal(err)
+		}
+		record := out["app/models/citation_gen.go"]
+		if !strings.Contains(record, "readCitationProjection") || strings.Contains(record, "Query") || strings.Contains(record, "Params") {
+			t.Fatalf("expected only a record and projection: %s", record)
+		}
+		for _, key := range keys {
+			if !strings.Contains(record, exported(key.Name)+" int64") {
+				t.Fatal("missing key", key.Name)
+			}
+		}
+		if err := adapter(in, out); err != nil || strings.Contains(out["apptest/app_gen.go"], "models.Citation") {
+			t.Fatal("unexpected fixture storage", err)
+		}
+		for _, permit := range [][]string{nil, {"post_id"}, {"source_id"}, {"caption"}} {
+			r := route.Resource{Name: "citations", Only: route.Create, Permit: permit}
+			if _, err := permittedFields(in, r); err == nil || !strings.Contains(err.Error(), "config/routes.go: citations.Create") || !strings.Contains(err.Error(), "Form: true") {
+				t.Fatalf("expected form guidance for %v, got %v", permit, err)
+			}
+		}
+	}
+	for _, keys := range [][]schema.Column{{post, ref("citation")}, {ref("citation"), post}, {post, post}} {
+		if _, err := describeModel("citations", append([]schema.Column{id}, keys...)); err == nil {
+			t.Fatal("accepted invalid references", keys)
+		}
+	}
+}
+
+func TestMultipleReferenceNames(t *testing.T) {
+	id := schema.Column{Name: "id", Type: "integer", PrimaryKey: true}
+	tables := map[string][]schema.Column{
+		"posts":     {id, {Name: "citations", Type: "text"}},
+		"sources":   {id, {Name: "citations", Type: "text"}},
+		"citations": {id, {Name: "post_id", Type: "integer", References: "posts"}, {Name: "source_id", Type: "integer", References: "sources"}},
+		// No CitationQuery, CitationParams or Citations collection to collide with.
+		"citation_querys": {id}, "citation_params": {id}, "citationss": {id},
+	}
+	if err := validateTables(tables, nil); err != nil {
+		t.Fatal(err)
+	}
+	link := tables["citations"]
+	tables["citations"] = append(link, schema.Column{Name: "source_i_d", Type: "text"})
+	if err := validateTables(tables, nil); err == nil || !strings.Contains(err.Error(), "SourceID") {
+		t.Fatalf("expected SourceID conflict, got %v", err)
+	}
+	delete(tables, "citations")
+	tables["post_querys"] = link
+	if err := validateTables(tables, nil); err == nil || !strings.Contains(err.Error(), "models.PostQuery") {
+		t.Fatalf("expected PostQuery conflict, got %v", err)
+	}
+}

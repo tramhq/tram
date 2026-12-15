@@ -74,9 +74,13 @@ func CheckModelNames(tables map[string][]Column, changed map[string][]string) er
 			continue
 		}
 		model := Exported(strings.TrimSuffix(table, "s"))
-		names := []string{model, model + "Query", model + "Params"}
-		// With a parent the collection is a method, checked by CheckSelectors.
-		if !slices.ContainsFunc(columns, func(c Column) bool { return c.References != "" }) {
+		names := []string{model}
+		refs := ReferenceCount(columns)
+		if refs < 2 {
+			names = append(names, model+"Query", model+"Params")
+		}
+		// With one reference the collection is a method, checked by CheckSelectors.
+		if refs == 0 {
 			names = append(names, Exported(table))
 		}
 		for _, name := range names {
@@ -110,6 +114,7 @@ func CheckSelectors(tables map[string][]Column, changed map[string][]string) err
 		if !ValidTableName(table) || (changed != nil && !slices.ContainsFunc(tables[table], hasID)) {
 			continue
 		}
+		scoped := ReferenceCount(tables[table]) == 1
 		for _, c := range tables[table] {
 			if !ValidColumnName(c.Name) {
 				continue
@@ -118,7 +123,7 @@ func CheckSelectors(tables map[string][]Column, changed map[string][]string) err
 			if err := claim(table, c.Name, source); err != nil {
 				return err
 			}
-			if parent := c.References; parent != "" && c.Name == strings.TrimSuffix(parent, "s")+"_id" {
+			if parent := c.References; scoped && parent != "" && c.Name == strings.TrimSuffix(parent, "s")+"_id" {
 				if err := claim(parent, table, "association from "+source); err != nil {
 					return err
 				}

@@ -114,6 +114,8 @@ A scaffold starts public. Anyone can submit a form and read saved fields. Use th
 
 For a new resource, try `go tool tram generate scaffold Article title:string body:text`, then migrate and test. Check existing routes and names first. Fields can use `string`, `text` or `integer` for a signed 64-bit whole number. Scaffold the parent first for a field such as `article:references`.
 
+To link two existing records, write a migration with two `t.References` fields such as `t.References("post").Null(false).ForeignKey(true)` and the same for `source`. Give the version a UTC timestamp after the latest one so you can keep generating migrations. Run `go tool tram db:migrate`. For multiple references to different tables, look in `app/models` for the generated record and scanner. Write your queries in a separate Go file beside them. The scaffold accepts at most one parent.
+
 The migration for a new scaffold uses `t.NoIDReuse()`. That keeps a deleted article’s link and reply form from reaching another article when the database assigns the IDs. Earlier tables keep their old rules. Check the parent too when adding replies. Before changing an installed table, read `go doc github.com/tramhq/tram/db.Migrator.NoIDReuse` and try the upgrade on a backup.
 
 Scaffolding builds and initializes [db/migrate](db/migrate/) and its imports to put the new migration after the registered versions. Use trusted code that only registers migrations at startup. The controller can be broken. No database connection is needed.

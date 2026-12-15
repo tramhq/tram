@@ -6,13 +6,15 @@ package models
 	"github.com/tramhq/tram/db"
 ){{else}}import "github.com/tramhq/tram/db"{{end}}
 
-type {{.Name}} struct {
+{{if .ProjectionOnly}}// {{.Name}} has multiple references. Tram generates the record and scanner.
+// Write your queries in a separate file in app/models.
+{{end}}type {{.Name}} struct {
 	_ struct{} // Use named fields. Migrations can change their order.
 	{{range .Fields}}{{.}}
 	{{end}}
 }
 
-{{if .Parent}}type {{.Name}}Query struct {
+{{if not .ProjectionOnly}}{{if .Parent}}type {{.Name}}Query struct {
 	{{.ParentID}} int64
 }
 
@@ -27,7 +29,7 @@ type {{.Name}}Params struct {
 	{{end}}
 }
 
-// Use {{.Projection}} with read{{.Name}}Projection. SELECT * can return a different column order.
+{{end}}// Use {{.Projection}} with read{{.Name}}Projection. SELECT * can return a different column order.
 const {{.Projection}} = `{{columns .Names}}`
 
 func read{{.Name}}Projection(row db.Scanner) ({{.Name}}, error) {
@@ -36,7 +38,7 @@ func read{{.Name}}Projection(row db.Scanner) ({{.Name}}, error) {
 	return {{.Var}}, err
 }
 
-func ({{if .Parent}}q {{end}}{{.Name}}Query) Create(ctx db.Context, params {{.Name}}Params) ({{.Name}}, error) {
+{{if not .ProjectionOnly}}func ({{if .Parent}}q {{end}}{{.Name}}Query) Create(ctx db.Context, params {{.Name}}Params) ({{.Name}}, error) {
 	if err := params.Validate(); err != nil {
 		return {{.Name}}{}, err
 	}
@@ -71,3 +73,4 @@ func ({{.Name}}Query) All(ctx db.Context) ([]{{.Name}}, error) {
 	}
 	return db.Collect(rows, read{{.Name}}Projection)
 }
+{{end}}
