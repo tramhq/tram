@@ -15,6 +15,7 @@ import (
 )
 
 type workflow struct {
+	dir       string
 	run, tram func(...string) string
 	read      func(string) string
 	write     func(string, string)
@@ -61,7 +62,7 @@ func newWorkflow(t *testing.T, name string) workflow {
 		}
 	}
 
-	return workflow{run, tram, read, write}
+	return workflow{dir, run, tram, read, write}
 }
 
 func TestInvoiceWorkflow(t *testing.T) {

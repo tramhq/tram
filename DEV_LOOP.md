@@ -2603,6 +2603,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Keep the same startup options on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect) | 524 / 530 | 608 / 627 | 559 / 569 | 638 / 694 | 464 / 475 | 464 / 485 | 4.847 s |
 | [Switch editions with a warm discussion](REFERENCE.md#switch-editions-with-a-warm-discussion) | 522 / 525 | 600 / 606 | 548 / 553 | 626 / 675 | 441 / 461 | 445 / 461 | 4.780 s |
 | [Test a migration with existing rows](REFERENCE.md#test-a-migration-with-existing-rows) | 516 / 520 | 604 / 617 | 551 / 552 | 626 / 626 | 441 / 460 | 454 / 479 | 4.705 s |
+| [Scaffold a child beside its parent controller](REFERENCE.md#add-citations-while-another-controller-is-broken) | 523 / 545 | 607 / 614 | 553 / 561 | 614 / 642 | 428 / 449 | 447 / 452 | 4.701 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2921,3 +2922,16 @@ In one `tram dev` session per layout, make the five [controller heading edits](i
 | 128 | Go aliases in the new package’s router | 873, 860, 845, 864, 827 | 773, 782, 751, 766, 753 |
 
 December 15, 2026. Private trials on [the same base](https://github.com/tramhq/tram/commit/14ad0f9b00716b29c8caa6882c5b8178807631b9), WSL2, Go 1.27.5, cgo off, SQLite. Every direct import save with 128 moved missed the second in `go build` alone. Generation took 19–20 ms. No unchanged repeat. In separate [build traces](#editing-the-form-in-its-own-package) of one more heading change, compiling those controllers took about 273 ms in either layout. Recompiling registrations took another 335 ms with a direct import. With [aliases](DECISIONS.md#d142-keep-the-router-when-only-a-controller-body-changes), Go rebuilt the aliases in 43 ms and reused both registrations. These trials predate the final output checks. [Model edits](#changing-one-model) have different costs.
+
+### Rechecking edits after controller packages
+
+Run [the model exercise](REFERENCE.md#change-a-date-and-a-validation-rule) on [the build with controller packages](https://github.com/tramhq/tram/commit/98c859a5cac89161bdb0b549f83483cbda44ff56) without moving any models or controllers. December 15, 2026, Linux on WSL2, Go 1.27.5, cgo off, SQLite. One save per edit, date first, in each warm app.
+
+| Resources | Date to HTTP in ms | Title rule to HTTP in ms |
+| ---: | ---: | ---: |
+| 4 | 558 | 593 |
+| 32 | 912 | 968 |
+| 64 | **1344** | **1390** |
+| 128 | **2239** | **2281** |
+
+All 228 creation tests passed. `go build` alone took 1278 and 1322 ms at 64, then 2169 and 2203 ms at 128. Generation took 10, 10, 20 and 19 ms on those saves. No repeats. Moving controllers can [isolate a test](REFERENCE.md#add-citations-while-another-controller-is-broken). The test still needs its models to compile.

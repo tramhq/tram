@@ -74,6 +74,9 @@ func (s scaffold) routeEntry(root bool) string {
 	extra, actions := "", "route.Index | route.Show | route.Create"
 	if s.Parent != "" {
 		extra, actions = fmt.Sprintf("Under: %q, ", s.ParentKey+"s"), "route.Index | route.Create"
+		if s.ControllerPackage != "" {
+			extra += fmt.Sprintf("ControllerPackage: %q, ", s.ControllerPackage)
+		}
 	} else if root {
 		extra = "Root: true, "
 	}
@@ -115,16 +118,9 @@ func matchesShow(sig string, params []string) bool {
 
 // Add explicit typed arguments only at the original scaffold's two seams.
 // All unrelated bytes stay as they were. No application package is loaded.
-func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
+func (s *scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 	table := s.ParentKey + "s"
-	var pkg string
-	for _, r := range routes {
-		if r.Name == table {
-			pkg = r.ControllerPackage
-			break
-		}
-	}
-	stem, err := controllerStem(plan.root.FS(), pkg, table)
+	stem, err := controllerStem(plan.root.FS(), s.ControllerPackage, table)
 	if err != nil {
 		return err
 	}
@@ -155,7 +151,16 @@ func (s scaffold) connectParent(plan *seedPlan, routes route.Map) error {
 		return fmt.Errorf("%s: expected scaffold signature {{ view Show(%s) }}%s, leaving your custom view untouched", view, strings.Join(params, ", "), hint)
 	}
 	call := "return ctx.HTML(" + pagePackage(table) + ".Show(" + args + "))"
-	at, noStore, err := showReturn(code, controller, s.ParentCollection+"Controller", call)
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, code, controller, parser.SkipObjectResolution)
+	if err != nil {
+		return fmt.Errorf("cannot safely edit %s: %w", code, err)
+	}
+	// The controller directory and its Go package name can differ.
+	if s.ControllerPackage != "" {
+		s.GoPackage = file.Name.Name
+	}
+	at, noStore, err := showReturn(set, file, code, controller, s.ParentCollection+"Controller", call)
 	if err != nil {
 		return err
 	}
@@ -191,12 +196,7 @@ func lineEndings(addition, original string) string {
 
 // A matching line in a comment, example string or different method is never
 // an edit point. Only the scaffold command reads the file it is about to edit.
-func showReturn(path, src, receiver, call string) (int, bool, error) {
-	set := token.NewFileSet()
-	file, err := parser.ParseFile(set, path, src, parser.SkipObjectResolution)
-	if err != nil {
-		return 0, false, fmt.Errorf("cannot safely edit %s: %w", path, err)
-	}
+func showReturn(set *token.FileSet, file *ast.File, path, src, receiver, call string) (int, bool, error) {
 	at := -1
 	noStore := false
 	for _, decl := range file.Decls {

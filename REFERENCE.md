@@ -1062,6 +1062,32 @@ Importing the app’s `apptest` brings back the full router. Any model, view or 
 
 **Move back.** Restore the controller and tests in their original packages, remove `ControllerPackage` and regenerate with the tool that understood the setting. Run the full tests before changing the pinned tool. [A leftover router](DECISIONS.md#d201-test-one-controller-package) could otherwise keep testing an old page.
 
+### Add citations while another controller is broken
+
+In a disposable [new blog](#start-from-an-empty-directory), run `go tool tram generate scaffold Post title:string body:text`. Keep sample data only. The forms are public. Move just `app/controllers/posts.go` to `app/controllers/publishing/posts.go`. Change its package to `publishing` and add `ControllerPackage: "publishing"` to the posts entry in `config/routes.go`. Leave the creation test where it is.
+
+Try an incomplete edit in `app/controllers/pages.go`, such as a final line of `func unfinished(`. Run the usual commands.
+
+```sh
+go tool tram generate scaffold Citation post:references caption:string url:string
+go tool tram db:migrate
+go tool tram generate --check
+go tool tram routes
+```
+
+Expect `app/controllers/publishing.CitationsController.Create` for `POST /posts/{post_id}/citations`. The new controller starts beside its parent. Its route names the package explicitly. Moving just the parent later can leave the desk’s router without the post page the form redirects to.
+
+Copy [the citation test](internal/project/testdata/publishing/citation_test.go) to `app/controllers/publishing/citation_test.go`. It imports `github.com/tramhq/tram/apptest` and the app’s migrations, then uses the publishing router with its own posts.
+
+```go
+s := apptest.New(t, publishing.New)
+f := apptest.NewFixtureSet[models.Post, models.PostParams](s)
+```
+
+Run `go test -count=1 ./app/controllers/publishing`. A blank caption should leave the URL in the form. With invalid UTF-8 or NUL, the [scaffold clears all fields](DECISIONS.md#correct-the-invoice-in-its-frame). A saved citation should appear only under the right post. The [workflow test](internal/project/publishing_test.go) checks the blank caption and the saved citation before repairing the other controller.
+
+Keep `app/controllers/citations_test.go` too. It uses the whole app and its fixtures. Repair `pages.go` and run `go tool tram test`. Check that both `TestCreateCitation` and `TestCitation` run with `go test -count=1 -v ./app/controllers/...`. If the child is already in another package, [move it explicitly](#test-the-archive-page-while-another-controller-is-broken). Regeneration never moves editable code.
+
 ### Upgrade a worker with pending jobs
 
 For an app using `jobs.Cron`, `jobs.OnDemand` or `jobs.Drain`, [back up](#verify-a-backup) and stop writers, including workers. Run the new app’s migration with [`jobs.Schema`](jobs/schema.go) before serving. For the deployed blog run `./blog migrate` with the deployment database. Building the index can block writes. A mail-only app can still start with the previous queue schema.

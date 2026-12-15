@@ -676,7 +676,10 @@ func TestChildOfMovedParent(t *testing.T) {
 	moved := "app/controllers/stories/blog_posts.go"
 	authWrite(t, dir, "config/routes.go", strings.Replace(files["config/routes.go"], `Name: "blog_posts"`, `Name: "blog_posts", ControllerPackage: "stories"`, 1))
 	authWrite(t, dir, moved, strings.Replace(files["app/controllers/blog_posts.go"], "package controllers", "package stories", 1))
-	for _, target := range []string{groupFile("stories"), groupAliases("stories")} {
+	for _, target := range []string{
+		groupFile("stories"), groupAliases("stories"),
+		"app/controllers/stories/reviews.go", "app/controllers/reviews_test.go",
+	} {
 		authWrite(t, dir, target, "package stories\n")
 		before := seedSnapshot(t, dir)
 		if _, err := Scaffold(t.Context(), dir, "Review", []string{"blog_post:references", "text:text"}, noRegistrations); err == nil || !strings.Contains(err.Error(), target) || !maps.Equal(before, seedSnapshot(t, dir)) {
@@ -691,7 +694,42 @@ func TestChildOfMovedParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := seedSnapshot(t, dir)
-	if !strings.Contains(after[moved], "blog_posts.Show(record, reviews)") || after["app/controllers/blog_posts.go"] != files["app/controllers/blog_posts.go"] || after["app/controllers/reviews.go"] == "" {
+	if !strings.Contains(after[moved], "blog_posts.Show(record, reviews)") || after["app/controllers/blog_posts.go"] != files["app/controllers/blog_posts.go"] {
 		t.Fatalf("unexpected edit:\n%s", after[moved])
+	}
+	if !strings.HasPrefix(after["app/controllers/stories/reviews.go"], "package stories\n") ||
+		!strings.HasPrefix(after["app/controllers/reviews_test.go"], "package controllers_test\n") ||
+		after["app/controllers/reviews.go"] != "" || after["app/controllers/stories/reviews_test.go"] != "" {
+		t.Fatal("expected a controller beside its parent and a full-app creation test")
+	}
+	test := after["app/controllers/reviews_test.go"]
+	for _, want := range []string{"Keep this test here", "app/controllers/stories", "github.com/tramhq/tram/apptest", "example.com/forum/internal/router/stories"} {
+		if !strings.Contains(test, want) {
+			t.Errorf("creation test missing %q", want)
+		}
+	}
+	routes, err := readRoutes([]byte(after["config/routes.go"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := routes[len(routes)-1]
+	if child.Name != "reviews" || child.Under != "blog_posts" || child.ControllerPackage != "stories" {
+		t.Fatalf("unexpected child route: %+v", child)
+	}
+}
+
+func TestChildUsesParentPackageClause(t *testing.T) {
+	dir := seedApp(t)
+	files := seedSnapshot(t, dir)
+	authWrite(t, dir, "config/routes.go", strings.Replace(files["config/routes.go"], `Name: "blog_posts"`, `Name: "blog_posts", ControllerPackage: "controllers"`, 1))
+	const parent = "app/controllers/controllers/blog_posts.go"
+	authWrite(t, dir, parent, strings.Replace(files["app/controllers/blog_posts.go"], "package controllers", "package desk", 1))
+	if _, err := Scaffold(t.Context(), dir, "BookingWindow", []string{"blog_post:references", "title:string"}, noRegistrations); err != nil {
+		t.Fatal(err)
+	}
+	after := seedSnapshot(t, dir)
+	if !strings.HasPrefix(after["app/controllers/controllers/booking-windows.go"], "package desk\n") ||
+		!strings.HasPrefix(after["app/controllers/booking-windows_test.go"], "package controllers_test\n") {
+		t.Fatal("lost the parent package or the Go-safe file names")
 	}
 }
