@@ -89,12 +89,19 @@ func Migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) erro
 // one connection cannot detect session changes on other connections.
 // Previously committed versions survive a later failure.
 func (database *Database) Migrate(ctx context.Context, systems ...SystemSchema) error {
+	if err := database.checkPool(ctx, "Migrate"); err != nil {
+		return err
+	}
+	return poolMigrationError(database.migrate(ctx, "", systems...))
+}
+
+func (database *Database) checkPool(ctx context.Context, operation string) error {
 	temporary, err := database.hasTemporaryObjects(ctx)
 	if err != nil {
 		return err
 	}
 	if temporary {
-		return errors.New("Migrate requires a dedicated pool without temporary objects")
+		return errors.New(operation + " requires a dedicated pool without temporary objects")
 	}
 	if !database.postgres {
 		var attached bool
@@ -103,10 +110,13 @@ func (database *Database) Migrate(ctx context.Context, systems ...SystemSchema) 
 			return err
 		}
 		if attached {
-			return errors.New("Migrate requires a dedicated pool without attached databases")
+			return errors.New(operation + " requires a dedicated pool without attached databases")
 		}
 	}
-	err = database.migrate(ctx, "", systems...)
+	return nil
+}
+
+func poolMigrationError(err error) error {
 	if err == missingMigration {
 		return errors.New("this build lacks an applied migration. Check the supplied database and retry with an app build that includes all applied migrations.")
 	}
