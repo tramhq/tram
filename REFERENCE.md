@@ -1941,6 +1941,8 @@ Run `go run ./internal/check browser authors recovery attachments live cache con
 | `watchtrace` | Run separately to [break down a live build](DECISIONS.md#trace-a-running-build) on each save. Recording Go’s action graph adds work. Regular checks and app builds leave it off. |
 | `growth` | [Time a growing app](#time-the-same-edit-as-an-app-grows) with 1 to 128 resources on SQLite. Run separately from other builds. |
 | `related` | [Edit a post with three child collections](#edit-a-post-with-three-child-collections) at 4 to 128 resources on SQLite. Run separately from other builds. |
+| `modelgrowth` | [Change a model](#change-a-date-and-a-validation-rule) at the same sizes. Expect missed deadlines in the larger apps. |
+| `editions` | [Share a rule with an import preview](#share-a-rule-with-an-import-preview) in the 128-resource app. Run separately from other builds. |
 | `browser` | Launches a fresh browser against the standalone deployment. Rejects a blank reply, submits a valid one and checks the same page and frame survive on both discussion pages. A fresh GET must show the new reply exactly once. [Keep a draft](#keep-a-guest-reply-during-maintenance) through two rejected submissions and confirm one save and one notification after restart. |
 | `authors` | [Resume a private draft](internal/check/drafts.go) after a restart, try two tabs and switch authors in Chrome. [Publish a reviewed revision once](internal/check/publications.go) and [check its digest](internal/check/scheduled.go). [Check publishing](internal/check/authors.go), ownership, tokens, replies, validation and sign-out. [Search across pages and go Back](internal/check/post_history.go) after switching authors. [Keep a saved list open](#keep-a-saved-list-open) through a change and sign-out on a second copy. Check that submitted searches follow the URL and unsent text stays cleared. |
 | `recovery` | [Request a code in Chrome](internal/check/recovery.go), read it from a local mail receiver and change the password. Confirm delivery of the second email and rejection of both the old password and the old session. |
@@ -2015,6 +2017,20 @@ if len([]rune(strings.TrimSpace(p.Title))) < 3 {
 ```
 
 The check posts “Go” and an empty body directly to `/posts` over HTTP. Both versions reject it with 422, so that request is safe to repeat. The timer runs from the write until the form shows the new title error. With a filled body the old server would save another post. The check sends that request only once after the new message appears. It expects the same title error, then saves “Run” and verifies that the table holds just the two accepted posts.
+
+### Share a rule with an import preview
+
+Both editions of a journal allow “Go” as a headline. So does a separate program that previews an import. Now require at least three Unicode code points after trimming whitespace. From the repository root, run this SQLite exercise by itself.
+
+```sh
+go run ./internal/check editions
+```
+
+The [check](internal/check/editions.go) creates the same 128 resources as [the model exercise](#change-a-date-and-a-validation-rule). Follow the rule from [one desk](internal/check/testdata/editions/blog/app/models/post.go) and [the other](internal/check/testdata/editions/blog/app/models/post01.go) to the [web adapter](internal/check/testdata/editions/blog/app/models/internal/editorial/story.go). Only the website needs to turn a problem into a validation error. The [preview](internal/check/testdata/editions/importer/main.go) imports [the same rule](internal/check/testdata/editions/blog/app/models/press/validation.go) and the Go standard library.
+
+Compare [the original check](internal/check/testdata/editions/blog/app/models/press/title.go) and [the edit](internal/check/testdata/editions/edited/title.go). Expect the new title error in under a second on the first desk. Both forms must reject “Go”, save “Run” and preserve the earlier stories. The rebuilt preview must also reject “ 雨🌲 ”. Only two Unicode code points remain after trimming. A previously built preview can still accept the old title. Rebuild both consumers before relying on the new rule.
+
+To try a failure, change only the preview on a disposable copy. Let it keep accepting every nonempty title. Both desks can pass while the [preview check fails](DECISIONS.md#d195-share-one-title-rule-with-an-importer). Compare [the cost of editing the model directly](DEV_LOOP.md#editing-a-shared-title-rule).
 
 ### Keep serving guests during a backfill
 

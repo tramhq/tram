@@ -17,7 +17,7 @@ import (
 var commentButton = edit{"app/views/comments/list.html", "Add comment", "<button>Add comment</button>", "<button>Add comment</button>"}
 
 // Keep the first family unchanged as more parents and their children arrive.
-func growRelated(ctx context.Context, parent, tram string, n int, models bool) error {
+func growRelated(ctx context.Context, parent, tram string, n int, name string) error {
 	if err := command(ctx, parent, tram, "new", "blog").Run(); err != nil {
 		return err
 	}
@@ -43,6 +43,11 @@ func growRelated(ctx context.Context, parent, tram string, n int, models bool) e
 			}
 		}
 	}
+	if name == "editions" {
+		if err := prepareEditions(ctx, parent); err != nil {
+			return err
+		}
+	}
 	if err := command(ctx, dir, tram, "db:migrate").Run(); err != nil {
 		return err
 	}
@@ -58,7 +63,10 @@ func growRelated(ctx context.Context, parent, tram string, n int, models bool) e
 		return err
 	}
 	live := withDev(ctx, dir, tram, []string{"_TRAM_DEV_TIMINGS=1"}, func(ctx context.Context, s *server, log string) error {
-		if models {
+		switch name {
+		case "editions":
+			return checkEditions(ctx, dir, s, log, before)
+		case "modelgrowth":
 			return checkModelSaves(ctx, dir, s, log, before)
 		}
 		headings := liveCheck{}.checkSaves(ctx, dir, s, log)

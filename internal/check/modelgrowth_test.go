@@ -56,7 +56,10 @@ func TestModelGrowthWaitsOnlyOnRejectedInput(t *testing.T) {
 			}))
 			defer app.Close()
 			s := &server{url: app.URL, client: direct}
-			err := s.checkPostAlert(t.Context(), tc.body, shortTitle)
+			err := s.checkPostAlert(t.Context(), "/posts", tc.body, shortTitle)
+			if err != nil && (!strings.HasPrefix(err.Error(), "POST /posts: ") || strings.Count(err.Error(), "POST /posts") != 1) {
+				t.Errorf("expected one request label, got %v", err)
+			}
 			if (err == nil) != tc.wantOK || requests.Load() != tc.wantRequests {
 				t.Fatalf("%d requests, error %v", requests.Load(), err)
 			}
@@ -66,7 +69,7 @@ func TestModelGrowthWaitsOnlyOnRejectedInput(t *testing.T) {
 
 func TestModelGrowthArticleTime(t *testing.T) {
 	const article = "<article><time>Published at noon</time></article>"
-	if got, err := postSignal(article, "time"); err != nil || got != "Published at noon" {
+	if got, err := postSignal(article, "time", "/posts"); err != nil || got != "Published at noon" {
 		t.Fatalf("article time %q, error %v", got, err)
 	}
 	for _, page := range []string{
@@ -75,7 +78,7 @@ func TestModelGrowthArticleTime(t *testing.T) {
 		"<div hidden>" + article + "</div>",
 		article + `<article><time class="old">yesterday</time></article>`,
 	} {
-		if _, err := postSignal(page, "time"); err == nil {
+		if _, err := postSignal(page, "time", "/posts"); err == nil {
 			t.Errorf("accepted %s", page)
 		}
 	}

@@ -26,17 +26,7 @@ func checkModelSaves(ctx context.Context, dir string, s *server, log string, bef
 	if err := s.awaitHeading(ctx, controllerEdit.html, true); err != nil {
 		return err
 	}
-	create := func(title, body, path string) error {
-		location, err := s.post(ctx, "/posts", url.Values{"title": {title}, "body": {body}})
-		if err != nil {
-			return err
-		}
-		if location != path {
-			return fmt.Errorf("POST /posts redirected to %q, want %q", location, path)
-		}
-		return s.get(ctx, path, "<p>"+body+"</p>")
-	}
-	if err := create("Go", "First walk", "/posts/1"); err != nil {
+	if err := s.createPost(ctx, "/posts", "Go", "First walk", 1); err != nil {
 		return err
 	}
 	d, err := db.Open(ctx, filepath.Join(dir, "test.sqlite3"))
@@ -56,7 +46,7 @@ func checkModelSaves(ctx context.Context, dir string, s *server, log string, bef
 		if err != nil {
 			return "", err
 		}
-		return postSignal(page, "time")
+		return postSignal(page, "time", path)
 	}
 	checkDate := func(layout string) error {
 		want := created.Format(layout)
@@ -84,22 +74,12 @@ func checkModelSaves(ctx context.Context, dir string, s *server, log string, bef
 			return fmt.Errorf("expected one %q in %s", from, target.file)
 		}
 		source = strings.Replace(source, from, to, 1)
-		file, changed := filepath.Join(dir, target.file), []byte(source)
-		fmt.Println("tram dev save to HTTP:", target.file, method)
-		save := time.Now()
-		if err := os.WriteFile(file, changed, 0644); err != nil {
+		elapsed, err := target.saveModel(dir, log, method, []byte(source), await)
+		if err != nil {
 			return err
 		}
-		written := time.Now()
-		if err := await(); err != nil {
-			return fmt.Errorf("%s: %w", method, err)
-		}
-		end := time.Now()
-		totals = append(totals, end.Sub(save))
-		fmt.Printf("  %d: %v\n", len(totals), end.Sub(save))
-		if detail := slowLiveSave(log, save, written, end); detail != "" {
-			fmt.Println(detail)
-		}
+		totals = append(totals, elapsed)
+		fmt.Printf("  %d: %v\n", len(totals), elapsed)
 		return nil
 	}
 
@@ -113,7 +93,7 @@ func checkModelSaves(ctx context.Context, dir string, s *server, log string, bef
 	if err := checkDate(newDate); err != nil {
 		return err
 	}
-	if err := s.checkPostAlert(ctx, "", bodyRequired); err != nil {
+	if err := s.checkPostAlert(ctx, "/posts", "", bodyRequired); err != nil {
 		return err
 	}
 	const bodyCheck = `if strings.TrimSpace(p.Body) == "" {`
@@ -122,17 +102,17 @@ func checkModelSaves(ctx context.Context, dir string, s *server, log string, bef
 	}
 	`
 	if err := measure("PostParams.Validate", bodyCheck, titleCheck+bodyCheck, func() error {
-		return s.checkPostAlert(ctx, "", shortTitle)
+		return s.checkPostAlert(ctx, "/posts", "", shortTitle)
 	}); err != nil {
 		return err
 	}
-	if err := s.checkPostAlert(ctx, "First walk", shortTitle); err != nil {
+	if err := s.checkPostAlert(ctx, "/posts", "First walk", shortTitle); err != nil {
 		return err
 	}
 	if err := checkDate(newDate); err != nil {
 		return err
 	}
-	if err := create("Run", "Second walk", "/posts/2"); err != nil {
+	if err := s.createPost(ctx, "/posts", "Run", "Second walk", 2); err != nil {
 		return err
 	}
 	var intact bool
@@ -154,16 +134,50 @@ func checkModelSaves(ctx context.Context, dir string, s *server, log string, bef
 	return growthChanges(before, after, target.file)
 }
 
+func (target edit) saveModel(dir, log, method string, changed []byte, await func() error) (time.Duration, error) {
+	file := filepath.Join(dir, target.file)
+	fmt.Println("tram dev save to HTTP:", target.file, method)
+	save := time.Now()
+	if err := os.WriteFile(file, changed, 0644); err != nil {
+		return 0, err
+	}
+	written := time.Now()
+	if err := await(); err != nil {
+		return 0, fmt.Errorf("%s: %w", method, err)
+	}
+	end := time.Now()
+	if detail := slowLiveSave(log, save, written, end); detail != "" {
+		fmt.Println(detail)
+	}
+	return end.Sub(save), nil
+}
+
+func (s *server) createPost(ctx context.Context, path, title, body string, id int) error {
+	location, err := s.post(ctx, path, url.Values{"title": {title}, "body": {body}})
+	if err != nil {
+		return err
+	}
+	want := fmt.Sprintf("%s/%d", path, id)
+	if location != want {
+		return fmt.Errorf("POST %s redirected to %q, want %q", path, location, want)
+	}
+	return s.get(ctx, want, "<p>"+body+"</p>")
+}
+
 // Only retry an empty body. Both versions must reject it. A valid body
 // can create a row on the old server, so submit it exactly once.
-func (s *server) checkPostAlert(ctx context.Context, body, want string) error {
+func (s *server) checkPostAlert(ctx context.Context, path, body, want string) error {
 	previous := ""
 	if body == "" {
 		previous = bodyRequired
 	}
-	return awaitModelChange(ctx, previous, want, func(ctx context.Context) (string, error) {
-		return s.postAlert(ctx, body)
+	err := awaitModelChange(ctx, previous, want, func(ctx context.Context) (string, error) {
+		return s.postAlert(ctx, path, body)
 	})
+	if err != nil {
+		return fmt.Errorf("POST %s: %w", path, err)
+	}
+	return nil
 }
 
 func awaitModelChange(ctx context.Context, previous, want string, read func(context.Context) (string, error)) error {
@@ -188,9 +202,9 @@ func awaitModelChange(ctx context.Context, previous, want string, read func(cont
 	}
 }
 
-func (s *server) postAlert(ctx context.Context, body string) (string, error) {
+func (s *server) postAlert(ctx context.Context, path, body string) (string, error) {
 	form := url.Values{"title": {"Go"}, "body": {body}}
-	req, err := http.NewRequestWithContext(ctx, "POST", s.url+"/posts", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, "POST", s.url+path, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", err
 	}
@@ -202,18 +216,18 @@ func (s *server) postAlert(ctx context.Context, body string) (string, error) {
 	defer res.Body.Close()
 	mediaType, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
 	if res.StatusCode != http.StatusUnprocessableEntity || mediaType != "text/html" {
-		return "", fmt.Errorf("POST /posts: expected 422 HTML, got %s %s", res.Status, res.Header.Get("Content-Type"))
+		return "", fmt.Errorf("expected 422 HTML, got %s %s", res.Status, res.Header.Get("Content-Type"))
 	}
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
 		return "", err
 	}
-	return postSignal(string(data), "alert")
+	return postSignal(string(data), "alert", path)
 }
 
 // Before the second creation, each scaffold page has exactly one article.
 // Check the markup of the article or creation form, including its ancestors.
-func postSignal(page, kind string) (string, error) {
+func postSignal(page, kind, path string) (string, error) {
 	doc, err := html.Parse(strings.NewReader(page))
 	if err != nil {
 		return "", err
@@ -231,8 +245,8 @@ func postSignal(page, kind string) (string, error) {
 			if !has(n, "role", "alert") {
 				continue
 			}
-			if n.Data != "div" || parent.Data != "form" || !has(parent, "action", "/posts") || !has(parent, "method", "post") {
-				return "", errors.New("expected an alert in the POST /posts form")
+			if n.Data != "div" || parent.Data != "form" || !has(parent, "action", path) || !has(parent, "method", "post") {
+				return "", errors.New("expected an alert in the submission form")
 			}
 		} else if n.Data != "time" {
 			continue

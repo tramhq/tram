@@ -2593,6 +2593,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Saving a reply on the fourth copy](REFERENCE.md#start-a-fourth-copy-while-replies-wait) | 539 / 550 | 626 / 631 | 574 / 580 | 644 / 656 | 448 / 470 | 458 / 471 | 3.954 s |
 | [Watching a reply wait for a job](REFERENCE.md#find-out-why-a-reply-is-waiting) | 535 / 564 | 606 / 611 | 550 / 562 | 628 / 640 | 444 / 473 | 450 / 456 | 3.925 s |
 | [Following a reply back to a busy server](REFERENCE.md#start-a-fourth-copy-while-replies-wait) | 515 / 522 | 601 / 616 | 555 / 566 | 627 / 644 | 445 / 459 | 455 / 460 | 3.868 s |
+| [Checking a title in two editions](REFERENCE.md#share-a-rule-with-an-import-preview) | 526 / 545 | 596 / 613 | 543 / 552 | 624 / 629 | 443 / 454 | 449 / 453 | 3.741 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -2814,6 +2815,25 @@ Save the date format, then the three-line validation. In another copy at the dat
 Both 1,012 ms saves missed before the server swap finished. In the importer case, `go build` took 435 and 437 ms, then 446 and 430. With the comment it took 2,285 and 2,179. Separate build graphs showed only the two small packages compiling on the ordinary edits. The comment changed build inputs for all 128 resource views.
 
 An independent maintainer used private functions in `app/models/desks.go` and changed two callers. Their tests passed. We did not time that approach. Sharing with the importer took five files and 61 lines up from two files and 42 lines before the edits. Adding Citation and restoring the web methods both passed 131 tests. Removing the shared package broke the importer while the website still built. Keep the package while another program needs it. Leave [the scaffold and the budget](DECISIONS.md#d172-change-one-model-in-a-large-app) alone.
+
+### Editing a shared title rule
+
+On [`f0d9c5b`](https://github.com/tramhq/tram/commit/f0d9c5b160355d5278ab6dab2da27d3bfbcdc3cd), WSL2, Go 1.27.5, SQLite and cgo off, [the ordinary model edits](REFERENCE.md#change-a-date-and-a-validation-rule) passed all 228 creation tests. The date and validation saves took 568 and 603 ms at four resources, then 901 and 943 at 32. At 64 they missed at 1,352 and 1,379 ms, then at 128 at 2,245 and 2,310. The build command alone took 1,292, 1,325, 2,156 and 2,223 ms on those four misses.
+
+**Revisit [the maintainer’s change](#changing-one-rule-for-two-editions).** Use fresh copies of the inherited 128-resource journal with a lead story and a regional edition. Keep the regional controller’s lookup of the lead. Save a three-character title rule, then try the same change from the same starting point with a one-line explanation above the private function. Time from the write until the first changed HTTP response, then check the second form. Milliseconds, one run each.
+
+| Where the check lives | First desk | Both desks | Inside `go build` |
+| --- | ---: | ---: | ---: |
+| `app/models/desks.go` | 2,312 | 2,313 | 2,219 |
+| Same with a comment | 2,318 | 2,319 | 2,236 |
+| `app/models/press/title.go` | 527 | 527 | 438 |
+| Same with a comment | 524 | 525 | 442 |
+
+The same desk tests passed on both layouts. The second also shared date formatting with a separate import preview. In separate build graphs both direct edits compiled 133 app packages. Both private title edits compiled two. The web adapter’s output ID stayed the same. Putting the comment above the exported `Problem` instead compiled 133 packages including all 128 views. We did not time that control through HTTP.
+
+[Run the smaller example](REFERENCE.md#share-a-rule-with-an-import-preview) with fresh scaffolds. It keeps the two consumers, omits the lead lookup and leaves date formatting alone. With the private comment in place, the first desk showed the new error in 516 ms. An independent run took 514 ms. Both passed the 128 creation tests.
+
+In the independent check on the same revision of the exercise, the ordinary date and validation edits took 555 and 590 ms at four resources, 879 and 947 at 32, 1,327 and 1,387 at 64 and 2,226 and 2,354 at 128. The builds alone took 1,285, 1,320, 2,147 and 2,279 ms on the four misses. All 228 creation tests passed. No deadline was retried.
 
 ### Repeating the empty-directory check
 
