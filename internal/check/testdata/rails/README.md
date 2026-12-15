@@ -118,11 +118,25 @@ In this trial every writer advances `lock_version` and records the old and new t
 GRANT INSERT (post_id, revision) ON pending_titles TO editor;
 ```
 
-In a separate PostgreSQL 18.7 trial using the fixture’s permissions, the editor’s original SQL saved revision 10 with that grant. To take over from the trigger, add this statement to the writer’s transaction after inserting the history.
+**While the trigger and writer overlap**, the trigger inserts the pair first. Add the following to the same transaction as the title and history. Pass the post ID and the new revision.
 
 ```sql
 INSERT INTO pending_titles (post_id, revision) VALUES ($1, $2)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (post_id, revision) DO NOTHING;
 ```
 
-Pass the post ID and the new revision. The pair is the only unique key here. The trigger and the explicit write together recorded revision 11 once. After retiring the old writer and removing the trigger, the explicit write recorded revision 12. See [D214](../../../../DECISIONS.md#d214-keep-a-notice-when-the-writer-changes) for the switch back.
+Name the pair. A second unique index on `post_id` let an untargeted insert skip every later correction to a post with an unread notice. On PostgreSQL, naming the [conflict target](https://www.postgresql.org/docs/18/sql-insert.html) needs `SELECT` on **both** keys too. Test the actual role before starting the new writer. This grant lets it read pending keys for other posts.
+
+```sql
+GRANT SELECT (post_id, revision) ON pending_titles TO editor;
+```
+
+**After the last trigger-dependent writer stops**, finish in-flight edits and remove the trigger and its PostgreSQL function. Switch the remaining writers to a plain insert. An unexpected duplicate must now roll back the correction. Stop every writer that targets the pair before removing any grant added for the overlap. If the editor cannot have read access to those keys, pause edits and switch straight from the trigger to this insert.
+
+```sql
+INSERT INTO pending_titles (post_id, revision) VALUES ($1, $2);
+```
+
+**Add a reason.** The [next writer](../../../../REFERENCE.md#record-why-a-title-changed) names a sixth column in its history insert. On PostgreSQL, after adding the column and before starting that writer, extend the fixture’s grants with `GRANT INSERT (reason) ON title_changes TO editor`. The previous Go writer can still omit the column. Check two unread changes to the same post and mark only the first one read.
+
+**Going back.** Returning to the writer that targets the pair needs its read grant again. To restore a writer that relies on the trigger, pause edits, stop plain inserts, restore the trigger and verify a real edit before reopening. See [D216](../../../../DECISIONS.md#d216-keep-a-reason-for-a-title-correction).
