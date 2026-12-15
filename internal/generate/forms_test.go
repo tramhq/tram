@@ -176,8 +176,8 @@ func TestFormKeepsControllerParamsWhenTableAppears(t *testing.T) {
 	}
 }
 
-func TestLinkedSetup(t *testing.T) {
-	for _, name := range []string{"db/setup", "db/setup/setup.go"} {
+func TestLinkedInputs(t *testing.T) {
+	for _, name := range []string{"db/setup", "db/setup/setup.go", "apptest", "apptest/inherited_database.go"} {
 		t.Run(name, func(t *testing.T) {
 			dir := copyBlog(t)
 			link := filepath.Join(dir, name)
@@ -194,5 +194,43 @@ func TestLinkedSetup(t *testing.T) {
 				t.Fatalf("expected rejection of %s, got %v", name, err)
 			}
 		})
+	}
+}
+
+func TestInheritedAdapter(t *testing.T) {
+	dir := copyBlog(t)
+	file := filepath.Join(dir, "apptest/inherited_database.go")
+	if err := os.WriteFile(file, []byte("package apptest\nfunc unfinished("), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := os.ReadFile(filepath.Join(dir, "apptest/app_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type InheritedDatabase = apptest.InheritedDatabase",
+		"inheritedDatabase().New(t, router.New, setup.Systems...)",
+		"inheritedDatabase().NewWithSQLCounts(t, router.New, setup.Systems...)",
+	} {
+		if !strings.Contains(string(adapter), want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("../../blog/apptest/app_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "apptest/app_gen.go"))
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("did not restore blog adapter: %v", err)
 	}
 }

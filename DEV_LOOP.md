@@ -2620,6 +2620,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Check the migration dump](REFERENCE.md#check-what-the-migration-program-saved) | 519 / 526 | 607 / 640 | 567 / 582 | 623 / 633 | 449 / 455 | 451 / 455 | 4.710 s |
 | [Keep a reservation](REFERENCE.md#keep-a-reservation-across-rollback) | 544 / 550 | 633 / 638 | 577 / 585 | 644 / 645 | 453 / 460 | 454 / 469 | 4.877 s |
 | [Start migration history](REFERENCE.md#start-tram-history-on-an-inherited-database) | 524 / 535 | 607 / 622 | 563 / 572 | 625 / 632 | 448 / 453 | 448 / 461 | 4.726 s |
+| [Test old stories](REFERENCE.md#test-an-inherited-database) | 522 / 526 | 612 / 636 | 554 / 570 | 621 / 630 | 452 / 454 | 442 / 462 | 4.701 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

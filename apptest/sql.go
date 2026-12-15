@@ -15,9 +15,14 @@ import (
 // Conn.Raw sees a wrapper in these tests.
 func NewWithSQLCounts(t *testing.T, router func(*db.Database) http.Handler, systems ...db.SystemSchema) *Session {
 	t.Helper()
+	return countedSession(t, router, nil, systems...)
+}
+
+func countedSession(t *testing.T, router func(*db.Database) http.Handler, inherited *InheritedDatabase, systems ...db.SystemSchema) *Session {
+	t.Helper()
 	c := new(sqlCounter)
 	ctx := dbopen.Context{Context: t.Context(), Wrap: c.wrap}
-	d := newDatabase(t, ctx, systems...)
+	d := newDatabase(t, ctx, inherited, systems...)
 	c.pool = d.DB
 	s := newSession(t, router, d)
 	// Exercise the same pool that app queries use before accepting even a

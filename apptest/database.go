@@ -14,12 +14,17 @@ import (
 // supplied system installers.
 func NewDatabase(t *testing.T, systems ...db.SystemSchema) *db.Database {
 	t.Helper()
-	return newDatabase(t, t.Context(), systems...)
+	return newDatabase(t, t.Context(), nil, systems...)
 }
 
-func newDatabase(t *testing.T, ctx context.Context, systems ...db.SystemSchema) *db.Database {
+func newDatabase(t *testing.T, ctx context.Context, inherited *InheritedDatabase, systems ...db.SystemSchema) *db.Database {
 	t.Helper()
 	database := openDatabase(t, ctx)
+	if inherited != nil {
+		if err := inherited.prepare(t.Context(), database); err != nil {
+			t.Fatal("prepare inherited test database:", err)
+		}
+	}
 	if err := database.Migrate(t.Context(), systems...); err != nil {
 		t.Fatal(err)
 	}

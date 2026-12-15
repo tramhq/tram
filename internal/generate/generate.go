@@ -21,11 +21,12 @@ import (
 )
 
 type input struct {
-	Source fs.FS
-	Module string
-	Tables map[string][]schema.Column
-	Routes route.Map
-	Setup  bool
+	Source    fs.FS
+	Module    string
+	Tables    map[string][]schema.Column
+	Routes    route.Map
+	Setup     bool
+	Inherited bool
 }
 
 type files map[string]string // slash-separated path -> file contents
@@ -186,25 +187,33 @@ func readInput(src fs.FS) (input, error) {
 	if err = validateTables(in.Tables, in.Routes); err != nil {
 		return in, fmt.Errorf("db/schema.json: %w", err)
 	}
-	// The setup package can be stale. Only its conventional entry point
-	// determines whether to wire its systems into the test adapter.
-	if err := checkDirs(src, "db/setup"); errors.Is(err, fs.ErrNotExist) {
-		return in, nil
-	} else if err != nil {
-		return in, err
-	}
-	info, err := fs.Lstat(src, "db/setup/setup.go")
-	if errors.Is(err, fs.ErrNotExist) {
-		return in, nil
-	}
+	// The app need not build to regenerate. Use the conventional files
+	// to select the test adapter and let Go check their declarations.
+	in.Setup, err = regularInput(src, "db/setup/setup.go")
 	if err != nil {
 		return in, err
 	}
-	if !info.Mode().IsRegular() {
-		return in, fmt.Errorf("expected a regular file at db/setup/setup.go")
+	in.Inherited, err = regularInput(src, "apptest/inherited_database.go")
+	return in, err
+}
+
+func regularInput(src fs.FS, name string) (bool, error) {
+	if err := checkDirs(src, path.Dir(name)); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
 	}
-	in.Setup = true
-	return in, nil
+	info, err := fs.Lstat(src, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("expected a regular file at %s", name)
+	}
+	return true, nil
 }
 
 type change struct {
