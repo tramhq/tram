@@ -2366,7 +2366,7 @@ go run ./internal/check cache
 
 The [check](internal/check/live_copies.go) starts two copies of the deployed blog with one database and [shared files](#read-an-upload-through-a-second-copy). A guest opens an existing discussion on one copy and starts typing. Another guest replies through the other copy. The first page must show both replies, stay quiet during a rolled-back save and show the first upload. Check the downloaded bytes. The same connection, draft, focus and selection must survive. Try both cache modes on SQLite and again with the [PostgreSQL test URL](#checks).
 
-Leave `BLOG_LIVE` unset for one server. With several, set `BLOG_LIVE=database` on each copy serving live pages. This enables [`app.PollPublic`](app/watch.go) on that reader. Writers can stay as they are. The blog can still use an in-memory cache on each copy. No new migration is needed. Restart without the setting to return to local broadcasts.
+Leave `BLOG_LIVE` unset if one server broadcasts every change. If another writer can change the discussion, set `BLOG_LIVE=database` on each copy serving live pages. That includes a single server alongside an [import tool](#move-an-imported-discussion). This enables [`app.PollPublic`](app/watch.go) on that reader. Writers can stay as they are. The blog can still use an in-memory cache on each copy. No new migration is needed. Restart without the setting to return to local broadcasts.
 
 While guests watch, each router checks the active stories once a second. It reads revisions and file presence separately in batches of up to 128 IDs, one batch at a time with a 200 ms deadline each. Allow for time waiting on the database and for a render slot. Four watched renders can run at a time per router. Each has five seconds once admitted. The interval is no guarantee of delivery time.
 
@@ -2504,6 +2504,23 @@ The [exercise](blog/testdata/pressure/import_test.go) starts two discussions. On
 **Check which replies are visible.** The last 25 have dates in 2001. They have the newest IDs, so the original live reply moved to the earlier page. Decide whether to keep history separate before loading real data. The exercise uses synthetic data and direct SQL. It skips the app’s validations, receipts, mail and broadcasts.
 
 Compare the four lines for 10,000 replies. Each uses a fresh database or schema. `app_only` omits tracking. `tracked` adds the blog’s revision triggers. `ten_statements` splits the same insert inside one transaction. `ten_commits` commits each part separately. The check verifies all 10,000 bodies in order after measuring the writes. A shorter run with more commits can leave a [partial import](DECISIONS.md#d176-import-a-discussion-in-batches).
+
+### Move an imported discussion
+
+An editor discovers that replies imported onto **Busy** belong on **Quiet**. One guest on Busy wrote exactly the same thing as an imported reply. Keep the rows returned by the original import. A range of IDs, the words and even the two totals can all point to the wrong conversation.
+
+Run this from the repository root on SQLite and again on [dedicated PostgreSQL](#checks).
+
+```sh
+go -C blog tool tram generate --check
+go -C blog test -count=1 -v ./testdata/pressure -run '^TestMoveImportedReplies$'
+```
+
+The [exercise](blog/testdata/pressure/move_test.go) moves 26 replies, then tries 10,000 on fresh data. Someone edits the last of the 10,000 after approval. Expect the first 9,500 checked updates and the correction receipt to roll back too. Approve the edit and retry. One guest stays on Busy. Quiet has one original reply and all 10,000 imported replies. Check [My posts](#check-a-busy-discussion-on-my-posts), both public pages and the exact rows. The guest retries a lost redirect, then uses a fresh form to say the same thing. Only the fresh submission adds a second reply and notification.
+
+**Make it fail.** In a disposable copy insert `plan.Imported = slices.Clone(before[:size])` just before `saved, err := json.Marshal(plan)`. Run the check again. Expect `Busy has the wrong replies` on the small case. The total on each story still looks right.
+
+**For a real correction** the team must authorize both stories, preserve the approved rows in order and have a stable way to recognize an earlier success. The test reloads its own JSON and records a digest in a test table. Keep the format fixed for that retry. It cannot tell whether a row changed and changed back. Have [every writer lock the stories](#reply-during-a-rails-import) in the same order. [Measure the wait](DECISIONS.md#d232-move-only-the-imported-replies) before scheduling the correction. A separate tool cannot send the web process’s local broadcast. For an open discussion to catch up, [enable polling](#keep-a-discussion-current-on-two-servers) even on one server.
 
 ### Reply during a Rails import
 

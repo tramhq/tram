@@ -297,6 +297,49 @@ func TestGroupPostgresParents(t *testing.T) {
 	}
 }
 
+// An UPDATE issued on an inheritance parent fires row triggers on the
+// affected leaf. A statement trigger on the leaf alone misses the move.
+func TestGroupPostgresInheritanceLeaf(t *testing.T) {
+	t.Parallel()
+	d := revisionDB(t)
+	if !d.IsPostgres() {
+		t.Skip("PostgreSQL inheritance")
+	}
+	revisionExec(t, d, "CREATE TABLE archive () INHERITS (comments)")
+	revisionExec(t, d, "INSERT INTO archive VALUES (1,'original')")
+	leaf := Group{"archive", "post_id"}
+	ctx := revisionContext{t.Context(), d}
+	if _, err := Schema(leaf)(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	check := func(c db.Context, post, revision int64) {
+		t.Helper()
+		var id int64
+		if err := c.DB().QueryRowContext(c, "SELECT post_id FROM archive").Scan(&id); err != nil || id != post {
+			t.Fatalf("leaf post = %d, %v, want %d", id, err, post)
+		}
+		for _, parent := range []int64{1, 2} {
+			if got, err := leaf.revision(c, parent); err != nil || got != revision {
+				t.Fatalf("post %d revision = %d, %v, want %d", parent, got, err, revision)
+			}
+		}
+	}
+	const move = "UPDATE comments SET post_id=2 WHERE post_id=1"
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	revisionExec(t, tx, move)
+	check(revisionContext{ctx, tx}, 2, 1)
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	check(ctx, 1, 0)
+	revisionExec(t, d, move)
+	check(ctx, 2, 1)
+}
+
 func TestGroupPostgresPersistence(t *testing.T) {
 	t.Parallel()
 	d := revisionDB(t)

@@ -46,6 +46,20 @@ func checkDB(t *testing.T, step string, err error) {
 	}
 }
 
+// Two readers of the same data, one with each cache store.
+func dualCacheBlog(t *testing.T) (*apptest.Session, *db.Database) {
+	t.Helper()
+	var d *db.Database
+	session := apptest.New(t, func(database *db.Database) http.Handler {
+		d = database
+		mux := http.NewServeMux()
+		mux.Handle("/", cache.WithStore(router.New(d), cache.Memory()))
+		mux.Handle("/sql/", http.StripPrefix("/sql", cache.WithStore(router.New(d), cache.Database())))
+		return mux
+	}, setup.Systems...)
+	return session, d
+}
+
 // The writer uses the session defaults. Each reader gets an independent
 // router, polling loop and memory cache, all on the same counted pool.
 func liveBlog(t *testing.T, readers []audience) *apptest.Session {
