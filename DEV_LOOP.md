@@ -2602,6 +2602,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Test the archive page](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken) | 539 / 625 | 614 / 627 | 582 / 594 | 665 / 671 | 464 / 501 | 457 / 513 | 5.022 s |
 | [Keep the same startup options on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect) | 524 / 530 | 608 / 627 | 559 / 569 | 638 / 694 | 464 / 475 | 464 / 485 | 4.847 s |
 | [Switch editions with a warm discussion](REFERENCE.md#switch-editions-with-a-warm-discussion) | 522 / 525 | 600 / 606 | 548 / 553 | 626 / 675 | 441 / 461 | 445 / 461 | 4.780 s |
+| [Test a migration with existing rows](REFERENCE.md#test-a-migration-with-existing-rows) | 516 / 520 | 604 / 617 | 551 / 552 | 626 / 626 | 441 / 460 | 454 / 479 | 4.705 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

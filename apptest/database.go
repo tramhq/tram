@@ -18,6 +18,32 @@ func NewDatabase(t *testing.T, systems ...db.SystemSchema) *db.Database {
 
 func newDatabase(t *testing.T, ctx context.Context, systems ...db.SystemSchema) *db.Database {
 	t.Helper()
+	database := openDatabase(t, ctx)
+	if err := db.Apply(t.Context(), database); err != nil {
+		t.Fatal(err)
+	}
+	for _, install := range systems {
+		if _, err := install(t.Context(), database); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return database
+}
+
+// NewDatabaseBefore creates an isolated test database as in NewDatabase,
+// stopping before the named app migration. Seed the old schema with SQL,
+// then call db.Apply. No framework tables are installed.
+func NewDatabaseBefore(t *testing.T, version string) *db.Database {
+	t.Helper()
+	database := openDatabase(t, t.Context())
+	if err := db.ApplyBefore(t.Context(), database, version); err != nil {
+		t.Fatal(err)
+	}
+	return database
+}
+
+func openDatabase(t *testing.T, ctx context.Context) *db.Database {
+	t.Helper()
 	database, err := db.Open(ctx, testdb.URL(t))
 	if err != nil {
 		t.Fatal(err)
@@ -27,13 +53,5 @@ func newDatabase(t *testing.T, ctx context.Context, systems ...db.SystemSchema) 
 			t.Error(err)
 		}
 	})
-	if err := db.Apply(t.Context(), database); err != nil {
-		t.Fatal(err)
-	}
-	for _, install := range systems {
-		if _, err := install(t.Context(), database); err != nil {
-			t.Fatal(err)
-		}
-	}
 	return database
 }

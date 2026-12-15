@@ -138,6 +138,47 @@ func Apply(ctx context.Context, database *Database) error {
 	return apply(ctx, database, slices.Clone(migrations))
 }
 
+// ApplyBefore prepares a fresh test database by applying the current build's
+// app migrations strictly before the exact registered version. It creates
+// tram_migrations even before the first version. Use a newly opened pool
+// on a dedicated empty database or schema with no session-local objects
+// or other writers. The temporary object check covers only the connection
+// that runs it. As in Apply, earlier versions stay committed on failure.
+// Discard the test database after a failure.
+//
+// Insert old records using SQL, then call Apply to run the remaining migrations.
+// This does not recreate a historical build or install framework tables.
+func ApplyBefore(ctx context.Context, database *Database, version string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	steps := slices.Clone(migrations)
+	if err := validateSteps(steps); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(steps, func(s migration) bool { return s.version == version })
+	if i < 0 {
+		return fmt.Errorf("unknown migration %q. Use an exact registered app version", version)
+	}
+	found, err := inspectTarget(ctx, database, database.postgres)
+	if err != nil {
+		return err
+	}
+	// A temporary table or view can shadow the tracker or an app table.
+	query := "SELECT EXISTS (SELECT 1 FROM temp.sqlite_schema)"
+	if database.postgres {
+		query = "SELECT EXISTS (SELECT FROM pg_catalog.pg_class WHERE relnamespace = pg_catalog.pg_my_temp_schema())"
+	}
+	var temporary bool
+	if err := database.QueryRowContext(ctx, query).Scan(&temporary); err != nil {
+		return err
+	}
+	if found.tables || found.tracker || temporary {
+		return errors.New("ApplyBefore requires a fresh test database or schema")
+	}
+	return apply(ctx, database, steps[:i])
+}
+
 func apply(ctx context.Context, database *Database, steps []migration) error {
 	if err := checkHistoryTriggers(ctx, database, database.postgres); err != nil {
 		return err

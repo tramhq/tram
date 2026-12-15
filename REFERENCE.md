@@ -608,6 +608,34 @@ For this exercise `ON CONFLICT DO NOTHING` lets the test count which inserts suc
 
 If two branches shared a version, keep both original sources. Before reopening the app, check the actual indexes and constraints on copies of each upgrade and a fresh install. Rehearse a correction on the affected copy, including interruption and retry. Check the records and pending work before and after. A new valid write can make going back impossible.
 
+### Test a migration with existing rows
+
+Run the [blog’s upgrade test](blog/app/models/replies_upgrade_test.go) from the repository root. Try SQLite first and repeat with a [dedicated PostgreSQL test database](#checks).
+
+```sh
+go -C blog test -count=1 ./app/models -run '^TestOldPostStillAcceptsReplies$'
+```
+
+Use [`github.com/tramhq/tram/apptest`](apptest/database.go). Import your app’s migrations for their registrations, for example `_ "example.com/blog/db/migrate"`. Name the exact version passed to `db.Migration`.
+
+```go
+d := apptest.NewDatabaseBefore(t, "2026121203_add_replies_closed")
+```
+
+Check that `posts` still lacks `replies_closed`. Insert an old story with SQL, keeping its returned ID. Run the remaining app migrations on that same database.
+
+```go
+if err := db.Apply(t.Context(), d); err != nil {
+    t.Fatal(err)
+}
+```
+
+Expect the original story to accept a reply. Read it back after commit. Change the first line to `d := apptest.NewDatabase(t)`. The test should fail before inserting the story. Restore the line.
+
+This runs the app migrations in this build. It leaves framework tables out. When a test provides its own pool, use [`db.ApplyBefore`](db/migrate.go) with a new pool and an empty database or schema. Avoid temporary objects and other writers.
+
+For deployment, [try the actual older build](DECISIONS.md#d204-start-an-upgrade-test-before-one-migration) and the normal migration command on a disposable copy. `db.Apply` skips the deployment checks on the target, new model fields and final history.
+
 ### Inspect migrations before applying them
 
 From an app that owns its schema, point the app’s pinned tool at an **existing** database copy. In a migrated blog with the default SQLite file, run this from the blog directory.
