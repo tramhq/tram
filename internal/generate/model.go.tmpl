@@ -1,13 +1,16 @@
-package models
+{{if .Package}}{{.Marker}}package {{.Package}}{{else}}package models{{end}}
 
-{{if .HasTime}}import (
-	"time"
+{{if or .HasTime .Package}}import (
+	{{if .HasTime}}"time"
 
-	"github.com/tramhq/tram/db"
+	{{end}}{{if .Package}}{{printf "%q" .Routes}}
+	{{end}}"github.com/tramhq/tram/db"
 ){{else}}import "github.com/tramhq/tram/db"{{end}}
-
+{{if .Package}}
+var _ = routes.ModelPackages{}.{{.Guard}}
+{{end}}
 {{if .ProjectionOnly}}// {{.Name}} has multiple references. Tram generates the record and scanner.
-// Write your queries in a separate file in app/models.
+// Write your queries in a separate file in app/models{{if .Package}}/{{.Package}}{{end}}.
 {{end}}type {{.Name}} struct {
 	_ struct{} // Use named fields. Migrations can change their order.
 	{{range .Fields}}{{.}}

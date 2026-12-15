@@ -3,6 +3,8 @@ package generate
 import (
 	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/tramhq/tram/route"
@@ -100,6 +102,13 @@ func paths(in input, out files) error {
 
 	if packages.Len() != 0 {
 		fmt.Fprintf(&helpers, "\n// ControllerPackages lets Go reject stale router packages after a move or downgrade.\ntype ControllerPackages struct {\n%s}\n", packages.String())
+	}
+	if len(in.ModelPackages) > 0 {
+		helpers.WriteString("\n// ModelPackages lets Go reject stale model packages after a move or downgrade.\ntype ModelPackages struct {\n")
+		for _, table := range slices.Sorted(maps.Keys(in.ModelPackages)) {
+			fmt.Fprintf(&helpers, "%s struct{}\n", modelField(in.ModelPackages[table], table))
+		}
+		helpers.WriteString("}\n")
 	}
 	imports := ""
 	if needSegments {

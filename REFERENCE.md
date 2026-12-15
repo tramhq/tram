@@ -235,6 +235,10 @@ go mod tidy
 
 For PostgreSQL, [check the final URL](#choose-one-edition) for settings supplied more than once. An older build can change editions on reconnect.
 
+**A separate module under the app.** Generation now stops at a nested `go.mod` on the way to an output, even for `--check`. For a new feature choose a destination in the app module. Keep independent libraries separate and [run their tests](DECISIONS.md#d224-add-a-calendar-without-moving-the-news) too.
+
+For example, `example.com/flat` used a local replacement for `example.com/flat/app/models`. On a copy we moved `app/models/go.mod` aside, left the Go files in place and ran `go mod edit -droprequire=example.com/flat/app/models -dropreplace=example.com/flat/app/models` from the app root. Review the dependencies and any workspace references first. Check `go tool tram generate --check` and look for the model tests by name with `go test -v -count=1 ./app/models`.
+
 If you already use `apptest/inherited_database.go` for something else, rename it before generation. This name now [selects the test setup for an inherited database](#test-an-inherited-database).
 
 Choose the regeneration step by who owns the schema.
@@ -284,6 +288,8 @@ tram: app/models/citation_gen.go: Tram does not generate this file from db/schem
 Stop old watchers. Compare the selected app revision, pinned tool, saved schema and generated files. If you still want Citation, restore them together. Otherwise preserve the leftover outside the module and check for related files such as `app/models/citation.go`. Review callers too. Run `go tool tram generate`, review the diff, then rerun the check and `go tool tram test`. Check your [database copy separately](#compare-two-installations).
 
 The check recognizes Tram’s header and `package models` on regular `*_gen.go` files directly in `app/models`. Changing the suffix or editing the header can hide a leftover. Generated files alone do not trigger a development rebuild. Run the check explicitly after restoring files.
+
+The check also recognizes the destination marker in named model outputs one level down, including a renamed `*_gen.go` file. Removing the last entry in [ModelPackages](#start-a-calendar-beside-the-news) does not retire those files automatically. Compare the declaration as well as the dump. An older tool can miss a whole folder. Build and test even if its drift check passed.
 
 ### Upgrade generated models
 
@@ -1353,6 +1359,37 @@ reader, source := apptest.NewReader(t, history.New)
 Importing the app’s `apptest` brings back the full router. Any model, view or other controller in this package’s imports still needs to build. Run `go tool tram generate --check` before trusting a focused test after a declaration change. After repairing drafts, run `go tool tram test` in the app to check [the route in the whole site](blog/app/controllers/archives_test.go).
 
 **Move back.** Restore the controller and tests in their original packages, remove `ControllerPackage` and regenerate with the tool that understood the setting. Run the full tests before changing the pinned tool. [A leftover router](DECISIONS.md#d201-test-one-controller-package) could otherwise keep testing an old page.
+
+### Start a calendar beside the news
+
+A new app can keep using `Post` and `models.Posts()`. Choose a package when the new feature needs one. In a [disposable app](#start-from-an-empty-directory) with a Post scaffold, try a calendar. The scaffold forms are public. Use sample data.
+
+```sh
+go tool tram generate scaffold calendar.Event title:string starts_on:string
+go tool tram generate scaffold Reservation event:references seats:integer
+go tool tram db:migrate
+go tool tram generate --check
+go tool tram routes
+go tool tram test
+```
+
+Expect `/events` and `/events/{event_id}/reservations`. Look in `app/models/calendar`, `app/controllers/calendar` and `app/views/events`. In the Show action, `calendar.Events().Find(ctx, id)` loads the event. `record.Reservations().All(ctx)` reads its reservations. The editable creation tests in `app/controllers` check the whole app.
+
+**Make one change.** Try `go tool tram generate scaffold Speaker event:references name:string topic:string`. Inspect the event’s Show action and its HTML before migrating again. Expect an additional collection alongside the reservations. [Check the new test](internal/project/calendar_test.go) with `go test -count=1 -v ./internal/project -run '^TestCalendarWorkflow$'` from the framework root. It checks a child while a news model has an unfinished edit. For an isolated app test, start with [the imports and setup](blog/README.md#grow-a-feature-in-its-own-go-packages). A package with no tests can still compile. Look for your test by name with `go test -count=1 -v ./app/controllers/calendar`.
+
+**Who owns a table?** In `config/routes.go`, `ModelPackages` names the destination for each table outside `app/models`. If you write a migration by hand, put a model with a single reference in the same package as its parent. A [record with several references](DECISIONS.md#d207-link-two-records-without-choosing-a-parent) can live separately. Dropping a public route or moving a [controller](#test-the-archive-page-while-another-controller-is-broken) leaves the model in place. Keep the table entry as long as that package owns it. A package name does not change a table or an address. Keep the new packages in the app’s Go module. Use the directory name as the Go package name for grouped models. A controller directory can have a different package declaration. Use IDs in `routes`. A named model imports that package to [catch an incomplete restore](DECISIONS.md#d224-add-a-calendar-without-moving-the-news). A typed helper there that imports the model back will cause a cycle.
+
+**What still needs the application?** A text column accepts “2027-02-29” and an integer column accepts negative seats. Check dates and seat limits in the models’ `Validate` methods. Change the samples in `apptest/event_fixtures.go` and the creation tests to match. Test both direct creates and form submissions. If you change who the count includes, [keep the original choice](#keep-a-reservation-across-rollback).
+
+**Existing apps.** Before using Git line ending conversion with model or controller packages, check these [starter rules](internal/project/starter/.gitattributes) in `.gitattributes`. Tram compares generated files byte for byte.
+
+```gitattributes
+app/models/*/*_gen.go text eol=lf
+internal/router/*/group_gen.go text eol=lf
+internal/router/*/internal/controllers/aliases_gen.go text eol=lf
+```
+
+**Switching versions.** Stop running watchers first. With an older tool, `expected only var Routes` can mean the current source uses model packages. Check [which tool is running](#check-which-copy-go-selected). Restore the full source, generated files and pin together, then [check for leftovers](#recover-a-model-after-a-partial-restore) and run the app tests. If migration succeeded and generation failed, check `go tool tram db:status`, correct the source and run `go tool tram generate`. Reverting the source does not remove a table.
 
 ### Add citations while another controller is broken
 
@@ -2625,6 +2662,16 @@ if len([]rune(strings.TrimSpace(p.Title))) < 3 {
 ```
 
 The check posts “Go” and an empty body directly to `/posts` over HTTP. Both versions reject it with 422, so that request is safe to repeat. The timer runs from the write until the form shows the new title error. With a filled body the old server would save another post. The check sends that request only once after the new message appears. It expects the same title error, then saves “Run” and verifies that the table holds just the two accepted posts.
+
+### Make the same edits in a separate package
+
+Run this optional SQLite check by itself on Linux.
+
+```sh
+go run ./internal/check deskmodel
+```
+
+Repeat [both model edits](#change-a-date-and-a-validation-rule) at the same four sizes. Change only the first scaffold’s name from `Post` to `publishing.Post`. The three child scaffolds should follow it. Expect only the editable file `app/models/publishing/post.go` to change while timing. Check the response, saved values and all 228 creation tests. [See timings and an example that still misses](DEV_LOOP.md#adding-a-calendar-to-the-journal) when the news desk reads a calendar event.
 
 ### Explain a rejected story on one desk
 

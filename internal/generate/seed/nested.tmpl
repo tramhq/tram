@@ -1,4 +1,4 @@
-{{ view Index(parent models.[[.Parent]], items []models.[[.Name]], input Input, message string) }}
+{{ view Index(parent [[.Models]].[[.Parent]], items [][[.Models]].[[.Name]], input Input, message string) }}
 {{ layout layouts.Page("[[.Label]]") }}
 <a href="{{ routes.[[.Parent]]Path(parent.ID) }}">← Back to [[.ParentLabel]]</a>
 <h1>[[.Label]]</h1>

@@ -17,10 +17,11 @@ import (
 type seedPlan struct {
 	root         *os.Root
 	before, next files
+	owners       modelPackages
 }
 
 func newSeedPlan(root *os.Root) *seedPlan {
-	return &seedPlan{root, files{}, files{}}
+	return &seedPlan{root: root, before: files{}, next: files{}}
 }
 
 // Only explicitly read integration points are eligible for edits.
@@ -45,8 +46,8 @@ func (p *seedPlan) read(name string) (string, error) {
 	return string(b), nil
 }
 
-func (p *seedPlan) checkTarget(name string) error {
-	if err := checkDirs(p.root.FS(), path.Dir(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func (p *seedPlan) checkTarget(name string, dirs moduleDirs) error {
+	if err := dirs.check(p.root.FS(), path.Dir(name)); err != nil {
 		return err
 	}
 	if _, edit := p.before[name]; !edit {
@@ -73,6 +74,9 @@ func (p *seedPlan) checkTarget(name string) error {
 		targets = []string{strings.TrimSuffix(name, ".html") + "_gen.go"}
 	}
 	for _, target := range targets {
+		if err := dirs.check(p.root.FS(), path.Dir(target)); err != nil {
+			return err
+		}
 		if _, err := readGenerated(p.root.FS(), target); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -81,18 +85,19 @@ func (p *seedPlan) checkTarget(name string) error {
 }
 
 func (p *seedPlan) apply(ctx context.Context, module string) ([]string, error) {
+	dirs := moduleDirs{}
 	names := slices.Sorted(maps.Keys(p.next))
 	for _, name := range names {
-		if err := p.checkTarget(name); err != nil {
+		if err := p.checkTarget(name, dirs); err != nil {
 			return nil, err
 		}
 		if strings.HasSuffix(name, ".html") {
-			if _, err := compileView(module, name, p.next[name]); err != nil {
+			if _, err := p.owners.compileView(module, name, p.next[name]); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
 		}
 	}
-	// Write new files before modifying existing sources. Undo only our
+	// Normally write new files before modifying existing sources. Undo only our
 	// own writes on failure; never erase a simultaneous edit.
 	var written []string
 	rollback := func(cause error) error {
@@ -111,8 +116,23 @@ func (p *seedPlan) apply(ctx context.Context, module string) ([]string, error) {
 		}
 		return cause
 	}
+	// Install the package declaration before a running older watcher
+	// can generate flat models from the new sources. Roll it back last.
+	const routes = "config/routes.go"
+	if len(p.owners) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := p.edit(routes, p.before[routes], p.next[routes]); err != nil {
+			return nil, err
+		}
+		written = append(written, routes)
+	}
 	for _, edit := range []bool{false, true} {
 		for _, name := range names {
+			if len(p.owners) > 0 && name == routes {
+				continue
+			}
 			old, exists := p.before[name]
 			if exists != edit {
 				continue

@@ -11,9 +11,11 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -57,7 +59,7 @@ func (p pass) views(in input, out, obsolete files) error {
 				key := viewKey{in.Module, name, string(src)}
 				code, ok := p.previous.compiled[key]
 				if !ok {
-					code, err = compileView(key.module, key.name, key.source)
+					code, err = in.ModelPackages.compileView(key.module, key.name, key.source)
 					if err != nil {
 						return fmt.Errorf("%s: %w", name, err)
 					}
@@ -135,6 +137,10 @@ func templateName(fn string) string { return "template" + fn }
 // Keep Go expressions in the generated function. The standard HTML template
 // sees only positional slots and ranges, never an application object.
 func compileView(module, name, src string) (string, error) {
+	return modelPackages(nil).compileView(module, name, src)
+}
+
+func (owners modelPackages) compileView(module, name, src string) (string, error) {
 	file, pkg := path.Base(name), path.Base(path.Dir(name))
 	if !identifier.MatchString(pkg) || !identifier.MatchString(strings.TrimSuffix(file, ".html")) {
 		return "", fmt.Errorf("expected snake_case package and file")
@@ -263,7 +269,7 @@ func compileView(module, name, src string) (string, error) {
 		literal = "`" + markup.String() + "`"
 	}
 	fmt.Fprintf(&code, "\nvar %s = view.MustParse(%q, %s)\n", templateName(fn), file, literal)
-	return viewSource(module, pkg, code.String())
+	return owners.viewSource(module, pkg, code.String())
 }
 
 // Reserve identifiers from the author's Go before choosing temporary names.
@@ -317,7 +323,7 @@ func directive(line, key string) (string, bool) {
 	return strings.CutPrefix(strings.TrimSpace(line), key+" ")
 }
 
-func viewSource(module, pkg, code string) (string, error) {
+func (owners modelPackages) viewSource(module, pkg, code string) (string, error) {
 	prefix := "package " + pkg + "\n\n"
 	f, err := parser.ParseFile(token.NewFileSet(), "", prefix+code, 0)
 	if err != nil {
@@ -337,6 +343,24 @@ func viewSource(module, pkg, code string) (string, error) {
 	for _, suffix := range []string{"/app/models", "/routes", "/app/views/layouts", "/app/views/partials"} {
 		if used[path.Base(suffix)] {
 			fmt.Fprintf(&imports, "%q\n", module+suffix)
+		}
+	}
+	// Only parameter types opt in. A calendar.Style() in the body may
+	// refer to an app helper and must not acquire a new import.
+	if len(owners) > 0 {
+		types := map[string]bool{}
+		// compileView emits the view function first.
+		fn := f.Decls[0].(*ast.FuncDecl)
+		ast.Inspect(fn.Type.Params, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				types[ident(sel.X)] = true
+			}
+			return true
+		})
+		for _, name := range slices.Compact(slices.Sorted(maps.Values(owners))) {
+			if types[name] {
+				fmt.Fprintf(&imports, "%q\n", module+"/"+modelDir(name))
+			}
 		}
 	}
 	imports.WriteString("\"github.com/tramhq/tram/view\"\n)\n\n")

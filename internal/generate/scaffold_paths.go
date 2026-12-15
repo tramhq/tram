@@ -31,6 +31,60 @@ func scaffoldStem(name string) string {
 	return name
 }
 
+// A controller directory may use another package name. Named models
+// must match their directory because app imports use that spelling.
+func scaffoldPackage(src fs.FS, dir, pkg string) (string, error) {
+	if err := checkDirs(src, dir); errors.Is(err, fs.ErrNotExist) {
+		return path.Base(dir), nil
+	} else if err != nil {
+		return "", err
+	}
+	entries, err := fs.ReadDir(src, dir)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		file := dir + "/" + name
+		var data string
+		ctxt := build.Default
+		ctxt.OpenFile = func(string) (io.ReadCloser, error) {
+			var err error
+			data, err = readOutput(src, file)
+			return io.NopCloser(strings.NewReader(data)), err
+		}
+		match, err := ctxt.MatchFile("", name)
+		if err != nil {
+			return "", err
+		}
+		if !match {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, data, parser.PackageClauseOnly)
+		if err != nil {
+			return "", err
+		}
+		got := f.Name.Name
+		if strings.HasSuffix(name, "_test.go") && got != pkg {
+			got = strings.TrimSuffix(got, "_test")
+		}
+		if got == "main" || got == "_" {
+			return "", fmt.Errorf("%s: choose an importable package name instead of %s", file, got)
+		}
+		if pkg != "" && got != pkg {
+			return "", fmt.Errorf("%s declares package %s, use package %s or choose another directory", file, f.Name.Name, pkg)
+		}
+		pkg = got
+	}
+	if pkg == "" {
+		pkg = path.Base(dir)
+	}
+	return pkg, nil
+}
+
 // Don't seed a second copy alongside an older scaffold, or edit a parent
 // when a different build could pick up the old controller as well.
 func controllerStem(src fs.FS, pkg, table string) (string, error) {
@@ -50,14 +104,15 @@ func controllerStem(src fs.FS, pkg, table string) (string, error) {
 	return stem, nil
 }
 
-func modelStem(src fs.FS, key string) (string, error) {
-	base := "app/models/" + key
+func modelStem(src fs.FS, pkg, key string) (string, error) {
+	dir := modelDir(pkg)
+	base := dir + "/" + key
 	// The generated model must also fit after migration. An old PracticeGen
 	// scaffold, for instance, could already own Practice's practice_gen.go.
 	if err := checkGeneratedModel(src, base+"_gen.go"); err != nil {
 		return "", err
 	}
-	stem := "app/models/" + scaffoldStem(key)
+	stem := dir + "/" + scaffoldStem(key)
 	switch {
 	case stem == base, strings.HasSuffix(key, "_test"):
 		// practice_test.go can contain ordinary tests for Practice.

@@ -32,6 +32,7 @@ var modelTemplate = template.Must(template.New("model").Funcs(template.FuncMap{
 }).Parse(modelSource))
 
 type model struct {
+	Marker, Package, Guard, Routes           string
 	Table, Name, Collection, Var, Projection string
 	Parent, ParentID, ForeignKey             string
 	Fields, Params, TextArgs, Names, Scan    []string
@@ -45,11 +46,18 @@ func models(in input, out files) error {
 		if err != nil {
 			return fmt.Errorf("db/schema.json: %w", err)
 		}
+		m.Package = in.ModelPackages[table]
+		target := modelDir(m.Package) + "/" + singular(table) + "_gen.go"
+		if m.Package != "" {
+			m.Routes = in.Module + "/routes"
+			m.Marker = groupMarker(target)
+			m.Guard = modelField(m.Package, table)
+		}
 		var b strings.Builder
 		if err := modelTemplate.Execute(&b, m); err != nil {
 			return err
 		}
-		out["app/models/"+singular(table)+"_gen.go"] = b.String()
+		out[target] = b.String()
 	}
 	return nil
 }
@@ -57,9 +65,13 @@ func models(in input, out files) error {
 // Even a renamed child model can still add a method to its parent that
 // queries a table missing from the restored schema.
 func checkModelOutputs(ctx context.Context, src fs.FS, out files) error {
-	const dir = "app/models"
-	const marker = header + "package models\n"
-	limit := int64(len(marker) + strings.Count(marker, "\n")) // allow for CRLF
+	return checkModelDir(ctx, src, out, "app/models")
+}
+
+func checkModelDir(ctx context.Context, src fs.FS, out files, dir string) error {
+	const rootMarker = header + "package models\n"
+	const namedMarker = header + "// app/models/"
+	limit := int64(max(len(rootMarker), len(namedMarker)) + 3) // allow for CRLF
 	if err := checkDirs(src, dir); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -74,6 +86,13 @@ func checkModelOutputs(ctx context.Context, src fs.FS, out files) error {
 			return err
 		}
 		name := dir + "/" + entry.Name()
+		if dir == "app/models" && entry.IsDir() {
+			// A mapping may have disappeared. Inspect one level even when the map is empty.
+			if err := checkModelDir(ctx, src, out, name); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, live := out[name]; live || !entry.Type().IsRegular() || !strings.HasSuffix(name, "_gen.go") {
 			continue
 		}
@@ -87,7 +106,8 @@ func checkModelOutputs(ctx context.Context, src fs.FS, out files) error {
 			return err
 		}
 		// Recognize a renamed or converted copy without granting ownership.
-		if strings.HasPrefix(strings.ReplaceAll(string(data), "\r\n", "\n"), marker) {
+		prefix := strings.ReplaceAll(string(data), "\r\n", "\n")
+		if strings.HasPrefix(prefix, namedMarker) || (dir == "app/models" && strings.HasPrefix(prefix, rootMarker)) {
 			return fmt.Errorf("%s: Tram does not generate this file from db/schema.json. Restore the matching files or move this file outside the app if the model is gone. Rerun go tool tram generate", name)
 		}
 	}

@@ -106,10 +106,16 @@ Tram builds and initializes db/migrate and its imports to order migrations.
 Use trusted code that only registers migrations at startup. No database
 connection or working controllers are needed.
 
-Example
   go tool tram generate scaffold Post title:string body:text
   go tool tram db:migrate
-  go tool tram test`,
+  go tool tram test
+
+For separate Go packages, use package.Model. An unqualified child follows
+each parent package independently. Tables and URLs stay the same.
+Run db:migrate and test after the last scaffold.
+
+  go tool tram generate scaffold calendar.Event title:string starts_on:string
+  go tool tram generate scaffold Reservation event:references seats:integer`,
 	"generate auth": `go tool tram generate auth [--keep-custom-startup]
 
 Add sign-in and password reset. Existing actions stay public.

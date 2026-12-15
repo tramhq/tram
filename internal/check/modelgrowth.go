@@ -22,7 +22,7 @@ const (
 	shortTitle   = "Use at least three characters for the title."
 )
 
-func checkModelSaves(ctx context.Context, dir string, s *server, log string, before map[string]string) (err error) {
+func checkModelSaves(ctx context.Context, dir string, s *server, log string, before map[string]string, model string) (err error) {
 	if err := s.awaitHeading(ctx, controllerEdit.html, true); err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func checkModelSaves(ctx context.Context, dir string, s *server, log string, bef
 		return err
 	}
 
-	target := edit{file: "app/models/post.go"}
+	target := edit{file: model}
 	source := before[target.file]
 	var totals []time.Duration
 	defer func() { err = errors.Join(target.checkBudget(totals), err) }()

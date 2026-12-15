@@ -45,7 +45,7 @@ func run() error {
 		}
 	}
 	if os.Getenv("TRAM_TEST_POSTGRES_URL") == "" && slices.ContainsFunc(names, func(name string) bool {
-		return name != "container" && name != "growth" && name != "related" && name != "modelgrowth" && name != "editions" && name != "deskform"
+		return name != "container" && name != "growth" && name != "related" && name != "modelgrowth" && name != "deskmodel" && name != "editions" && name != "deskform"
 	}) {
 		fmt.Println("SQLite only. Set TRAM_TEST_POSTGRES_URL to also check PostgreSQL.")
 	}
@@ -80,7 +80,7 @@ func run() error {
 			err = benchmark(ctx)
 		case "growth":
 			err = growth(ctx)
-		case "related", "modelgrowth", "editions", "deskform":
+		case "related", "modelgrowth", "deskmodel", "editions", "deskform":
 			sizes := []int{4, 32, 64, 128}
 			switch name {
 			case "editions":
