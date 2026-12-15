@@ -8,19 +8,21 @@
 | Next maintainer | [Add a calendar beside the news](REFERENCE.md#start-a-calendar-beside-the-news), [test one controller package](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken) and [change a validation rule](REFERENCE.md#make-the-same-edits-in-a-separate-package). |
 | Production | [Finish a reply on another server](REFERENCE.md#finish-a-reply-on-another-server), [keep jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [restore a story while a migration waits](REFERENCE.md#restore-a-story-while-a-migration-waits). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader), [hand a correction back](REFERENCE.md#hand-one-correction-back-to-rails), [keep the notices](REFERENCE.md#keep-notices-when-the-writer-changes) and [take over the schema](REFERENCE.md#start-tram-history-on-an-inherited-database). |
-| Databases | SQLite is the default. PostgreSQL is supported. [MySQL and Aurora MySQL](DECISIONS.md#d147-keep-mysql-in-production) are long-term commitments. Both remain unsupported and outside V1 requirements. |
-| Next | [Recover an interrupted MySQL migration](#try-next). |
+| Databases | SQLite is the default. PostgreSQL is supported. [MySQL and Aurora MySQL](DECISIONS.md#d147-keep-mysql-in-production) are long-term commitments. Both remain unsupported and outside V1 requirements. [Recover a migration on disposable MySQL](internal/check/testdata/mysql/#recover-the-editors-notes). |
+| Next | [Test what a form offers](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deployment, upgrade and restore in an independent app using distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit [open forms](REFERENCE.md#check-a-form-across-a-deployment), including [a changed question](REFERENCE.md#keep-a-reservation-across-rollback), and finish [pending work](REFERENCE.md#check-a-job-left-by-the-previous-version) in both directions. Check each request before the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Suppose a MySQL migration stops just after changing a table. The editor needs to keep writing and the next operator needs to know what can safely run again. From the root, use the [disposable MySQL setup](internal/check/testdata/mysql/#interrupt-a-migration-and-save-a-reply).
+Can the next maintainer catch a change to what a form submits with a short, ordinary Go test? From a clean checkout run
 
 ```sh
-GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestNative$/^migration$' .
+go -C blog tool tram generate --check
+go -C blog test -count=1 -run '^TestCloseAndReopenReplies$' ./app/controllers
+go test -count=1 -run '^TestReservationWorkflow$' ./internal/project
 ```
 
-Expect a pass. The check demonstrates that the same table definition and empty history can follow an interrupted migration or an unrelated installation. Now try recovery with existing posts and notices. Compare [a maintained Go migration tool](DECISIONS.md#d154-choose-what-tram-must-maintain) on the same failure. Stop if the recovery claims somebody else’s table, loses an earlier write or repeats a notice.
+Expect both tests to pass. On a copy, disable the hidden `closed` input for [Close replies](blog/app/views/reply_settings/index.html). Regenerate with `go -C blog tool tram generate`, then compare the controller test with a browser. In the [reservation app](internal/project/testdata/rsvp/), send guest counts and add one on receipt. Can one small test catch a wrong choice while accepting an unrelated wording edit? Keep [the earlier submissions](REFERENCE.md#keep-a-reservation-across-rollback) as a separate check. Compare what the app must maintain with [a Rails example](https://github.com/redmine/redmine/blob/467937a6ca2966da803ae5646fa228a7db08f440/test/functional/issues_controller_test.rb#L3656-L3675).
 
 ## Which app goes where
 

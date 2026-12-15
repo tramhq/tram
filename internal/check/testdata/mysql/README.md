@@ -19,7 +19,23 @@ Look for both `TestNative/migration` and `TestNative/reply` to pass. [The test](
 
 Changing the foreign key target from `posts` to `notes` should fail. So should changing the recorded version before `ALTER` without changing the number of versions. Both mistakes passed an earlier check.
 
-This is hand-written SQL for two parts of the blog. A full trial still needs the [generated app](../../../../REFERENCE.md#start-from-an-empty-directory), an interrupted upgrade with existing data and a verified recovery path. The test does not exercise Aurora MySQL.
+This is handwritten SQL. A full trial still needs a [generated app](../../../../REFERENCE.md#start-from-an-empty-directory) to upgrade with its deployed binary. The test does not exercise Aurora MySQL.
+
+## Recover the editor’s notes
+
+With the [same disposable setup](#interrupt-a-migration-and-save-a-reply), run
+
+```sh
+GOWORK=off CGO_ENABLED=0 go -C internal/check/testdata/mysql test -count=1 -v -run '^TestNotesUpgrade$' .
+```
+
+Expect a pass. [The test](notes_test.go) disconnects before or after creating a table. It checks the original connection in [MySQL’s thread list](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-threads-table.html) before and after closing it. An editor changes a story on another connection. An earlier notice and the new one must survive. Point the second note at the first note’s story. The test should fail even though the count is right.
+
+The test knows which statement ran and who else could change the schema. On a copy where the step never ran, retry it. When the entire step finished and the table stayed with its owner, reconcile the missing history after checking the result. If ownership is uncertain, stop. [`IF NOT EXISTS`](https://dev.mysql.com/doc/refman/8.4/en/create-table.html) can leave the wrong table in place and let a later edit overwrite somebody else’s note.
+
+Compare two requests that reuse a number. Creating the table and then adding a unique index lets both requests through. The index fails. Putting the key in the table definition turns down the second request.
+
+This is [a controlled exercise](../../../../DECISIONS.md#d225-recover-a-mysql-migration-after-a-disconnect) with handwritten SQL. A client disconnect after a successful reply differs from losing the connection during execution or a database crash. Tram cannot yet run this migration on MySQL.
 
 ## Regenerate a reply
 
