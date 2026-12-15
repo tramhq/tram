@@ -694,6 +694,18 @@ The upgrade test starts partway through this build’s migration sequence. The m
 
 For deployment, [try the actual older build](DECISIONS.md#d204-start-an-upgrade-test-before-one-migration) and the normal migration command on a disposable copy. The pool method leaves the pool open and writes no dump. The low-level `db.Apply` skips the deployment checks on the target, new model fields and final history.
 
+### Time a fresh SQLite test database
+
+From the repository root, compare short and long migration histories without building an app.
+
+```sh
+go test ./db -run '^Test(SQLiteCatalogBetweenVersions|MigrationChecksEarlierChildren)$' -bench '^BenchmarkSQLite(FreshMigrations|BatchMigration)$' -benchtime=3x -count=3 -benchmem
+```
+
+Expect both tests to pass. Compare [two histories](db/catalog_test.go) with 4, 48 and 192 tables. Create one table per migration, then try adding a whole batch in the migration after `stories`. Every iteration opens an empty database. The tests catch a conflicting table added between versions and a new field that collides with a child association. Neither failed version should be recorded.
+
+Compare with the [full journal](#explain-a-rejected-story-on-one-desk). Its creation tests also exercise relationships, controllers and requests. [What changed in setup?](DECISIONS.md#d212-prepare-a-fresh-database-for-each-test)
+
 ### Inspect migrations before applying them
 
 From an app that owns its schema, point the app’s pinned tool at an **existing** database copy. In a migrated blog with the default SQLite file, run this from the blog directory.

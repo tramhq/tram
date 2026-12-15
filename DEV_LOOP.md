@@ -2611,6 +2611,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Add the partial scan check](db/insert_test.go) | 516 / 522 | 597 / 603 | 555 / 558 | 622 / 637 | 434 / 446 | 443 / 453 | 4.661 s |
 | [Regenerate a reply on MySQL](internal/check/testdata/mysql/#regenerate-a-reply) | 521 / 538 | 599 / 606 | 546 / 559 | 619 / 635 | 431 / 462 | 452 / 454 | 4.682 s |
 | [Edit a form on one desk](REFERENCE.md#explain-a-rejected-story-on-one-desk) | 519 / 537 | 602 / 607 | 550 / 557 | 621 / 646 | 447 / 459 | 448 / 459 | 4.820 s |
+| [Prepare a fresh test database](REFERENCE.md#time-a-fresh-sqlite-test-database) | 516 / 518 | 600 / 607 | 553 / 559 | 622 / 665 | 435 / 458 | 446 / 453 | 4.796 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 
@@ -3014,3 +3015,31 @@ On the 128-resource journal with a regional reader the same edits took 2,321 and
 | Array with the ordinary file locations | 690 / 886 | 688 / 876 | 127 |
 
 The last arrangement needed one less generated package. These observations do not establish a ranking. The private generator recognized fixed names. The supported app still has a single model package and the model test still fails at the larger sizes.
+
+## Preparing a journal database
+
+Compare [the previous version](https://github.com/tramhq/tram/commit/c9ee1f669b54e2410c3e241241f2a344a0729692) with [one run of the new migration checks](DECISIONS.md#d212-prepare-a-fresh-database-for-each-test). Linux, warm builds, SQLite in memory. Measure [a save](#changing-one-form-in-a-large-journal) separately.
+
+| In the same 192-resource journal | Before | After |
+| --- | ---: | ---: |
+| Prepare one app with `apptest.New(t)` | 509 ms | 130 ms |
+| Read column descriptions during setup | 97,248 rows | 1,008 rows |
+| Run `go test -count=1 -run '^TestCreatePost$' ./app/controllers` | 1.205 s | 0.824 s |
+| Run all 192 creation tests with `-run '^TestCreate'` | 53.672 s | 6.864 s |
+
+**One test.** Take the median of five setups after a warm-up. Setup includes router construction. Posting the form, reading back the story, checking the redirect and opening the page together took under 1 ms after setup in each warm run. A separate trace counted 192 migration callbacks and 192 queries for column descriptions on each build. The new code also read the schema version 383 times. The last two rows are one timed command each, including builds. The tests can run in parallel.
+
+**What grows?** Keep the same router and run just that post test after the first 4, 48 or 96 migrations on the earlier version. SQLite setup took 2.8, 46 and 146 ms. On local PostgreSQL 18.7 the first two sizes took 31 and 249 ms, medians of three after warm-up. We left PostgreSQL unchanged.
+
+**Repeat on a simpler schema.** [Run both database benchmarks](REFERENCE.md#time-a-fresh-sqlite-test-database). On the same host, time a fresh database with one table per migration and another with one large batch after an initial `stories` table. Use the same benchmark functions on all three builds. Three runs of three iterations, median milliseconds per database.
+
+| History | Tables added | Before | Read each changed table | One table or full catalog |
+| --- | ---: | ---: | ---: | ---: |
+| One per migration | 4 | 1.19 | 1.24 | 1.13 |
+| | 48 | 33.50 | 13.98 | 13.84 |
+| | 192 | 401.73 | 99.39 | 98.62 |
+| In one batch | 4 | 0.77 | 0.91 | 0.81 |
+| | 48 | 3.74 | 6.22 | 3.91 |
+| | 192 | 15.12 | 27.96 | 15.25 |
+
+The middle build regressed on batches. [An independent run](DECISIONS.md#d212-prepare-a-fresh-database-for-each-test) first exposed it. The last build reads the entire catalog when several tables gain columns. With one table per version at 192, total allocations went from 54.4 to 18.8 MB per database. We still [check names and selectors](internal/schema/names.go) across earlier tables after each change.

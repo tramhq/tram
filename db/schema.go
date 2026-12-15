@@ -19,8 +19,9 @@ SELECT t.name, c.name, c.type, c."notnull" = 0 AND c.pk = 0, c.pk > 0,
 FROM sqlite_schema t
 JOIN pragma_table_info(t.name) c
 LEFT JOIN pragma_foreign_key_list(t.name) f ON f."from" = c.name
-WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*' AND t.name <> 'tram_migrations'
-ORDER BY t.name, c.cid`
+WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*' AND t.name <> 'tram_migrations'`
+
+const sqliteColumnOrder = ` ORDER BY t.name, c.cid`
 
 const postgresColumns = `
 SELECT t.relname, c.attname, format_type(c.atttypid, c.atttypmod), NOT c.attnotnull,
@@ -38,11 +39,63 @@ ORDER BY t.relname COLLATE "C", c.attnum`
 // Read raw catalog data on either a connection or the pending migration's
 // transaction. Normalize types only for the fields under review.
 func readColumns(ctx context.Context, database Executor, postgres bool) (map[string][]dumpformat.Column, error) {
-	query := sqliteColumns
+	query := sqliteColumns + sqliteColumnOrder
 	if postgres {
 		query = postgresColumns
 	}
-	rows, err := database.QueryContext(ctx, query)
+	return queryColumns(ctx, database, query)
+}
+
+// Cache raw columns only within one checked SQLite migration run. Every
+// operation changing columns or references must list the affected tables
+// in m.changed or invalidate the catalog. NoIDReuse preserves both.
+type sqliteCatalog struct {
+	tables  map[string][]dumpformat.Column
+	version int
+}
+
+func (c *sqliteCatalog) read(m *Migrator, checkApp bool) (map[string][]dumpformat.Column, error) {
+	if m.postgres || !checkApp {
+		return readColumns(m.ctx, m.tx, m.postgres)
+	}
+	// Keep one catalog query per version, even when a callback creates many tables.
+	if table := m.singleChangedTable(); c.tables != nil && table != "" {
+		const query = sqliteColumns + " AND t.name = ?" + sqliteColumnOrder
+		updated, err := queryColumns(m.ctx, m.tx, query, table)
+		if err != nil {
+			return nil, err
+		}
+		c.tables[table] = updated[table]
+	} else {
+		tables, err := readColumns(m.ctx, m.tx, false)
+		if err != nil {
+			return nil, err
+		}
+		c.tables = tables
+	}
+	if err := m.tx.QueryRowContext(m.ctx, "PRAGMA main.schema_version").Scan(&c.version); err != nil {
+		return nil, err
+	}
+	return c.tables, nil
+}
+
+// A new child collection method adds no columns to its parent.
+func (m *Migrator) singleChangedTable() string {
+	var name string
+	for table, fields := range m.changed {
+		if len(fields) == 0 {
+			continue
+		}
+		if name != "" {
+			return ""
+		}
+		name = table
+	}
+	return name
+}
+
+func queryColumns(ctx context.Context, database Executor, query string, args ...any) (map[string][]dumpformat.Column, error) {
+	rows, err := database.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
