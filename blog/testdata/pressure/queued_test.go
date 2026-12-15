@@ -51,6 +51,7 @@ func startQueuedCopy(t *testing.T, dsn string, overlap bool) queuedCopy {
 		c.name = "tram-" + rand.Text()
 		q := u.Query()
 		q.Set("application_name", c.name)
+		q.Set("target_session_attrs", "primary")
 		u.RawQuery = q.Encode()
 		dsn = u.String()
 	}
@@ -138,8 +139,12 @@ func queuedReplies(t *testing.T, old, replies int) {
 	var firstID string
 	reads := map[string]int{}
 	for i, c := range copies {
+		if overlap && i == old-1 {
+			// Leave the last original copy cold for Quiet until the redirect.
+			continue
+		}
 		t.Logf("copy %d", i+1)
-		id := readWhileQueued(t, c.base, first, reads)
+		id := readWhileQueued(t, c.base, first, reads, nil)
 		if i == 0 {
 			firstID = id
 		}
@@ -158,9 +163,12 @@ func queuedReplies(t *testing.T, old, replies int) {
 			t.Fatalf("Quiet redirect took %s, want within 2s", elapsed)
 		}
 		t.Logf("Quiet redirected in %s on copy %d", elapsed, len(copies))
-		page := readQueuedPage(t, copies[0].base, paths["Quiet"], nil)
+		page := readQueuedStory(t, copies[0].base, "Quiet", nil)
 		checkRedirectPage(t, page, "Quiet", quiet)
 		t.Logf("copy 1 showed the Quiet reply and a fresh form within 2s after copy %d redirected", len(copies))
+		t.Logf("copy %d", old)
+		readWhileQueued(t, copies[old-1].base, "Quiet", reads, quiet)
+		t.Logf("copy %d showed the Quiet reply and a fresh form on its first Quiet read within 2s", old)
 		before = verifyQueued(t, tx, base, nil, quiet)
 
 		// Take the first activity snapshot after the Quiet save. This
@@ -326,17 +334,27 @@ func readQueuedPage(t *testing.T, base, path string, reads map[string]int) strin
 	return string(body)
 }
 
-func readWhileQueued(t *testing.T, base, first string, reads map[string]int) string {
+func readQueuedStory(t *testing.T, base, title string, reads map[string]int) string {
+	t.Helper()
+	page := readQueuedPage(t, base, paths[title], reads)
+	if !strings.Contains(page, "<p>Story "+title+"</p>") {
+		t.Fatalf("missing story body for %s", title)
+	}
+	return page
+}
+
+func readWhileQueued(t *testing.T, base, first string, reads map[string]int, redirect url.Values) string {
 	var previous, firstID string
 	for i, title := range []string{first, "Busy"} {
-		page := readQueuedPage(t, base, paths[title], reads)
-		checkReplies(t, "during correction", displayed(t, page, title), nil)
+		page := readQueuedStory(t, base, title, reads)
+		if i == 0 && redirect != nil {
+			checkRedirectPage(t, page, title, redirect)
+		} else {
+			checkReplies(t, "during correction", displayed(t, page, title), nil)
+		}
 		previous = replyID(t, page, title, previous)
 		if i == 0 {
 			firstID = previous
-		}
-		if !strings.Contains(page, "<p>Story "+title+"</p>") {
-			t.Fatalf("missing story body for %s", title)
 		}
 	}
 	checkList(t, readQueuedPage(t, base, routes.PostsPath(), reads), "Busy")

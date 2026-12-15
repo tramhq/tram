@@ -2598,6 +2598,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Adding payments after paging invoices](REFERENCE.md#add-payments-after-paging-invoices) | 518 / 524 | 602 / 615 | 546 / 553 | 615 / 637 | 440 / 448 | 453 / 465 | 4.790 s |
 | [Two retries on MySQL](internal/check/testdata/mysql/#retry-a-guest-reply-across-the-handoff) | 517 / 529 | 596 / 603 | 548 / 555 | 619 / 630 | 434 / 451 | 449 / 455 | 4.858 s |
 | [Retry each field the form accepts](REFERENCE.md#check-a-new-reply-field) | 523 / 543 | 624 / 642 | 572 / 575 | 651 / 794 | 444 / 450 | 448 / 463 | 4.887 s |
+| [See the first page after a reply](REFERENCE.md#start-a-fourth-copy-while-replies-wait) | 535 / 538 | 636 / 676 | 574 / 588 | 637 / 713 | 462 / 478 | 451 / 472 | 4.954 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

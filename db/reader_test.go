@@ -36,6 +36,14 @@ func TestOpenReader(t *testing.T) {
 		q.Set("default_transaction_read_only", "off")
 		q.Set("Default_Transaction_Read_Only", "off")
 		q.Set("options", "-c default_transaction_read_only=off")
+		// A read-only session on this writable server is still on the primary.
+		q.Set("target_session_attrs", "standby")
+		u.RawQuery = q.Encode()
+		if reader, err := OpenReader(ctx, u.String()); err == nil {
+			reader.Close()
+			t.Fatal("accepted the primary when the reader requested a standby")
+		}
+		q.Set("target_session_attrs", "primary")
 		u.RawQuery = q.Encode()
 		name = u.String()
 	}

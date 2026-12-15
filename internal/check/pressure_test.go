@@ -119,7 +119,9 @@ func TestOverlapNeedsFinishedTrial(t *testing.T) {
 	const name = "TestReplyOverlap"
 	const pass = "\n--- PASS: TestReplyOverlap (0.20s)\n"
 	const read = "read Quiet, Busy and the index within 2s each on 4 copies with 8 connections while 8 replies waited\n"
-	const follow = "copy 1 showed the Quiet reply and a fresh form within 2s after copy 4 redirected\n"
+	const warm = "copy 1 showed the Quiet reply and a fresh form within 2s after copy 4 redirected\n"
+	const cold = "copy 3 showed the Quiet reply and a fresh form on its first Quiet read within 2s\n"
+	const follow = warm + cold
 	const quiet = "verified one Quiet reply, receipt and pending notification before releasing Busy\n"
 	const saved = "verified 9 replies, receipts and pending notifications after 0 retries\n"
 	const stop = "stopped an original copy before retries\n"
@@ -128,6 +130,8 @@ func TestOverlapNeedsFinishedTrial(t *testing.T) {
 	for _, log := range []string{
 		pass,
 		read + quiet + saved + stopped + retried + pass,
+		warm + read + quiet + saved + stopped + retried + pass,
+		cold + read + quiet + saved + stopped + retried + pass,
 		follow + read + saved + stopped + retried + pass,
 		follow + read + quiet + saved + stopped + pass,
 		follow + read + quiet + stopped + retried + pass,

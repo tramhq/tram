@@ -6,23 +6,24 @@
 | --- | --- |
 | First afternoon | [Start with `tram new`](README.md#quick-start) or [just Go](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
 | Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [try a new reply field](REFERENCE.md#check-a-new-reply-field), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
-| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [follow a reply back to a busy server](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
+| Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [See a reply after switching database servers](#try-next). |
+| Next | [Test one feature while another is broken](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can a guest still see a reply immediately when the next page comes from a different database server? Set `TRAM_TEST_POSTGRES_URL` to a [dedicated PostgreSQL test database](REFERENCE.md#checks) with direct connections. From the repository root run
+Can one maintainer test a change to the monthly archive over HTTP while another has left a draft controller that won’t compile? From the repository root, run
 
 ```sh
-go run ./internal/check overlap
+go -C blog test -count=1 ./internal/archive
+go -C blog test -count=1 ./app/controllers -run '^TestArchiveFromExistingPosts$'
 ```
 
-Expect [the first copy to show Quiet’s reply](REFERENCE.md#start-a-fourth-copy-while-replies-wait) exactly once, while its own writer is still waiting on Busy. All four processes use the same database.
+Expect both to pass. On a disposable copy, misspell `auth.Require` in [drafts.go](blog/app/controllers/drafts.go) and repeat. [The export](DECISIONS.md#d134-test-the-monthly-export-in-isolation) can still run. The [page test](blog/app/controllers/archives_test.go) builds the entire controller package.
 
-Try [the reader](REFERENCE.md#read-a-story-while-replies-wait) on a delayed PostgreSQL standby. Identify which database served each read and test that writes fail there. Follow the redirect through another process with an empty cache and again with a warm one. [Switch back](DECISIONS.md#d194-find-out-why-a-reply-is-waiting) without changing controllers or models. Reject a successful page missing the accepted reply.
+Try to test the real archive route independently. Change a title on the existing three-column table, read the same month again and remove the row. Require the updated page and then 404. Reject a test that passes with a broken archive action or needs its own copy of the route. Repair drafts and check the full app again.
 
 ## Which app goes where
 
