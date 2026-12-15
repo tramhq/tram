@@ -12,9 +12,9 @@ func Page(title string, content view.HTML) view.HTML {
 	var data0 view.Data
 //line page.html:7
 	data0.Text(view.Text(title))
-//line page.html:53
+//line page.html:55
 	data0.Text(view.Text(routes.PostsPath()))
-//line page.html:54
+//line page.html:56
 	data0.Include(content)
 	return templatePage.Render(data0)
 }
@@ -25,14 +25,16 @@ var templatePage = view.MustParse("page.html", `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{index . 0}} · Tram Journal</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script type="module" src="/_tram/turbo.js"></script>
 <script type="module" src="/_tram/streams.js"></script>
 <style>
 * { box-sizing: border-box }
 body { margin: auto; max-width: 66rem; padding: 0 5% 4rem; background: #fcfbf7; color: #1f2d30; font: 1rem/1.5 system-ui,sans-serif; overflow-wrap: anywhere }
 header { padding: 1.3rem 0; border-bottom: 2px solid; margin-bottom: 3rem }
-header a { color: inherit; font-weight: 800; text-decoration: none; letter-spacing: -.03em; font-size: 1.25rem }
-header a::before { content: ""; display: inline-block; margin-right: .65rem; height: .85rem; width: .4rem; border-inline: .25rem solid #b43c21; transform: skew(-18deg) }
+header a { display: inline-flex; align-items: center; gap: .65rem; color: inherit; font-weight: 800; text-decoration: none; letter-spacing: -.03em; font-size: 1.25rem }
+header img { border-radius: .4rem }
 a { color: #953519; text-underline-offset: .18em; text-decoration-thickness: 1px }
 a:hover { text-decoration-thickness: 2px }
 h1,h2,p { font-family: Georgia,serif }
@@ -70,6 +72,6 @@ button:hover { background: #74230f }
 @media (max-width: 44rem) { .columns { grid-template-columns: 100%; gap: 2rem } header { margin-bottom: 2rem } }
 </style>
 </head>
-<body data-turbo="false"><header><a href="{{index . 1}}">Tram Journal</a></header>
+<body data-turbo="false"><header><a href="{{index . 1}}"><img src="/tram.svg" width="32" height="32" alt="">Tram Journal</a></header>
 <main>{{index . 2}}</main></body></html>
 `)

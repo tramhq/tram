@@ -87,7 +87,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stop()
-	return jobs.Serve(ctx, os.Getenv("ADDR"), database, handler,
+	return jobs.Serve(ctx, os.Getenv("ADDR"), database, withIcons(handler),
 		digestSchedule(blogjobs.DigestTrigger()))
 }
 

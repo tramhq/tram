@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-labelledby="tram-streetcar-favicon-title">
+  <title id="tram-streetcar-favicon-title">Tram</title>
+  <rect width="16" height="16" fill="#112d36"/>
+  <path fill="none" stroke="#fff0d0" stroke-width=".9" stroke-linejoin="round" d="M8 1.4 5.7 2.9 8 4.4l2.3-1.5Z"/>
+  <path fill="#fff0d0" d="m5.8 12-1.5 2h1.9l1-2Zm4.4 0 1.5 2H9.8l-1-2ZM2.5 9l.5-3q.25-2 3-2h4q2.75 0 3 2l.5 3Z"/>
+  <path fill="#112d36" d="M4 8l.25-2q.25-1 1.5-1h4.5q1.25 0 1.5 1L12 8Z"/>
+  <path fill="#f44928" d="M2.5 9h11v1.5q0 2-2 2h-7q-2 0-2-2Z"/>
+  <path fill="#fff0d0" d="M3 10h10q-.5 1-1.5 1h-7q-1 0-1.5-1Z"/>
+  <circle fill="#112d36" cx="8" cy="10.6" r="1.55"/>
+  <circle fill="#ffce50" cx="8" cy="10.6" r="1"/>
+</svg>

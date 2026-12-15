@@ -237,8 +237,8 @@ func removeTemp(dir string) error {
 	return err
 }
 
-// Copy only app sources, Dockerfile, notes fixture, module files and schema. Never copy a
-// developer's database, secrets or compiled files.
+// Copy only app sources and the files listed below. Never copy a developer's
+// database, secrets or compiled files.
 func inBlog(ctx context.Context, check func(context.Context, string) error) (err error) {
 	root, err := os.Getwd()
 	if err != nil {
@@ -250,11 +250,15 @@ func inBlog(ctx context.Context, check func(context.Context, string) error) (err
 	}
 	defer func() { err = errors.Join(err, removeTemp(dir)) }()
 	src := os.DirFS("blog")
+	files := []string{
+		"Dockerfile", notesFile, "db/schema.json", "go.mod", "go.sum",
+		"icons/tram.svg", "icons/favicon.svg", "icons/apple-touch-icon.png",
+	}
 	err = fs.WalkDir(src, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !entry.Type().IsRegular() || (filepath.Ext(name) != ".go" && !isView(name) && name != "Dockerfile" && name != notesFile && name != "db/schema.json" && name != "go.mod" && name != "go.sum") {
+		if !entry.Type().IsRegular() || (filepath.Ext(name) != ".go" && !isView(name) && !slices.Contains(files, name)) {
 			return nil
 		}
 		data, err := fs.ReadFile(src, name)
