@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="tram-streetcar-tram-title">
+  <title id="tram-streetcar-tram-title">Tram</title>
+  <rect width="256" height="256" fill="#112d36"/>
+  <path fill="none" stroke="#fff0d0" stroke-width="10" stroke-linejoin="round" d="M128 26 94 45l34 19 34-19Z"/>
+  <path fill="#fff0d0" d="M96 190h19l-19 34H74Zm64 0h-19l19 34h22Z"/>
+  <path fill="#f44928" d="M42 144l5-46q3-40 81-40t81 40l5 46v19q0 28-25 31-61 10-122 0-25-3-25-31Z"/>
+  <path fill="#fff0d0" d="M42 144l5-46q3-24 30-27 51-6 102 0 27 3 30 27l5 46q-86 12-172 0Z"/>
+  <clipPath id="tram-streetcar-tram-windscreen">
+    <path d="M57 126l3-25q2-16 19-17 49-6 98 0 17 1 19 17l3 25q1 7-8 8-63 7-126 0-9-1-8-8Z"/>
+  </clipPath>
+  <g clip-path="url(#tram-streetcar-tram-windscreen)">
+    <path fill="#112d36" d="M56 80h144v58H56Z"/>
+    <path fill="#396266" d="M68 138l29-58h13l-29 58Zm24 0 29-58h13l-29 58Z"/>
+  </g>
+  <g fill="#fff0d0">
+    <path d="M53 156q75 12 150 0-5 13-21 14-54 6-108 0-16-1-21-14Z"/>
+    <path d="M72 176q56 6 112 0-4 10-16 11-40 4-80 0-12-1-16-11Z"/>
+    <circle cx="128" cy="170" r="24"/>
+  </g>
+  <circle fill="#112d36" cx="128" cy="170" r="17"/>
+  <circle fill="#ffbc3d" cx="128" cy="170" r="11"/>
+</svg>
