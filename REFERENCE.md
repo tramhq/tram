@@ -1385,7 +1385,7 @@ reader := author.NewBrowser()
 reader.As(reader.LoginAccount("other"))
 ```
 
-`NewBrowser()` starts signed out. It shares the data, named fixtures, cache and test fakes. Make requests in turn. Each browser keeps its own cookies and form tokens. Calling `As` twice on one browser switches that browser’s account. Calling `apptest.New(t)` twice gives you two separate apps.
+`NewBrowser()` starts signed out. It shares the data, named fixtures, cache and test fakes. Make requests in turn. Each browser keeps its own cookies and form tokens. Calling `As` twice on one browser switches that browser’s account. Calling `apptest.New(t)` twice gives you two separate apps. To use one database from separate processes, [test two copies](#finish-a-reply-on-another-server).
 
 ### Count SQL calls on a page
 
@@ -1820,6 +1820,49 @@ The [blog](blog/app/controllers/comments.go) reads a hidden `reply_id` from the 
 **Upgrade the blog.** Rehearse on a [backup](#verify-a-backup). Stop old writers and let requests finish. Use the new [maintenance page](#keep-a-guest-reply-during-maintenance). The old page cannot return a native draft with the extra field. Run `./blog migrate` with the new binary, then start only the new writers. In development run `go tool tram db:migrate` in the blog to refresh the dump and generated files. A stale dump can leave `ReplyReceiptParams` undefined. Restart watchers after checking the diff.
 
 Earlier forms with just a body still work. They can post twice. A retry can also post twice if it reaches an older writer or a restored database without the receipt. [Check compatibility before switching back](#when-a-build-lacks-an-applied-migration). Keep the table and history, use the earlier server without its migration command and check uncertain submissions against saved replies and queued work before resending.
+
+### Finish a reply on another server
+
+Use [two browsers](#keep-two-people-signed-in) to check two people. To check a handoff between processes run this from the repository root, first on SQLite, then with a [dedicated PostgreSQL test database](#checks).
+
+```sh
+go -C blog test -count=1 -v ./testdata/retry
+```
+
+The [test](blog/testdata/retry/) builds the blog and starts two copies with separate working directories and one database. A signed-in reader has a draft open when the author closes replies. Expect a 409 with the draft and no saved reply or mail. Reopen replies, save once and ignore the first redirect. Retry through the other server. Expect both requests to redirect to the story, with the same reply and pending notification after each. Changing the words on a used form must give a conflict.
+
+**In your own app**, import `github.com/tramhq/tram/apptest`. Give each trusted test process the same `DATABASE_URL` from `apptest.SharedDatabaseURL(t)`. Keep it out of logs. Run your own migration and keep outbound delivery off. With a reader opened by `db.OpenReader`, compare the committed mail before and after an exact retry.
+
+```go
+before := apptest.PendingEmails(t, database)
+if len(before) != 1 || before[0].Message != want {
+	t.Fatal("expected the reply notification")
+}
+// Repeat the request on the other copy and check its response.
+if after := apptest.PendingEmails(t, database); !slices.Equal(before, after) {
+	t.Fatal("retry changed pending mail")
+}
+```
+
+Use this on a small, isolated database with the jobs schema. A preview message or a previous delivery attempt fails the check. [A retry can still send mail twice](#lose-a-sender-after-the-relay-accepts-mail) if a worker stops after the relay accepts it.
+
+**Rehearse the upgrade.** Try a second trusted binary with the same route. In a clean checkout with the history of [the last blog before receipts](https://github.com/tramhq/tram/commit/66078f0f41913f84fa3109ad52ae29d35a852d7c), this Bash example should **fail**.
+
+```sh
+(
+  set -eu -o pipefail
+  export CGO_ENABLED=0 GOWORK=off
+  lab=$(mktemp -d)
+  trap 'rm -r -- "$lab"' EXIT
+  git archive 66078f0f41913f84fa3109ad52ae29d35a852d7c | tar -xf - -C "$lab"
+  go -C "$lab/blog" tool tram generate --check
+  go -C blog tool tram generate --check
+  go -C "$lab/blog" build -o "$lab/older" .
+  go -C blog test -count=1 -v ./testdata/retry -args -second-blog "$lab/older"
+)
+```
+
+Only the current binary migrates. With the old writer handling either submission, look for two replies and two messages even though both requests redirected correctly. [Drain older writers](#retry-a-guest-reply) before enabling retries. Passing with two identical builds cannot establish that an older one can safely take over.
 
 ### Check a new reply field
 

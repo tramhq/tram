@@ -61,6 +61,8 @@ Make requests in turn with `author.Get(path)` and `reader.Post(path, form)`. Eac
 
 After `As`, `Post` supplies the browser’s current token unless you set `_csrf`, so use `FormToken()` only to read a hidden `_csrf` field. `AssertEmailEnqueued(want)` checks that the app queued one matching message and no others.
 
+Two browsers still share one process. To test separate copies of the compiled app, see `go doc github.com/tramhq/tram/apptest.SharedDatabaseURL`. To check pending mail on a test deployment before starting a sender, see `go doc github.com/tramhq/tram/apptest.PendingEmails`.
+
 ## Count SQL calls for one request
 
 In a controller test use `s := apptest.NewWithSQLCounts(t)` when you want to check the work behind a page. Use your app’s own `apptest` package. Make a request, check the visible result and read `page.SQLCalls()` from the response. Try one record and a full page. You can create more rows without posting forms. For the [account example](#add-a-feature), pass `s` to `models.Accounts().Create(s, models.AccountParams{Name: "Acme"})` and check the returned error. Adding a lookup for each record should fail the test even if the page looks right.
