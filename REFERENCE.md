@@ -500,6 +500,20 @@ Then [change a default in Rails](internal/check/testdata/rails/#change-a-default
 
 See [the handoff and its limits](DECISIONS.md#d214-keep-a-notice-when-the-writer-changes) before trying it on a copy of an app. The example has one inbox, a known pair of writers and a permanent history. It sends no mail.
 
+### Record why a title changed
+
+The last Rails writer has stopped. The previous Go editor still writes five history fields. Add a reason without losing an unread correction.
+
+```sh
+go -C blog test -count=1 -run '^Test(PendingTitleNotices|TitleReasonAfterHandoff)$' ./testdata/rails_editor
+```
+
+Repeat on a [dedicated PostgreSQL test database](#checks). The [fixture](blog/testdata/rails_editor/reason_test.go) adds `reason TEXT NOT NULL DEFAULT ''`. Old rows and older writers get the empty string. The new writer saves the reason in the same transaction as the title, history and pending notice. Read back the reason after switching writers.
+
+The post should say Rain at revision 14 and still belong to author 2. Revision 10 should stay read. Expect four unread changes, with a reason on revision 13 and an empty reason on 14. Try a unique index on `pending_titles(post_id)` while 11 is unread. Revision 12 must fail. A stray key for 13 without any history must also stop the new writer. Repair each test copy and retry. [Check the writer’s grants and rollback order](internal/check/testdata/rails/#change-a-default-during-the-handoff) too.
+
+This test starts at the editor’s tables. We also tried the migration in [a native journal and an inherited archive](DECISIONS.md#d216-keep-a-reason-for-a-title-correction). The archive needed an explicit handoff. Keep ordinary migration commands off untracked databases.
+
 ### Follow one Writebook link
 
 The [Rails reference collection](https://rubyonrails.org/docs/reference-apps) includes Writebook. In this [second comparison](internal/check/testdata/writebook/), run the published Rails app with disposable books on SQLite. Move a guest’s Markdown link to a separate Tram reader. An editor changes the page, renames the book, withdraws it and brings it back in Rails. The original address has to keep working in both directions.

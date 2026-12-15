@@ -135,19 +135,7 @@ func TestPendingTitleNotices(t *testing.T) {
 	other := correction{ID: 2, ActorID: 3, LockVersion: 9, Title: "Storm"}
 	got, err := other.save(ctx, database, func(int64) error {
 		// Install after the old writer reads post 2. Leave earlier history alone.
-		exec(`CREATE TABLE pending_titles (
-			post_id BIGINT NOT NULL, revision INTEGER NOT NULL,
-			PRIMARY KEY (post_id, revision))`)
-		const trigger = `CREATE TRIGGER follow_titles AFTER UPDATE OF title ON posts
-			FOR EACH ROW WHEN (OLD.title <> NEW.title) `
-		const insert = `INSERT INTO pending_titles (post_id, revision) VALUES (NEW.id, NEW.lock_version);`
-		if database.IsPostgres() {
-			exec(`CREATE FUNCTION queue_title() RETURNS trigger LANGUAGE plpgsql AS $$
-				BEGIN ` + insert + ` RETURN NEW; END; $$`)
-			exec(trigger + "EXECUTE FUNCTION queue_title()")
-		} else {
-			exec(trigger + "BEGIN " + insert + " END")
-		}
+		installTitleNotices(database.IsPostgres(), exec)
 		check()
 		save(correction{ID: 1, ActorID: 2, LockVersion: 9, Title: "Dawn"}, "saved")
 		check(dawn)
@@ -183,11 +171,31 @@ func TestPendingTitleNotices(t *testing.T) {
 	exec("DELETE FROM title_changes WHERE post_id = 1 AND revision = 13")
 	save(next, "saved")
 
-	if database.IsPostgres() {
+	removeTitleTrigger(database.IsPostgres(), exec)
+	check(undo, notice{1, 13, 4, "Dusk", "Night"}, late)
+}
+
+func installTitleNotices(postgres bool, exec func(string, ...any)) {
+	exec(`CREATE TABLE pending_titles (
+		post_id BIGINT NOT NULL, revision INTEGER NOT NULL,
+		PRIMARY KEY (post_id, revision))`)
+	const trigger = `CREATE TRIGGER follow_titles AFTER UPDATE OF title ON posts
+		FOR EACH ROW WHEN (OLD.title <> NEW.title) `
+	const insert = `INSERT INTO pending_titles (post_id, revision) VALUES (NEW.id, NEW.lock_version);`
+	if postgres {
+		exec(`CREATE FUNCTION queue_title() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN ` + insert + ` RETURN NEW; END; $$`)
+		exec(trigger + "EXECUTE FUNCTION queue_title()")
+	} else {
+		exec(trigger + "BEGIN " + insert + " END")
+	}
+}
+
+func removeTitleTrigger(postgres bool, exec func(string, ...any)) {
+	if postgres {
 		exec("DROP TRIGGER follow_titles ON posts")
 		exec("DROP FUNCTION queue_title()")
 	} else {
 		exec("DROP TRIGGER follow_titles")
 	}
-	check(undo, notice{1, 13, 4, "Dusk", "Night"}, late)
 }
