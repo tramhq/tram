@@ -34,7 +34,10 @@
         <a href="{{ data.ClearSearchPath }}">Clear search</a>
       {{ end }}
     </form>
-    {{ if data.SavedOnly }}<div id="saved-results" aria-live="polite">{{ end }}
+    {{ if data.SavedOnly }}
+      <p>{{ if data.Search != "" }}Results for “<bdi>{{ data.Search }}</bdi>”{{ else }}All titles{{ end }} <button type="button" id="saved-refresh" hidden>Refresh results</button></p>
+      <div id="saved-results" aria-live="polite">
+    {{ end }}
     {{ if data.LatestPath != "" }}
       <p><a href="{{ data.LatestPath }}">Latest posts</a></p>
     {{ end }}

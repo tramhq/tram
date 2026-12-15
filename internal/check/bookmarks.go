@@ -10,7 +10,7 @@ import (
 
 // Both readers save the same post. Removing it from the second reader's
 // list must leave it in the first reader's list.
-func savedPosts(tab context.Context, s *server, password, email, next, latest string, hold func(string) *delayedList, reads func() int32) error {
+func savedPosts(tab context.Context, s *server, password, email, next, latest string, hold func(string) *delayedList, reads *savedReads) error {
 	const title = searchTerm + " part 0"
 	if err := loginInChrome(tab, s, password); err != nil {
 		return browserFailure(tab, "signing in to save a post")
@@ -133,7 +133,7 @@ func savedPosts(tab context.Context, s *server, password, email, next, latest st
 		return err
 	}
 
-	if err := returnToSavedSearch(reader, s, email, next, post, title, hold, reads); err != nil {
+	if err := returnToSavedSearch(reader, s, email, next, post, title, hold, reads.filtered.Load); err != nil {
 		return err
 	}
 
@@ -161,8 +161,8 @@ func savedPosts(tab context.Context, s *server, password, email, next, latest st
 	}
 	delay.release()
 
-	login := hold("login")
-	defer login.release()
+	loginRead := hold("login")
+	defer loginRead.release()
 	if err := loginFromPosts(tab, authorEmail, password); err != nil {
 		return browserFailure(tab, "returning as the first reader")
 	}
@@ -175,13 +175,13 @@ func savedPosts(tab context.Context, s *server, password, email, next, latest st
 	if err := checkPreviousReaderGone(reader, email); err != nil {
 		return fmt.Errorf("after releasing the previous reader's response: %w", err)
 	}
-	if err := login.wait(tab, authorEmail, post); err != nil {
+	if err := loginRead.wait(tab, authorEmail, post); err != nil {
 		return err
 	}
 	if err := change("Remove from saved posts", authorEmail, 0, post, title); err != nil {
 		return err
 	}
-	if err := checkSavedRemoval(reader, login, authorEmail, searchTerm); err != nil {
+	if err := checkSavedRemoval(reader, loginRead, authorEmail, searchTerm); err != nil {
 		return err
 	}
 	// Leave a saved title in the history entry visited by Back.
@@ -203,5 +203,13 @@ func savedPosts(tab context.Context, s *server, password, email, next, latest st
 	if err != nil || !guest {
 		return browserFailure(tab, "expected no saved posts after signing out and going Back")
 	}
-	return nil
+	closeReader()
+	if err := loginInChrome(tab, s, password); err != nil {
+		return browserFailure(tab, "reopening the saved search without a channel")
+	}
+	author, err := login(tab, s, email, next)
+	if err != nil {
+		return err
+	}
+	return refreshSavedSearch(tab, author, address, post, title, hold, reads)
 }

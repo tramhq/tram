@@ -65,7 +65,7 @@ button:hover { background: #74230f }
 .publishing p { margin-bottom: 0 }
 .publishing form { padding: 0 }
 .account { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; font-size: .9rem }
-.account button { padding-inline: 0; background: none; color: #953519; text-decoration: underline; text-underline-offset: .18em }
+.account button, #saved-refresh { padding-inline: 0; background: none; color: #953519; text-decoration: underline; text-underline-offset: .18em }
 .account-form { max-width: 27rem; margin: auto }
 .account-form .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem }
 .account-form p { font: inherit }

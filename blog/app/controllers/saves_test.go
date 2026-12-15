@@ -115,9 +115,13 @@ func TestSearchSavedPosts(t *testing.T) {
 	s.Post(routes.PostSavesPath(first.ID), apptest.Form{"saved": "true"}).AssertRedirect("/bookmarks")
 
 	for _, path := range []string{"/posts", "/my_posts"} {
-		s.Get(path + "?q=A%2BB").AssertContains(`href="/bookmarks?q=A%2BB">Saved posts</a>`)
+		page := s.Get(path + "?q=A%2BB")
+		page.AssertContains(`href="/bookmarks?q=A%2BB">Saved posts</a>`)
+		page.AssertNotContains(`id="saved-refresh"`)
 	}
 	list := s.Get("/bookmarks?q=A%2BB")
+	list.AssertContains(`Results for “<bdi>A&#43;B</bdi>”`)
+	list.AssertContains(`<button type="button" id="saved-refresh" hidden>Refresh results</button>`)
 	list.AssertContains(`href="` + routes.PostPath(old.ID) + `"`)
 	list.AssertContains(`href="` + routes.PostPath(boundary.ID) + `"`)
 	list.AssertNotContains(`href="` + routes.PostPath(first.ID) + `"`)
