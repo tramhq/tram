@@ -41,6 +41,7 @@ func (f seedField) Refill() bool {
 }
 
 type scaffold struct {
+	ControllerPackage, GoPackage        string
 	Module, Version                     string
 	Name, Key, Table, Collection        string
 	Label, PluralLabel, SingularLabel   string
@@ -119,6 +120,7 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 		return nil, err
 	}
 	s.Module = module
+	s.GoPackage = "controllers"
 	config, err = appendRoutes(config, routes, s.Parent == "", s.routeEntry)
 	if err != nil {
 		return nil, err
@@ -129,16 +131,25 @@ func Scaffold(ctx context.Context, dir, name string, fields []string, registered
 	if err != nil {
 		return nil, err
 	}
-	controller, err := controllerStem(root.FS(), "", s.Table)
+	// Creation tests use the app's fixtures and full router even when
+	// the controller has a smaller router of its own.
+	test, err := controllerStem(root.FS(), "", s.Table)
 	if err != nil {
 		return nil, err
+	}
+	controller := test
+	if s.ControllerPackage != "" {
+		controller, err = controllerStem(root.FS(), s.ControllerPackage, s.Table)
+		if err != nil {
+			return nil, err
+		}
 	}
 	base := "app/views/" + s.Table + "/"
 	files := map[string]string{
 		model + ".go":                       "model",
 		"apptest/" + s.Key + "_fixtures.go": "fixtures",
 		controller + ".go":                  "controller",
-		controller + "_test.go":             "controller_test",
+		test + "_test.go":                   "controller_test",
 		base + "input.go":                   "input",
 	}
 	if s.Parent == "" {
@@ -273,6 +284,7 @@ func describeScaffold(name string, args []string, routes route.Map) (scaffold, e
 			if parent < 0 {
 				return s, fmt.Errorf("scaffold %s as a top-level resource before %s", s.Parent, name)
 			}
+			s.ControllerPackage = routes[parent].ControllerPackage
 			// Before migration, Permit tells us which parent fields already
 			// exist. The migration checks all columns, including private ones.
 			for _, field := range routes[parent].Permit {

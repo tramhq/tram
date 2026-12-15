@@ -8,7 +8,10 @@ import (
 	"[[.Module]]/routes"
 )
 
-func TestCreate[[.Name]](t *testing.T) {
+[[if .ControllerPackage]]// Keep this test here to exercise the whole app. To test this group alone,
+// add a test in app/controllers/[[.ControllerPackage]] using github.com/tramhq/tram/apptest
+// and [[.Module]]/internal/router/[[.ControllerPackage]].
+[[end]]func TestCreate[[.Name]](t *testing.T) {
 	t.Parallel()
 	s := apptest.New(t)
 	[[if .Parent]]parent := s.Fixtures().[[.Parent]]("first")
