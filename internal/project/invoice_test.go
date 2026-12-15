@@ -23,12 +23,16 @@ type workflow struct {
 
 func newWorkflow(t *testing.T, name string) workflow {
 	t.Helper()
+	return newWorkflowOn(t, name, testdb.URL(t))
+}
+
+func newWorkflowOn(t *testing.T, name, database string) workflow {
+	t.Helper()
 	parent := t.TempDir()
 	if err := New(t.Context(), parent, name); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(parent, name)
-	database := testdb.URL(t)
 	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), "go", args...)

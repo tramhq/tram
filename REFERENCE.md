@@ -233,6 +233,8 @@ go get "github.com/tramhq/tram@${TRAM_VERSION:?set TRAM_VERSION}"
 go mod tidy
 ```
 
+If you already use `apptest/inherited_database.go` for something else, rename it before generation. This name now [selects the test setup for an inherited database](#test-an-inherited-database).
+
 Choose the regeneration step by who owns the schema.
 
 * **Tram owns the schema.** Check `DATABASE_URL` points at your development copy. On an existing database, [check the migration history](#inspect-migrations-before-applying-them) if the pinned version offers `db:status`. Review pending work before running `go tool tram db:migrate`.
@@ -546,7 +548,53 @@ Write `checkArchive(ctx context.Context, d *db.Database) error` in the app. Read
 
 Close that pool. Run `go tool tram db:status` and inspect the remaining versions. Use [normal migration](#choose-a-migration-target) for them. A dump for generation needs a decision about [tables the app handles in SQL](DECISIONS.md#labels-on-inherited-posts). After an interruption, check the schema and records against the backup before retrying the same build. Never add a version by hand. Older binaries know only their own registrations.
 
-In an [upgrade test](#test-a-migration-with-existing-rows), use `apptest.NewDatabaseBefore(t, "2026121501_reason")`. It gives you the empty tracker. Load the old tables and essential data from an app fixture for that engine. Insert a correction without a reason. Run the same handoff, then `d.Migrate(t.Context())`. Read the correction and check its pending key and empty reason. For a fresh installation, supply the same starting tables without user records. Neither the first migration nor `apptest.New(t)` creates those tables.
+In an [upgrade test](#test-a-migration-with-existing-rows), use `apptest.NewDatabaseBefore(t, "2026121501_reason")`. It gives you the empty tracker. Load the old tables and essential data from an app fixture for that engine. Insert a correction without a reason. Run the same handoff, then `d.Migrate(t.Context())`. Read the correction and check its pending key and empty reason. For a fresh installation, supply the same starting tables without user records. For [fresh app tests](#test-an-inherited-database), load that starting state for each session.
+
+### Test an inherited database
+
+After [taking over the schema](#start-tram-history-on-an-inherited-database), add a label to an old post. Run [the newspaper example](internal/project/inherited_test.go) from the repository root on SQLite and again on a [dedicated PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v ./internal/project -run '^TestInheritedSessions$'
+```
+
+Expect the Label scaffold test to pass as written. [The app’s test](internal/project/testdata/inherited/app/controllers/archive_test.go) checks a label on Harbour and a refused link to a missing story. The small posts table is for reading existing stories. The workflow changes Harbour to Station in the fixture after the one-time install. Each session must report `expected Harbour in the archive` before running the first migration.
+
+In the app, add [`apptest/inherited_database.go`](internal/project/testdata/inherited/apptest/inherited_database.go).
+
+```go
+package apptest
+
+import (
+    "example.com/notice/db/fixture"
+    "example.com/notice/db/migrate"
+)
+
+func inheritedDatabase() InheritedDatabase {
+    return InheritedDatabase{
+        Load:           fixture.Load,
+        FirstMigration: migrate.First,
+        Check:          migrate.Check,
+    }
+}
+```
+
+* [Load](internal/project/testdata/inherited/db/fixture/load.go) gets an empty test database. Use only that pool. Create the original tables and required data from trusted, synthetic fixtures. Keep the previous app’s versions. Leave Tram migrations to Tram.
+* Share [the exact first version and read-only check](internal/project/testdata/inherited/db/migrate/archive.go) with the handoff command. Use the starting schema from **before** that step. A recorded first version skips the check and fails the test.
+* Run `go tool tram generate` and `go tool tram test`. Both `apptest.New(t)` and `apptest.NewWithSQLCounts(t)` run the handoff, later migrations and system installers on each fresh database. Reader sessions and the framework’s [NewDatabase](apptest/database.go) keep their own setup.
+
+Keep one test that reads an old story. Change its title in the fixture and check that the test fails. A scaffold test alone can pass without the old tables. Keep a separate [upgrade test](#start-tram-history-on-an-inherited-database) for rows that change during migration.
+
+**After a tool change.** For `undefined: InheritedDatabase`, check the file name, [the selected tool](#check-which-copy-go-selected) and the generated adapter. Regenerate with the pinned tool. For `undefined: inheritedDatabase`, check the function name and build tags. Use a regular file that builds on every test run. A `_test.go` suffix can leave controller tests using the wrong database. Run the whole app’s tests.
+
+**When adding sign-in.** Merge [custom startup files](#add-sign-in-to-your-app) by hand. Keep the approved target. In the larger [title archive](DECISIONS.md#labels-on-inherited-posts), `inheritedTables` lists the tables we query in SQL and omit from generation. Keep it alongside the new installers in `cmd/migrate`.
+
+```go
+systems := append([]db.SystemSchema{inheritedTables}, setup.Systems...)
+return db.Migrate(ctx, "db/schema.json", systems...)
+```
+
+If the dump stops on a Rails metadata column, check [which versions committed](#inspect-migrations-before-applying-them) before correcting the list and retrying.
 
 ### Follow one Writebook link
 

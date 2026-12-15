@@ -12,10 +12,13 @@ import (
 
 // Give each session an empty database on the private server. LIKE omits foreign keys.
 func NewDatabase(t *testing.T, systems ...db.SystemSchema) *db.Database {
-	return newDatabase(t, t.Context(), systems...)
+	return newDatabase(t, t.Context(), nil, systems...)
 }
 
-func newDatabase(t *testing.T, ctx context.Context, systems ...db.SystemSchema) *db.Database {
+func newDatabase(t *testing.T, ctx context.Context, inherited *InheritedDatabase, systems ...db.SystemSchema) *db.Database {
+	if inherited != nil {
+		t.Fatal("this fixture does not support inherited databases")
+	}
 	admin := ReplayDB(t, true)
 	name := "trial_" + rand.Text()
 	for _, q := range []string{
