@@ -2616,6 +2616,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Keep title notices](REFERENCE.md#keep-notices-when-the-writer-changes) | 523 / 535 | 608 / 609 | 562 / 611 | 620 / 644 | 445 / 454 | 453 / 455 | 4.737 s |
 | [Check the first app migration](REFERENCE.md#choose-a-migration-target) | 522 / 552 | 604 / 607 | 557 / 572 | 620 / 639 | 437 / 449 | 449 / 462 | 4.731 s |
 | [Add a correction reason](REFERENCE.md#record-why-a-title-changed) | 525 / 530 | 606 / 630 | 551 / 567 | 626 / 628 | 443 / 447 | 455 / 467 | 4.683 s |
+| [Read in a transaction](REFERENCE.md#read-in-a-transaction) | 522 / 531 | 606 / 622 | 551 / 560 | 620 / 645 | 448 / 472 | 454 / 474 | 4.900 s |
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

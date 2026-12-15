@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"net/url"
 	"os"
@@ -11,12 +12,17 @@ import (
 	"strings"
 
 	"github.com/lib/pq"
+	"github.com/tramhq/tram/internal/dbopen"
 )
 
 // OpenReader opens an existing SQLite filename or PostgreSQL URL without
 // migrating. SQLite opens the file read-only and may create WAL side files.
-// PostgreSQL starts each connection with read-only transactions by default.
-// SQL can override that default. Use a role with only the required SELECT grants.
+// PostgreSQL defaults each connection to read-only and starts database/sql
+// transactions read-only even with zero TxOptions. SQL can override this.
+// Use a role with only the required SELECT grants.
+//
+// In a PostgreSQL sql.Conn.Raw callback, call Unwrap() driver.Conn on the
+// reader connection before passing it to pq functions such as pq.NoticeHandler.
 func OpenReader(ctx context.Context, name string) (*Database, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -119,5 +125,37 @@ func postgresReader(name string) (*sql.DB, error) {
 	if err != nil {
 		return nil, invalid
 	}
-	return sql.OpenDB(connector), nil
+	return sql.OpenDB(readerConnector{connector}), nil
+}
+
+// Keep the configured connector so replacements use the same startup options.
+type readerConnector struct{ driver.Connector }
+
+type postgresConn interface {
+	dbopen.Connection
+	driver.NamedValueChecker
+}
+
+func (c readerConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	raw, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn, ok := raw.(postgresConn)
+	if !ok {
+		raw.Close()
+		return nil, errors.New("incompatible PostgreSQL reader connection")
+	}
+	return readerConn{conn}, nil
+}
+
+type readerConn struct{ postgresConn }
+
+func (c readerConn) Unwrap() driver.Conn { return c.postgresConn }
+
+func (c readerConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	// pq sends READ WRITE for false, overriding the connection default even
+	// when the caller used DB.Begin or Conn.BeginTx with nil options.
+	opts.ReadOnly = true
+	return c.postgresConn.BeginTx(ctx, opts)
 }

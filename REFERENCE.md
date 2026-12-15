@@ -569,6 +569,18 @@ The command prints the whole month with links back to the site. For up to 20 val
 
 The archive accepts timestamps and the UTC text Rails writes to SQLite `datetime(6)`, such as `2018-01-06 00:00:00` or `2018-01-06 00:00:00.123456`. If it reports an invalid date, check the source format, including rows just outside the month. [The query](blog/app/models/monthly/month.go) reads nearby dates to handle offsets. A date, read or render error leaves standard output empty. A failed write can leave a partial file.
 
+### Read in a transaction
+
+From the Tram checkout, run the [reader test](db/reader_test.go) on SQLite and again on a [dedicated PostgreSQL test database](#checks).
+
+```sh
+go test -count=1 -run '^TestOpenReader$' ./db
+```
+
+Try reading a story through `Begin`, `BeginTx` and a reserved connection. An ordinary write to the source should fail in each transaction, even on a writable primary. This also covers libraries that use `reader.DB` as a `*sql.DB`. To hold one view across several reads in a controller, use [`ctx.Snapshot`](#read-before-a-write).
+
+With earlier versions of Tram on PostgreSQL, `Begin()` could allow writes or fail on a standby before the first read. Use `reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})` until you rebuild. Upgrade before passing that pool to a library that starts its own transactions. Use `db.Open` for a writer. [Check driver-specific access before upgrading](DECISIONS.md#d217-start-a-transaction-on-a-reader).
+
 ### Open a busy monthly archive
 
 Click a publication date in the post list. With 21 stories in that UTC month, expect 20 links in descending ID order and **Older posts**. Open the first page in a second tab. Publish another story and follow the older link from the original tab. It should still lead to the 21st story. An empty page gives 404. A repeated or malformed `before` gives 400. Reordering IDs, changing publication dates or removing posts can change what you find between visits.

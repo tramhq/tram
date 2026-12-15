@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"net/url"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lib/pq"
 	"github.com/tramhq/tram/internal/testdb"
 )
 
@@ -61,31 +64,92 @@ func TestOpenReader(t *testing.T) {
 	reader.SetMaxIdleConns(0)
 	for want := 1; want <= 2; want++ {
 		if _, err := writer.ExecContext(ctx, "INSERT INTO stories VALUES (1)"); err != nil {
-			t.Fatal(err)
+			t.Fatal("insert story")
 		}
+		t.Run("pool", func(t *testing.T) {
+			tx, err := reader.DB.Begin()
+			if err != nil {
+				t.Fatal("begin reader transaction")
+			}
+			defer tx.Rollback()
+			checkReader(t, tx, reader.postgres, want)
+		})
 		t.Run("pair", func(t *testing.T) {
-			for range 2 {
+			for i := range 2 {
 				conn, err := reader.Conn(ctx)
 				if err != nil {
 					t.Fatal("connect reader")
 				}
 				defer conn.Close()
-				var n int
-				if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM stories").Scan(&n); err != nil || n != want {
-					t.Fatalf("read %d rows, want %d (%v)", n, want, err)
+				checkReader(t, conn, reader.postgres, want)
+				_, err = conn.ExecContext(ctx, "CREATE TABLE extra (id INTEGER)")
+				checkReadOnly(t, reader.postgres, err)
+				if reader.postgres {
+					checkReaderDriver(t, conn)
 				}
-				for _, statement := range []string{"UPDATE stories SET id = 2", "CREATE TABLE extra (id INTEGER)"} {
-					_, err := conn.ExecContext(ctx, statement)
-					if reader.postgres {
-						if state, ok := err.(interface{ SQLState() string }); !ok || state.SQLState() != "25006" {
-							t.Fatalf("expected read-only transaction for %s, got %v", statement, err)
-						}
-					} else if code, ok := err.(interface{ Code() int }); !ok || code.Code() != 8 { // SQLITE_READONLY
-						t.Fatalf("expected read-only SQLite error for %s, got %v", statement, err)
+
+				var opts *sql.TxOptions
+				if reader.postgres && i == 1 {
+					opts = &sql.TxOptions{Isolation: sql.LevelRepeatableRead}
+				}
+				tx, err := conn.BeginTx(ctx, opts)
+				if err != nil {
+					t.Fatal("begin on reader connection")
+				}
+				defer tx.Rollback()
+				if opts != nil {
+					var isolation string
+					if err := tx.QueryRowContext(ctx, "SHOW transaction_isolation").Scan(&isolation); err != nil || isolation != "repeatable read" {
+						t.Fatal("lost repeatable read")
 					}
 				}
+				checkReader(t, tx, reader.postgres, want)
 			}
 		})
+	}
+}
+
+func checkReaderDriver(t *testing.T, conn *sql.Conn) {
+	t.Helper()
+	if err := conn.Raw(func(raw any) error {
+		c := raw.(driver.Conn)
+		if u, ok := c.(interface{ Unwrap() driver.Conn }); ok {
+			c = u.Unwrap()
+		}
+		// pq requires its own connection here.
+		_ = pq.NoticeHandler(c)
+		return nil
+	}); err != nil {
+		t.Fatal("access PostgreSQL reader connection")
+	}
+}
+
+func checkReader(t *testing.T, r Executor, postgres bool, want int) {
+	t.Helper()
+	query := "SELECT COUNT(*) FROM stories WHERE id = ?"
+	var id any = 1
+	if postgres {
+		// Preserve pq's implicit array conversion.
+		query = "SELECT COUNT(*) FROM stories WHERE id = ANY($1::bigint[])"
+		id = []int64{1}
+	}
+	var n int
+	if err := r.QueryRowContext(t.Context(), query, id).Scan(&n); err != nil || n != want {
+		t.Fatalf("read %d stories, want %d", n, want)
+	}
+
+	_, err := r.ExecContext(t.Context(), "UPDATE stories SET id = 2")
+	checkReadOnly(t, postgres, err)
+}
+
+func checkReadOnly(t *testing.T, postgres bool, err error) {
+	t.Helper()
+	if postgres {
+		if state, ok := err.(interface{ SQLState() string }); !ok || state.SQLState() != "25006" {
+			t.Fatal(testdb.Diagnostic("expected a read-only transaction", err))
+		}
+	} else if code, ok := err.(interface{ Code() int }); !ok || code.Code() != 8 { // SQLITE_READONLY
+		t.Fatal(testdb.Diagnostic("expected a read-only SQLite database", err))
 	}
 }
 

@@ -1096,6 +1096,8 @@ The [generated app test](internal/project/conditional_test.go) exercises both si
 
 ## D77. Open an existing database for one read
 
+[D217](#d217-start-a-transaction-on-a-reader) corrects the PostgreSQL default inside Go transactions.
+
 **Update.** [D137](#d137-page-the-website-and-export-the-whole-month) pages the website when the month has more than 20 posts. The command still exports them all.
 
 **Decision from the newspaper trial.** A team wants to check a saved month's archive against an older database before switching a route. With an explicit `DATABASE_URL`, run `./blog archive 2024-02` and compare the HTML with the same month from the running blog. Use the existing month query, public view and original links. No listener, migration, jobs, account or asset store is required. The app owns the command and assumes this blog's public posts. An unrelated publication needs its own access rules.
@@ -3631,3 +3633,24 @@ We installed jobs and sign-in in a new app. We then restored a `books` table and
 **What did a library remove?** [Goose v3.30.2](https://pkg.go.dev/github.com/pressly/goose/v3@v3.30.2#Provider) ran two embedded SQL migrations and resumed after a failed index. It added about 508 KB to this Linux editor. Switching back to the previous writer worked. Switching migration runners tried to add the column twice. With a recording store, [Atlas v1.4.0](https://www.atlasgo.io/versioned/apply) requested a baseline record even with the wrong primary key. The app still has to check its starting point.
 
 **Where parity ends.** With handwritten queries the reader could add an index and use `db:status`. Then the first Label scaffold committed its table. The empty dump lacked Label. A full dump stopped on `ar_internal_metadata.key`. Excluding seven tables let generation finish. The new test failed because an empty database had no `title_changes`. Splitting registrations made the test pass and broke status. Maintaining two histories worked for unrelated models but never tested them against the inherited tables. The remaining problem is [starting a fresh test with the old schema](NEXT.md#evidence-and-open-choices). See sections 1, 4, 6 and 13 and invariants 3, 4 and 10.
+
+## D217. Start a transaction on a reader
+
+**Two failures from one call.** [D77](#d77-open-an-existing-database-for-one-read) set a read-only default on every PostgreSQL connection. A reader on a writable primary could then call `Begin()` and change a book ID from 1 to 2. Another connection saw the change. On a real [standby](https://www.postgresql.org/docs/18/hot-standby.html), the same reader connected and read the table but could not start that transaction. [Our driver](https://github.com/lib/pq/blob/v1.12.3/conn_go18.go#L53-L75) sends `READ WRITE` for a zero value, even when the caller supplies no options.
+
+**Why fix it below `database/sql`?** On PostgreSQL 18.7 with an owner account, [Goose v3.30.2](https://github.com/pressly/goose/blob/v3.30.2/provider.go#L609-L611) ran `Provider.Status` on the reader’s `*sql.DB` and [created a version table](https://github.com/pressly/goose/blob/v3.30.2/provider_run.go#L328-L339). Adding a method to `*db.Database` would miss that call and transactions on a reserved connection. [Tram’s status check](db/status.go) already requests a read-only snapshot.
+
+**Decision.** Ask the existing driver for read-only transactions on PostgreSQL readers. Keep the caller’s isolation level, [one configuration per pool](#d202-keep-one-connection-configuration-per-pool), the SQLite file mode and the normal writer. [Check the transaction](REFERENCE.md#read-in-a-transaction). Goose now gets a read-only error with no new table. A plain read in a transaction works on the standby.
+
+**What would a library remove?** [sqlmw](https://github.com/ngrok/sqlmw/blob/5f8ca90b7d7e/conn.go) forwarded the driver calls, but we still adapted the configured connector and supplied the transaction rule. It also wrapped every statement and result. [pgx v5.11.0](https://github.com/jackc/pgx/blob/v5.11.0/stdlib/sql.go) honored the session default. We had to change `+` to `%20` [in the URL query](https://github.com/jackc/pgx/blob/v5.11.0/pgconn/parse_url.go) for an existing options value. A URL with pq’s `binary_parameters=yes` still failed. In a stripped Linux command that counted books through a reader, the original and final builds each used 10,035,360 bytes and 210 packages. The sqlmw trial added 340 KiB and one package. Introducing pgx alongside pq added about 4.3 MiB and 34 packages.
+
+**Upgrade.** Rebuild and keep using `database/sql`. For writes switch to `db.Open`. All three trials changed the concrete value in [`Conn.Raw`](https://pkg.go.dev/database/sql#Conn.Raw). Calling [`pq.NoticeHandler`](https://github.com/lib/pq/blob/v1.12.3/notice.go#L8-L24) directly there panicked. For an app already tied to pq, unwrap the reader connection inside the callback first. The wrapper also leaves `driver.Tx` on the underlying pq connection. The same code received a notice with both Tram versions.
+
+```go
+c := raw.(driver.Conn)
+if wrapped, ok := c.(interface{ Unwrap() driver.Conn }); ok {
+    c = wrapped.Unwrap()
+}
+```
+
+**Still separate.** A `SELECT`-only role already refused the writes on the primary. Keep [testing the grants](internal/check/testdata/rails/permissions_test.go) through an ordinary connection. Explicit SQL can [change the transaction](https://www.postgresql.org/docs/18/sql-set-transaction.html). A successful read proves neither the [destination nor the age of the result](#d200-see-the-reply-on-the-first-page). See sections 4 and 13 and invariants 6 and 10.

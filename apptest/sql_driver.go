@@ -5,6 +5,8 @@ import (
 	"database/sql/driver"
 	"errors"
 	"sync/atomic"
+
+	"github.com/tramhq/tram/internal/dbopen"
 )
 
 // Wrap the pinned drivers below database/sql so cache and transaction code
@@ -18,27 +20,12 @@ type countConnector struct {
 	total *atomic.Int64
 }
 
-// Both drivers implement these methods. Preserve the PostgreSQL argument
-// converter separately. Recheck optional interfaces when updating drivers.
-type connection interface {
-	driver.Queryer
-	driver.Execer
-	driver.Conn
-	driver.ConnBeginTx
-	driver.ConnPrepareContext
-	driver.ExecerContext
-	driver.QueryerContext
-	driver.Pinger
-	driver.SessionResetter
-	driver.Validator
-}
-
 func (c *countConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	raw, err := c.Connector.Connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-	base, ok := raw.(connection)
+	base, ok := raw.(dbopen.Connection)
 	if !ok {
 		raw.Close()
 		return nil, errors.New("apptest: incompatible SQL connection")
@@ -54,31 +41,31 @@ func (c *countConnector) Connect(ctx context.Context) (driver.Conn, error) {
 }
 
 type countConn struct {
-	connection
+	dbopen.Connection
 	total *atomic.Int64
 }
 
 // SQLite follows Unwrap to read connection limits through sql.Conn.Raw.
-func (c countConn) Unwrap() driver.Conn { return c.connection }
+func (c countConn) Unwrap() driver.Conn { return c.Connection }
 
 func (c countConn) Exec(q string, args []driver.Value) (driver.Result, error) {
 	c.total.Add(1)
-	return c.connection.Exec(q, args)
+	return c.Connection.Exec(q, args)
 }
 
 func (c countConn) Query(q string, args []driver.Value) (driver.Rows, error) {
 	c.total.Add(1)
-	return c.connection.Query(q, args)
+	return c.Connection.Query(q, args)
 }
 
 func (c countConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
 	c.total.Add(1)
-	return c.connection.ExecContext(ctx, q, args)
+	return c.Connection.ExecContext(ctx, q, args)
 }
 
 func (c countConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	c.total.Add(1)
-	return c.connection.QueryContext(ctx, q, args)
+	return c.Connection.QueryContext(ctx, q, args)
 }
 
 type statement interface {
@@ -88,11 +75,11 @@ type statement interface {
 }
 
 func (c countConn) PrepareContext(ctx context.Context, q string) (driver.Stmt, error) {
-	return c.wrap(c.connection.PrepareContext(ctx, q))
+	return c.wrap(c.Connection.PrepareContext(ctx, q))
 }
 
 func (c countConn) Prepare(q string) (driver.Stmt, error) {
-	return c.wrap(c.connection.Prepare(q))
+	return c.wrap(c.Connection.Prepare(q))
 }
 
 func (c countConn) wrap(raw driver.Stmt, err error) (driver.Stmt, error) {
