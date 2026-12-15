@@ -8,7 +8,7 @@ An open reservation can outlive the server that showed it. A table seats one to 
 * [TestGuestChoices](app/controllers/choices_test.go) checks the actual question and the visible numbers paired with the submitted totals. Review both together when changing the copy. Keep the first empty option enabled. Disabling it can select zero guests before anyone answers. The expected pairs are written independently of the view.
 * [TestSeatTotals](app/controllers/reservations_test.go) posts each total a previous tab could send. Check the saved row and the confirmation. This test should survive changes of wording.
 
-These are ordinary app tests. A changed question needs review even if it means the same thing. The menu test assumes this form’s markup. Styling, script and controls outside the form can change how a browser submits it. Run `go tool tram test` after an edit. For a quick recheck against current generated files run `go test -count=1 ./app/controllers`. No running server, previous build or browser is needed.
+These are ordinary app tests. A changed question needs review even if it means the same thing. The menu test expects one small form with a wrapping label, an empty prompt, a required menu and a plain button. It asks for review if you add a control, give the form or menu an ID or change the encoding. For example, another control anywhere on the page can use the form ID to send a second value. In the browser, compare the visible question with the name of the menu in the accessibility tree. Both should ask the same question. Try reaching the menu and button with the keyboard. The static test cannot tell you how a browser, a screen reader, CSS or a script will present the form. Run `go tool tram test` after an edit. For a quick recheck against current generated files run `go test -count=1 ./app/controllers`. No running server, previous build or browser is needed.
 
 ## Try the two releases
 
@@ -55,6 +55,8 @@ export ADDR=127.0.0.1:3000
 2. Submit the old form without refreshing. Expect two seats. Check the confirmation and the first row **before continuing**.
 3. Open the guest form. Try submitting without choosing. Expect no new booking. Choose 2 and leave it open. Stop the server. Run `./people` against the same data. Submit the guest form. Expect three seats. The first reservation must still show two.
 4. Return to the guest build for a new form and try zero guests. Expect one seat. Keep both forms open in separate tabs and submit them in each order against each build. Check which form supplied each answer.
+
+In the browser’s Network panel, check each POST as well. Both questions should send just one `seats` value to `/reservations`. A choice of 2 should send `seats=2` for the earlier question and `seats=3` for the new one.
 
 Read `SELECT id, seats FROM reservations ORDER BY id` on the service’s `tram.sqlite3`. On PostgreSQL use a separate empty test database, setting `DATABASE_URL` for both service binaries before `./people migrate`.
 

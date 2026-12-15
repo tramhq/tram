@@ -35,8 +35,8 @@ func TestPrivateSavedPosts(t *testing.T) {
 	save := s.Get(path)
 	save.AssertHeader("Cache-Control", "no-store")
 	save.AssertContains(`action="` + path + `"`)
-	save.AssertContains(`name="saved" value="true"`)
-	save.AssertContains("Save for later")
+	save.AssertContains(`<input type="hidden" name="saved" value="true">`)
+	save.AssertContains(`<button>Save for later</button>`)
 	s.Get("/bookmarks").AssertNotContains(post.Title)
 	form := apptest.Form{"saved": "true", "reader_id": author.ID, "_csrf": save.FormToken()}
 	s.Post(path, form).AssertRedirect("/bookmarks")
@@ -55,8 +55,9 @@ func TestPrivateSavedPosts(t *testing.T) {
 	list.AssertContains(`action="` + routes.SignOutsPath() + `"`)
 	list.AssertNotContains(post.Title)
 	remove := s.Get(path)
-	remove.AssertContains("Remove from saved posts")
-	remove.AssertContains(`name="saved" value="false"`)
+	remove.AssertContains(`action="` + path + `"`)
+	remove.AssertContains(`<input type="hidden" name="saved" value="false">`)
+	remove.AssertContains(`<button>Remove from saved posts</button>`)
 	form = apptest.Form{"saved": "false", "_csrf": remove.FormToken()}
 	s.Post(path, form).AssertRedirect("/bookmarks")
 	s.Post(path, form).AssertRedirect("/bookmarks")

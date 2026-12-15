@@ -2625,6 +2625,9 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Read during a migration](REFERENCE.md#restore-a-story-while-a-migration-waits) | 521 / 529 | 608 / 628 | 552 / 560 | 624 / 634 | 443 / 452 | 455 / 475 | 4.772 s |
 | [Calendar in its own packages](REFERENCE.md#start-a-calendar-beside-the-news) | 518 / 522 | 609 / 626 | 553 / 565 | 625 / 629 | 437 / 453 | 447 / 461 | 4.696 s |
 | [An interrupted MySQL change](internal/check/testdata/mysql/#recover-the-editors-notes) | 526 / 540 | 601 / 626 | 554 / 588 | 625 / 632 | 429 / 482 | 447 / 459 | 4.796 s |
+| [What a form offers](DECISIONS.md#d226-test-what-the-button-sends) | 519 / 533 | 603 / 608 | 552 / 565 | 622 / 636 | 444 / 453 | 453 / 453 | 4.764 s |
+
+The first run from an empty directory for [the form tests](DECISIONS.md#d226-test-what-the-button-sends) picked up [an older installed CLI](https://github.com/tramhq/tram/commit/98b4b33482658a2a0e615f31196f3cb4326e787f). It stopped at `tram db:migrate` reading `$tram` in `db/schema.json`, before any save timings. We checked both executables with `go version -m`. With the CLI built from the test checkout first on `PATH`, the same checkout reached a saved reply in 4.764 s. Keep the installed version and the app’s [pinned tool](DECISIONS.md#d196-run-the-apps-command-by-name) distinct.
 
 [The first benchmark on `50ec969`](https://github.com/tramhq/tram/actions/runs/49302121500/job/151696882568) stopped after 25 seconds [starting Chrome](DECISIONS.md#tell-which-browser-action-stopped). A post and an inline reply had passed over HTTP. The check timed out before connecting to Chrome or opening the post there. It did not reach a timed save. The log cannot tell us why the connection failed. [The unchanged repeat](https://github.com/tramhq/tram/actions/runs/49302121500/job/151700220866) reached a saved browser reply in 3.655 s. Median / worst ms were 356 / 424 for the controller and 382 / 417 for the view.
 

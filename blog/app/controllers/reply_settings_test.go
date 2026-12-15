@@ -36,8 +36,8 @@ func TestCloseAndReopenReplies(t *testing.T) {
 	closePage := s.Get(settings)
 	closePage.AssertHeader("Cache-Control", "no-store")
 	closePage.AssertContains(`action="` + settings + `"`)
-	closePage.AssertContains("Close replies")
-	closePage.AssertContains(`name="closed" value="true"`)
+	closePage.AssertContains(`<input type="hidden" name="closed" value="true">`)
+	closePage.AssertContains(`<button>Close replies</button>`)
 	closeForm := apptest.Form{"closed": "true", "_csrf": closePage.FormToken()}
 	s.Post(settings, closeForm).AssertRedirect(page)
 	// Retrying the same request must leave the discussion closed.
@@ -78,8 +78,9 @@ func TestCloseAndReopenReplies(t *testing.T) {
 	s.AssertNoEmailEnqueued()
 
 	reopen := s.As(author).Get(settings)
-	reopen.AssertContains("Reopen replies")
-	reopen.AssertContains(`name="closed" value="false"`)
+	reopen.AssertContains(`action="` + settings + `"`)
+	reopen.AssertContains(`<input type="hidden" name="closed" value="false">`)
+	reopen.AssertContains(`<button>Reopen replies</button>`)
 	s.Post(settings, apptest.Form{"closed": "false", "_csrf": reopen.FormToken()}).AssertRedirect(page)
 	s.Post(routes.SignOutsPath(), nil).AssertRedirect("/")
 	s.Get(page).AssertContains("Add comment")

@@ -1993,6 +1993,8 @@ go test -count=1 ./internal/project -run '^TestReservationWorkflow$'
 
 [One test](internal/project/testdata/rsvp/app/controllers/choices_test.go) checks the displayed choices and their values. [Another](internal/project/testdata/rsvp/app/controllers/reservations_test.go) posts totals directly and checks the row and confirmation. Sending guests and adding one on receipt can pass a round trip with the new build. Both tests should fail that change.
 
+For a button with a hidden value, [check both intact controls](blog/app/controllers/reply_settings_test.go), then post the value independently. Add `disabled` to the [hidden input](blog/app/views/reply_settings/index.html) on a disposable copy, regenerate and run `go -C blog test -count=1 -run '^TestCloseAndReopenReplies$' ./app/controllers`. Expect a missing text failure. Restore the input and regenerate. [Try the click too](#close-replies-on-an-older-post). A disabled fieldset around the form can stop it even when both controls look right.
+
 Before a release, [keep the real forms open across an upgrade and rollback](internal/project/testdata/rsvp/). Check each reservation as it is made. In [the trial](DECISIONS.md#d219-keep-the-number-of-seats-in-an-open-reservation) the correct and incorrect reservations both added up to five.
 
 ### Store a true or false value
