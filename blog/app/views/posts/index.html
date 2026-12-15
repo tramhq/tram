@@ -58,6 +58,12 @@
           <a aria-label="{{ p.Published() }} monthly archive" href="{{ routes.ArchivePath(p.ArchiveMonth()) }}">{{ p.Published() }}</a>
         </time>
         <h2><a href="{{ routes.PostPath(p.ID) }}">{{ p.Title }}</a></h2>
+        {{ if len(data.Replies) > 0 }}
+          <p>{{ data.Discussion(p.ID) }}</p>
+          {{ if data.HasMoreReplies(p.ID) }}
+            <a href="{{ routes.PostReplySettingsPath(p.ID) }}" aria-label="View total replies for {{ p.Title }}, story {{ p.ID }}">View total replies</a>
+          {{ end }}
+        {{ end }}
         {{ if data.SavedOnly }}
           <a href="{{ routes.PostSavesPath(p.ID) }}" aria-label="Remove {{ p.Title }} from saved posts">Remove…</a>
         {{ end }}

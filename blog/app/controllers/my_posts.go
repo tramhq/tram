@@ -26,5 +26,6 @@ func (c *MyPostsController) Index(ctx *app.Context) error {
 		return err
 	}
 	data := postIndex(session, "My posts", routes.MyPostsPath(), filter, page)
+	data.Replies = page.Replies
 	return ctx.HTML(posts.Index(data))
 }

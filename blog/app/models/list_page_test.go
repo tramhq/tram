@@ -78,7 +78,7 @@ func TestPrivateListRead(t *testing.T) {
 	exec(`UPDATE bookmarks SET created_at = '2001-01-01 00:00:00' WHERE id = $1`, saved[0].position)
 
 	type readPage func(db.Context, string, models.PostFilter) (models.PostPage, error)
-	check := func(owner string, list []entry, read readPage, extra ...string) {
+	check := func(owner string, list []entry, read readPage, limit int, extra ...string) {
 		t.Helper()
 		for _, filter := range []models.PostFilter{
 			{},
@@ -101,7 +101,7 @@ func TestPrivateListRead(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got, want := ctx.SummaryCount(t, extra...), min(21, len(matches)); got != want {
+				if got, want := ctx.SummaryCount(t, extra...), min(limit, len(matches)); got != want {
 					t.Fatalf("%s %+v: read %d rows, want %d", owner, filter, got, want)
 				}
 				var next int64
@@ -145,8 +145,8 @@ func TestPrivateListRead(t *testing.T) {
 			exec("ANALYZE posts")
 			exec("ANALYZE bookmarks")
 		}
-		check(author, mine, models.Posts().AuthorPage)
-		check(reader, saved, models.Posts().SavedPage, "bookmark_id")
+		check(author, mine, models.Posts().AuthorPage, 20, "total", "reply_count", "excerpt")
+		check(reader, saved, models.Posts().SavedPage, 21, "bookmark_id")
 	}
 	if *listSkew {
 		compare()
