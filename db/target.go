@@ -131,8 +131,17 @@ func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]boo
 	if err != nil {
 		return nil, err
 	}
-	tables, tracker, valid := found.tables, found.tracker, found.valid
-	if tracker {
+	applied, err := found.history(ctx, d, postgres)
+	if err == nil && applied == nil && found.tables {
+		return nil, untrackedTables
+	}
+	return applied, err
+}
+
+// history returns nil when the tracker is absent or valid and empty.
+func (found targetTables) history(ctx context.Context, d Executor, postgres bool) (map[string]bool, error) {
+	if found.tracker {
+		valid := found.valid
 		if valid && !postgres {
 			if err := d.QueryRowContext(ctx, sqliteExactVersions).Scan(&valid); err != nil {
 				return nil, err
@@ -158,9 +167,6 @@ func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]boo
 			}
 			return applied, nil
 		}
-	}
-	if tables {
-		return nil, untrackedTables
 	}
 	return nil, nil
 }

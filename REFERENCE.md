@@ -514,6 +514,40 @@ The post should say Rain at revision 14 and still belong to author 2. Revision 1
 
 This test starts at the editor’s tables. We also tried the migration in [a native journal and an inherited archive](DECISIONS.md#d216-keep-a-reason-for-a-title-correction). The archive needed an explicit handoff. Keep ordinary migration commands off untracked databases.
 
+### Start Tram history on an inherited database
+
+Use this only for a planned transfer of schema ownership. [Keep using the reader](#start-a-reader) while Rails owns it. For a Tram app with missing history, [recover the original records](#choose-a-migration-target).
+
+Try [the handoff test](db/adopt_test.go) on SQLite, then on a [dedicated PostgreSQL database](#checks).
+
+```sh
+go test -count=1 -v ./db -run '^TestAdopt'
+```
+
+The test keeps the post titled Rain. The app rejects the first attempt. A nullable field then makes the first migration roll back. Change the app’s answer to “archive changed” and try again. The empty history must stay empty. After approval, only version 01 commits. The next migration rejects a nullable label. Check the original post again, including its new empty reason.
+
+For the [title archive](#record-why-a-title-changed), register the change in the app’s `db/migrate` package as usual.
+
+```go
+func init() {
+    db.Migration("2026121501_reason", func(m *db.Migrator) error {
+        return m.AddString("title_changes", "reason")
+    })
+}
+```
+
+Rehearse on a restored copy. Keep exclusive access. Use a separate app command importing **all** of `db/migrate`. Verify the target every time and open a dedicated pool with `db.Open`. The database must already contain an app table whose name starts with a character other than `_`.
+
+```go
+return d.Adopt(ctx, "2026121501_reason", checkArchive)
+```
+
+Write `checkArchive(ctx context.Context, d *db.Database) error` in the app. Read the original versions, required keys and starting data. Check that old triggers are gone. Return an error for an unexpected state. [Adopt](db/adopt.go) calls it before writing while the first version is pending. Keep the check read-only. Close its rows before returning. If the first version is already recorded, the history is valid and this build knows every recorded app version, `Adopt` skips the check and the migration. The same table also holds `tram:` framework versions. Only app versions need matching registrations. Verify the column, pending notices and previous writer separately before proceeding.
+
+Close that pool. Run `go tool tram db:status` and inspect the remaining versions. Use [normal migration](#choose-a-migration-target) for them. A dump for generation needs a decision about [tables the app handles in SQL](DECISIONS.md#labels-on-inherited-posts). After an interruption, check the schema and records against the backup before retrying the same build. Never add a version by hand. Older binaries know only their own registrations.
+
+In an [upgrade test](#test-a-migration-with-existing-rows), use `apptest.NewDatabaseBefore(t, "2026121501_reason")`. It gives you the empty tracker. Load the old tables and essential data from an app fixture for that engine. Insert a correction without a reason. Run the same handoff, then `d.Migrate(t.Context())`. Read the correction and check its pending key and empty reason. For a fresh installation, supply the same starting tables without user records. Neither the first migration nor `apptest.New(t)` creates those tables.
+
 ### Follow one Writebook link
 
 The [Rails reference collection](https://rubyonrails.org/docs/reference-apps) includes Writebook. In this [second comparison](internal/check/testdata/writebook/), run the published Rails app with disposable books on SQLite. Move a guest’s Markdown link to a separate Tram reader. An editor changes the page, renames the book, withdraws it and brings it back in Rails. The original address has to keep working in both directions.
@@ -631,6 +665,7 @@ On Linux, a directory link changes the meaning of `..`. For example, if `current
 Use an empty SQLite file or a dedicated PostgreSQL schema for a new app. Check `DATABASE_URL` before running `go tool tram db:migrate` or the deployed binary’s `migrate` command. Both [check the target](DECISIONS.md#protect-the-existing-database-on-first-migration) before creating any tables. A database with existing application tables and no recorded Tram migrations stops the command. Even a table that would fit the generated models belongs to the old app until you decide how to move it.
 
 * **Trying Tram on an existing Rails app?** [Open a separate reader](#read-an-existing-database) with read-only access. Keep Rails responsible for the schema. The [chapter trial](#moving-one-rails-feature) does this without running Tram migrations there.
+* **Taking over the schema?** [Check the first Tram migration](#start-tram-history-on-an-inherited-database) on a copy.
 * **Starting a new app?** Point `DATABASE_URL` at a fresh file or an empty schema. For PostgreSQL make sure the migration connection sees a single application schema, for example with `search_path=journal` in the URL. A second schema in the search path can supply tables missing from the first.
 * **Upgrading an existing Tram app?** Back up the database and uploads. If the history is missing, verify the target and restore the matching migration history from a known backup. Never create a marker or invent version rows to get past the check.
 
