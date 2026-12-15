@@ -3,13 +3,16 @@ package controllers_test
 import (
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"testing"
 
 	"example.com/blog/app/mailers"
 	"example.com/blog/app/models"
 	"example.com/blog/apptest"
+	"example.com/blog/config"
 	"example.com/blog/routes"
 )
 
@@ -39,10 +42,40 @@ func TestRetryComment(t *testing.T) {
 	if guest == id || guest == next {
 		t.Fatal("a second guest received a reused reply form")
 	}
+
+	// Change one accepted value at a time. The action reads reply_id separately.
 	const body = " Nice walk!\n"
-	form := apptest.Form{"body": body, "reply_id": id}
+	values := map[string][2]string{
+		"body": {body, "Another trail"},
+	}
+	var fields []string
+	for _, resource := range config.Routes {
+		if resource.Name == "comments" && resource.Under == "posts" {
+			fields = slices.Clone(resource.Permit)
+		}
+	}
+	slices.Sort(fields)
+	if tested := slices.Sorted(maps.Keys(values)); !slices.Equal(fields, tested) {
+		t.Fatalf("review reply retries for changes to comments.Permit: permitted %q, tested %q", fields, tested)
+	}
+
+	form := apptest.Form{"reply_id": id}
+	for field, pair := range values {
+		if pair[0] == "" || pair[1] == "" || pair[0] == pair[1] {
+			t.Fatalf("give %s two distinct nonempty values for reply retries", field)
+		}
+		form[field] = pair[0]
+	}
 	for range 2 {
 		s.Post(path, form).AssertRedirect(page)
+	}
+	var changed []apptest.Form
+	for _, field := range fields {
+		t.Logf("retry changing only %s", field)
+		edit := maps.Clone(form)
+		edit[field] = values[field][1]
+		s.Post(path, edit).AssertStatus(http.StatusConflict).AssertContains("This form already posted a reply.")
+		changed = append(changed, edit)
 	}
 	replies, err := post.Comments().All(s)
 	if err != nil || len(replies) != 1 || replies[0].Body != body {
@@ -55,11 +88,25 @@ func TestRetryComment(t *testing.T) {
 		t.Fatal("receipt did not match the form, story and exact reply")
 	}
 
+	originalID := replies[0].ID
 	// A second form can post the same words intentionally.
-	s.Post(path, apptest.Form{"body": body, "reply_id": next}).AssertRedirect(page)
+	form["reply_id"] = next
+	s.Post(path, form).AssertRedirect(page)
 	replies, err = post.Comments().All(s)
 	if err != nil || len(replies) != 2 || replies[1].Body != body || len(s.Emails()) != 2 {
 		t.Fatalf("expected two replies and notifications, got %v, %v", replies, err)
+	}
+
+	// The edits themselves must be acceptable on fresh forms.
+	for _, edit := range changed {
+		edit["reply_id"] = replyID(t, s.Get(path).Body())
+		for range 2 {
+			s.Post(path, edit).AssertRedirect(page)
+		}
+	}
+	replies, err = post.Comments().All(s)
+	if err != nil || len(replies) != 2+len(changed) || replies[0].ID != originalID || len(s.Emails()) != len(replies) {
+		t.Fatal("expected the original reply and one reply and notification per fresh form")
 	}
 }
 

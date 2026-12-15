@@ -5,27 +5,24 @@
 | Journey | What you can try on main |
 | --- | --- |
 | First afternoon | [Start with `tram new`](README.md#quick-start) or [just Go](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
-| Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
+| Next maintainer | [Check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [try a new reply field](REFERENCE.md#check-a-new-reply-field), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [follow a reply back to a busy server](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Find a saved invoice after a lost response](#try-next). |
+| Next | [See a reply after switching database servers](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can a clerk find the invoice they just submitted when the browser loses the response? From a Tram checkout with Go’s bin directory on `PATH`, start with
+Can a guest still see a reply immediately when the next page comes from a different database server? Set `TRAM_TEST_POSTGRES_URL` to a [dedicated PostgreSQL test database](REFERENCE.md#checks) with direct connections. From the repository root run
 
 ```sh
-go install ./cmd/tram
-go run ./internal/check benchmark
+go run ./internal/check overlap
 ```
 
-Expect the [pending form check](REFERENCE.md#wait-for-an-invoice-to-appear) to hold a reply after one byte of the redirected page. The form offers a link to check the result. A list of the latest 20 may already have moved on.
+Expect [the first copy to show Quiet’s reply](REFERENCE.md#start-a-fourth-copy-while-replies-wait) exactly once, while its own writer is still waiting on Busy. All four processes use the same database.
 
-Try the [billing app](REFERENCE.md#add-payments-after-paging-invoices) with both lists paged. Lose the redirect. Save 21 more invoices including one with identical values. In a SQLite trial the latest page had no match and the older page had two. Resubmitting through a second router created invoice 23.
-
-Can the clerk use the same form to recover just their invoice? Compare [a guest’s receipt](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost) and [overlapping retries](DECISIONS.md#d198-read-one-receipt-during-two-mysql-retries). Try both a commit and a rollback. Reject an answer that silently repeats a save, combines two intended invoices or leaves the clerk stuck.
+Try [the reader](REFERENCE.md#read-a-story-while-replies-wait) on a delayed PostgreSQL standby. Identify which database served each read and test that writes fail there. Follow the redirect through another process with an empty cache and again with a warm one. [Switch back](DECISIONS.md#d194-find-out-why-a-reply-is-waiting) without changing controllers or models. Reject a successful page missing the accepted reply.
 
 ## Which app goes where
 

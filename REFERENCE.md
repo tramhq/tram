@@ -130,6 +130,12 @@ For an existing scaffold, [upgrade the app](#upgrade-an-installed-app) and compa
 
 Run `go tool tram generate`, check the resulting changes and test both pages. Removing the paragraph and regenerating restores the old interaction. Without Turbo the browser still submits normally. For [retries after a lost response](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost), identify the purchase on the server.
 
+**Two invoices can look identical.** In the [paged shop](#add-payments-after-paging-invoices), lose the response after commit. Have a colleague enter the same amount and status, then add 20 more invoices. The newest page shows neither match. The older page shows both. A list cannot tell the clerk which one they saved.
+
+In a trial the shop used one random ID per form, in a hidden input and in the link to check the result. In one transaction it reserved the ID, saved the invoice and recorded the original number and values. A retry compared the account and [each accepted field](#check-a-new-reply-field). A fresh form could intentionally save identical values.
+
+The second tab showed the original receipt even after an edit or deletion. **No receipt yet** could mean the save was still in progress. The clerk could copy the values from the locked tab into a form with the **same ID**. The first commit won. On a mismatch the shop showed the accepted invoice and the proposed values. Check permission to see the account on both paths and decide how long to keep receipts. Scaffolds still use only the list.
+
 ### Check an index for one customer
 
 In a [new shop](#start-from-an-empty-directory), try these two resources.
@@ -1652,6 +1658,23 @@ The [blog](blog/app/controllers/comments.go) reads a hidden `reply_id` from the 
 **Upgrade the blog.** Rehearse on a [backup](#verify-a-backup). Stop old writers and let requests finish. Use the new [maintenance page](#keep-a-guest-reply-during-maintenance). The old page cannot return a native draft with the extra field. Run `./blog migrate` with the new binary, then start only the new writers. In development run `go tool tram db:migrate` in the blog to refresh the dump and generated files. A stale dump can leave `ReplyReceiptParams` undefined. Restart watchers after checking the diff.
 
 Earlier forms with just a body still work. They can post twice. A retry can also post twice if it reaches an older writer or a restored database without the receipt. [Check compatibility before switching back](#when-a-build-lacks-an-applied-migration). Keep the table and history, use the earlier server without its migration command and check uncertain submissions against saved replies and queued work before resending.
+
+### Check a new reply field
+
+On a **disposable checkout** with database settings unset, try adding a signature. From the repository root run
+
+```sh
+go -C blog tool tram generate --check
+go -C blog tool tram generate migration add comments signature:string
+go -C blog tool tram db:migrate
+go -C blog test -count=1 ./app/controllers -run '^TestRetryComment$'
+```
+
+Expect a pass. The column exists. Guests cannot submit it yet. Add `"signature"` next to `"body"` in the comments `Permit` list in [config/routes.go](blog/config/routes.go). Run `go -C blog tool tram generate` and repeat the test. It should name the missing case.
+
+Give the [test](blog/app/controllers/reply_receipt_test.go) two valid signatures by adding `"signature": {"Lark", "Finch"},` to `values`. Run it again. Expect **want HTTP 409, got 303**. Changing one nonempty signature to another must conflict even when the words stay the same.
+
+The test also checks the exact receipt hash. Keep the case for old receipts and work out the expected result for a signed reply separately. Retry a signed reply without changing it and try [switching back](#check-a-form-across-a-deployment). Check the values saved and displayed as well.
 
 ### Watch replies arrive
 
