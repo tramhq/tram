@@ -119,6 +119,7 @@ func TestOverlapNeedsFinishedTrial(t *testing.T) {
 	const name = "TestReplyOverlap"
 	const pass = "\n--- PASS: TestReplyOverlap (0.20s)\n"
 	const read = "read Quiet, Busy and the index within 2s each on 4 copies with 8 connections while 8 replies waited\n"
+	const follow = "copy 1 showed the Quiet reply and a fresh form within 2s after copy 4 redirected\n"
 	const quiet = "verified one Quiet reply, receipt and pending notification before releasing Busy\n"
 	const saved = "verified 9 replies, receipts and pending notifications after 0 retries\n"
 	const stop = "stopped an original copy before retries\n"
@@ -126,19 +127,20 @@ func TestOverlapNeedsFinishedTrial(t *testing.T) {
 	const retried = "verified 9 replies, receipts and pending notifications after 9 retries\n"
 	for _, log := range []string{
 		pass,
-		read + saved + stopped + retried + pass,
-		read + quiet + saved + stopped + pass,
-		read + quiet + stopped + retried + pass,
-		quiet + saved + stopped + retried + pass,
-		read + quiet + saved + stop + stop + retried + pass,
-		read + quiet + saved + stopped + retried + "--- SKIP: TestReplyOverlap (0.00s)\n",
-		read + quiet + saved + stopped + "verified 9 replies, receipts and pending notifications after 8 retries" + pass,
+		read + quiet + saved + stopped + retried + pass,
+		follow + read + saved + stopped + retried + pass,
+		follow + read + quiet + saved + stopped + pass,
+		follow + read + quiet + stopped + retried + pass,
+		follow + quiet + saved + stopped + retried + pass,
+		follow + read + quiet + saved + stop + stop + retried + pass,
+		follow + read + quiet + saved + stopped + retried + "--- SKIP: TestReplyOverlap (0.00s)\n",
+		follow + read + quiet + saved + stopped + "verified 9 replies, receipts and pending notifications after 8 retries" + pass,
 	} {
 		if pressureFinished(name, log) {
 			t.Fatalf("accepted incomplete trial %q", log)
 		}
 	}
-	if !pressureFinished(name, read+quiet+saved+stopped+retried+pass) {
+	if !pressureFinished(name, follow+read+quiet+saved+stopped+retried+pass) {
 		t.Fatal("rejected completed trial")
 	}
 }

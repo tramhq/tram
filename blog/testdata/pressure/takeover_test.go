@@ -142,7 +142,11 @@ func replyID(t *testing.T, page, title, previous string) string {
 // A later refresh could hide a missing or misplaced reply on the redirect.
 func follow(t *testing.T, base, title string, form url.Values) {
 	t.Helper()
-	page := get(t, base+paths[title])
+	checkRedirectPage(t, get(t, base+paths[title]), title, form)
+}
+
+func checkRedirectPage(t *testing.T, page, title string, form url.Values) {
+	t.Helper()
 	if got := displayed(t, page, title); !slices.Equal(got, []string{form.Get("body")}) {
 		t.Fatalf("%s redirect showed %q, want just %q", title, got, form.Get("body"))
 	}

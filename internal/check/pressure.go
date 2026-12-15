@@ -105,7 +105,8 @@ func pressureFinished(test, log string) bool {
 		return false
 	}
 	if test == "TestReplyOverlap" {
-		return strings.Contains(log, "read Quiet, Busy and the index within 2s each on 4 copies with 8 connections while 8 replies waited\n") &&
+		return strings.Contains(log, "copy 1 showed the Quiet reply and a fresh form within 2s after copy 4 redirected\n") &&
+			strings.Contains(log, "read Quiet, Busy and the index within 2s each on 4 copies with 8 connections while 8 replies waited\n") &&
 			strings.Contains(log, "verified one Quiet reply, receipt and pending notification before releasing Busy\n") &&
 			strings.Contains(log, "verified 9 replies, receipts and pending notifications after 0 retries\n") &&
 			strings.Count(log, "stopped an original copy before retries\n") == 3 &&

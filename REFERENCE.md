@@ -1059,9 +1059,13 @@ go run ./internal/check overlap
 
 A title correction holds up eight replies to Busy across three copies of the blog. Only then does a fourth copy join. Expect each copy to serve Quiet, Busy and the list within two seconds per page. Busy still shows the old title.
 
-On the fourth copy, a reader submits the form from Quiet. Expect a redirect within two seconds. Before the editor commits, the check looks for the new reply on the page, a matching receipt and one pending notification. All eight Busy replies must still be waiting. After they finish, the check stops the three original copies and retries all nine submissions on the fourth. The same nine replies, receipts and pending notifications must remain, with their original IDs.
+A reader opens Quiet on the first copy and sends the form to the fourth. Expect a redirect within two seconds. Follow it straight back to the first copy. Its writer is still waiting on Busy. Within two seconds the first page must show the reply exactly once and offer a writable form with a different ID. In a separate trial, serving the earlier page on that copy passed every check on the replacement.
+
+Before the editor commits, check the reply on the fourth copy too, with one matching receipt and one pending notification. All eight Busy replies must still be waiting. After they finish, the check stops the three original copies and retries all nine submissions on the fourth. The same nine replies, receipts and pending notifications must remain, with their original IDs.
 
 The [check](blog/testdata/pressure/queued_test.go) uses the separate page reader above. Each process has one writer and one reader connection. Before releasing the edit it counts eight live app connections by name in [`pg_stat_activity`](https://www.postgresql.org/docs/18/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW). This needs direct connections. The sample excludes the editor and test harness and misses connections already closed. The test runs without schedules or SMTP. [Count the replacement too](DECISIONS.md#d189-leave-room-for-the-replacement) before choosing pool sizes.
+
+**If the first submission is still waiting.** In a separate PostgreSQL trial we sent Quiet’s form to the first copy and waited for one more request at its writer’s pool. Then we submitted it on the fourth copy before releasing the editor. With the same ID and words, both requests redirected and only one reply, receipt and pending notification remained. When we changed the words on the fourth copy, those words were saved. The earlier caller got a 409 with its own draft. The first transaction to [reserve the form](DECISIONS.md#d150-keep-one-guest-reply-when-the-redirect-is-lost) and commit wins. This trial kept both requests open. It did not simulate a lost connection.
 
 ### Keep unrelated schedules moving
 
