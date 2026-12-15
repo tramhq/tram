@@ -16,8 +16,13 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
+
+type savedReads struct {
+	all, filtered atomic.Int32
+}
 
 // Route filtered reads to a second copy without changing the browser origin.
 // Hold completed reads from that copy across sign-out and removal.
@@ -35,19 +40,22 @@ func savedOnTwoCopies(ctx context.Context, writer *server, binary, database, pas
 		pending.Store(d)
 		return d
 	}
-	var navigations, reads atomic.Int32
+	search := url.Values{"q": {searchTerm}, "replies": {"open"}}.Encode()
+	var navigations atomic.Int32
+	var reads savedReads
 	proxy := httptest.NewServer(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			target := writer
-			query := r.In.URL.Query()
-			if r.In.Method == "GET" && r.In.URL.Path == "/bookmarks" &&
-				query.Get("q") == searchTerm && query.Get("replies") == "open" {
-				target = reader
-				r.Out.Header.Set("Accept-Encoding", "identity")
-				if r.In.Header.Get("Sec-Fetch-Dest") == "document" {
-					navigations.Add(1)
-				} else {
-					reads.Add(1)
+			if r.In.Method == "GET" && r.In.URL.Path == "/bookmarks" {
+				reads.all.Add(1)
+				if r.In.URL.RawQuery == search {
+					target = reader
+					r.Out.Header.Set("Accept-Encoding", "identity")
+					if r.In.Header.Get("Sec-Fetch-Dest") == "document" {
+						navigations.Add(1)
+					} else {
+						reads.filtered.Add(1)
+					}
 				}
 			}
 			r.Out.URL.Scheme = "http"
@@ -78,12 +86,12 @@ func savedOnTwoCopies(ctx context.Context, writer *server, binary, database, pas
 	})
 	defer proxy.Close()
 	if err := withBrowser(ctx, func(tab context.Context) error {
-		return savedPosts(tab, &server{url: proxy.URL}, password, email, next, latest, hold, reads.Load)
+		return savedPosts(tab, &server{url: proxy.URL}, password, email, next, latest, hold, &reads)
 	}); err != nil {
 		return err
 	}
-	// Original search, second tab, then at most one navigation per session change.
-	if navigations.Load() > 5 {
+	// Original search, second tab, manual check, then at most one navigation per session change.
+	if navigations.Load() > 6 {
 		return errors.New("repeated navigation to the filtered saved list after switching accounts")
 	}
 	return nil
@@ -117,7 +125,8 @@ func startSavedSearch(tab context.Context, address string) error {
 	}
 	ok, err := chromedp.Run(tab, chromedp.Evaluate[bool](`(() => {
 		window.savedURL = location.href
-		document.activeElement.setSelectionRange(2, 8, "backward")
+		window.editor = document.activeElement
+		window.editor.setSelectionRange(2, 8, "backward")
 		return document.body.innerText.includes("No matching posts.")
 	})()`))
 	if err != nil || !ok {
@@ -143,7 +152,7 @@ func checkSavedSearch(tab context.Context, email, title string) error {
 		const q = document.activeElement
 		return location.href === window.savedURL && document.body.innerText.includes("Signed in as " + %q) &&
 			document.querySelector('input[name=replies]')?.value === "open" &&
-			q.matches("input[name=q]") && q.value === "unfinished query" &&
+			q === window.editor && q.matches("input[name=q]") && q.value === "unfinished query" &&
 			q.selectionStart === 2 && q.selectionEnd === 8 && q.selectionDirection === "backward"
 	})()`, email)))
 	if err != nil || !ok {
@@ -313,4 +322,90 @@ func checkSavedRemoval(tab context.Context, delayed *delayedList, email, query s
 		return browserFailure(tab, "delayed list response replaced the returning reader's empty search")
 	}
 	return nil
+}
+
+// The author edits on the other server while the reader keeps typing.
+// Without a channel the reader must still be able to check the submitted URL.
+func refreshSavedSearch(tab context.Context, author *server, address, post, title string, hold func(string) *delayedList, reads *savedReads) error {
+	path := post + "/corrections"
+	token, err := author.formToken(tab, path)
+	if err != nil {
+		return err
+	}
+	correct := func(revision, text string) error {
+		_, err := author.post(tab, path, url.Values{"_csrf": {token}, "revision": {revision}, "title": {text}})
+		return err
+	}
+	if err := correct("0", "Outside the search"); err != nil {
+		return err
+	}
+	noChannel := page.AddScriptToEvaluateOnNewDocumentParams{Source: "delete window.BroadcastChannel"}
+	if _, err := chromedp.Call(tab, page.AddScriptToEvaluateOnNewDocument, noChannel); err != nil {
+		return err
+	}
+	if err := startSavedSearch(tab, address); err != nil {
+		return err
+	}
+	ok, err := chromedp.Run(tab, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+		const button = document.getElementById("saved-refresh")
+		return !document.hidden && !window.BroadcastChannel && button?.getClientRects().length &&
+			button.innerText === "Refresh results" && button.parentElement.innerText.includes(%q)
+	})()`, searchTerm)))
+	if err != nil || !ok {
+		return browserFailure(tab, "expected Refresh results beside the submitted search without BroadcastChannel")
+	}
+	refresh := func() error {
+		return chromedp.Do(tab, chromedp.Click(chromedp.CSS("#saved-refresh")))
+	}
+	// Count even a second request for a different search or a full navigation.
+	before, filtered := reads.all.Load(), reads.filtered.Load()
+	checkReads := func(want int32) error {
+		all, exact := reads.all.Load()-before, reads.filtered.Load()-filtered
+		if all != want || exact != want {
+			return fmt.Errorf("after refresh %d got %d list GETs, %d for the submitted search", want, all, exact)
+		}
+		return nil
+	}
+	if err := correct("1", title); err != nil {
+		return err
+	}
+	if err := refresh(); err != nil {
+		return err
+	}
+	if err := checkSavedSearch(tab, authorEmail, title); err != nil {
+		return err
+	}
+	if err := checkReads(1); err != nil {
+		return err
+	}
+	earlier := hold("refresh")
+	defer earlier.release()
+	if err := refresh(); err != nil {
+		return err
+	}
+	if err := earlier.wait(tab, authorEmail, post); err != nil {
+		return err
+	}
+	if err := checkSavedSearch(tab, authorEmail, title); err != nil {
+		return err
+	}
+	if err := checkReads(2); err != nil {
+		return err
+	}
+	if err := correct("2", "Outside the search"); err != nil {
+		return err
+	}
+	if err := refresh(); err != nil {
+		return err
+	}
+	if err := checkSavedRemoval(tab, earlier, authorEmail, "unfinished query"); err != nil {
+		return err
+	}
+	if err := checkSavedSearch(tab, authorEmail, ""); err != nil {
+		return err
+	}
+	if err := checkReads(3); err != nil {
+		return err
+	}
+	return correct("3", title)
 }

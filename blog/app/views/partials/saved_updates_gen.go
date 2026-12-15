@@ -16,17 +16,17 @@ var templateSavedUpdates = view.MustParse("saved_updates.html", `<script type="m
   function savedUpdates() {
     let changes
     try { changes = new BroadcastChannel("blog-saved-posts") }
-    catch { return }
+    catch { /* The list can still refresh without tab notices. */ }
 
     // A POST can succeed even if the browser stops during its redirect.
     let pending
     document.addEventListener("submit", event => {
       pending = event.target.dataset.savedChange
-      if (pending === "login") changes.postMessage("changing")
+      if (pending === "login") changes?.postMessage("changing")
     })
     function finished(event) {
       if (pending === "list" || (pending === "login" && event.type === "pagehide")) {
-        changes.postMessage(pending)
+        changes?.postMessage(pending)
       }
       pending = undefined
     }
@@ -46,6 +46,15 @@ var templateSavedUpdates = view.MustParse("saved_updates.html", `<script type="m
       page.replaceChildren()
       notice.textContent = "Sign in to see your saved posts."
       retry.hidden = false
+    }
+    function enableRefresh() {
+      const refreshButton = page.querySelector("#saved-refresh")
+      if (!refreshButton) return
+      refreshButton.onclick = () => {
+        document.getElementById("title-query").focus()
+        refresh()
+      }
+      refreshButton.hidden = false
     }
     async function refresh() {
       // A new save can supersede this read before the account appears.
@@ -72,6 +81,7 @@ var templateSavedUpdates = view.MustParse("saved_updates.html", `<script type="m
           if (document.activeElement === button) document.getElementById("title-query").focus()
         } else {
           page.replaceChildren(...fresh.childNodes)
+          enableRefresh()
         }
         retry.hidden = true
       } catch {
@@ -81,8 +91,9 @@ var templateSavedUpdates = view.MustParse("saved_updates.html", `<script type="m
         retry.hidden = false
       }
     }
+    enableRefresh()
     button.onclick = refresh
-    changes.onmessage = event => {
+    if (changes) changes.onmessage = event => {
       if (event.data === "list") {
         if (!waitingForLogin) refresh()
       } else {

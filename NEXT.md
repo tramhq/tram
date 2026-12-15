@@ -9,21 +9,21 @@
 | Production | [Finish a reply on another server](REFERENCE.md#finish-a-reply-on-another-server), [keep jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [restore a story while a migration waits](REFERENCE.md#restore-a-story-while-a-migration-waits). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader), [hand a correction back](REFERENCE.md#hand-one-correction-back-to-rails), [keep the notices](REFERENCE.md#keep-notices-when-the-writer-changes), [test a scaffold](REFERENCE.md#test-an-inherited-database) and [take over the schema](REFERENCE.md#start-tram-history-on-an-inherited-database). |
 | Databases | SQLite is the default. PostgreSQL is supported. [MySQL and Aurora MySQL](DECISIONS.md#d147-keep-mysql-in-production) are long-term commitments. Both remain unsupported and outside V1 requirements. [Recover a migration on disposable MySQL](internal/check/testdata/mysql/#recover-the-editors-notes). |
-| Next | [Keep a saved search in view](#try-next). |
+| Next | [Share a headline across editions](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deployment, upgrade and restore in an independent app using distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit [open forms](REFERENCE.md#check-a-form-across-a-deployment), including [a changed question](REFERENCE.md#keep-a-reservation-across-rollback), and finish [pending work](REFERENCE.md#check-a-job-left-by-the-previous-version) in both directions. [Check the worker](REFERENCE.md#check-which-worker-will-run) and the result. Check each request before the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-A reader keeps a saved search in view while an author edits a title on another device. Can the new match appear without losing the reader’s unfinished search? What does that cost while nobody is writing?
+Editors want the latest publishing headline and its date on every regional front page. Can one change to the date reach them all while an edit to a publishing rule stays under a second?
 
 ```sh
 go -C blog tool tram generate --check
-go -C blog test -count=1 -v ./testdata/pressure -run '^TestSavedNotice$'
+go run ./internal/check deskmodel
 ```
 
-On [PostgreSQL](REFERENCE.md#notice-a-save-from-another-device), look for a new match while the reader’s revision stays at 1. A refresh driven only by that counter would miss it. On SQLite the transactions run in sequence.
+Run [the two model edits](REFERENCE.md#make-the-same-edits-in-a-separate-package) on Linux without another build. Expect each to reach the page in under a second with the desks apart. [Linking just one other desk](DEV_LOOP.md#adding-a-calendar-to-the-journal) has already cost a second.
 
-[Leave the search visible](REFERENCE.md#keep-a-saved-list-open) throughout the edit. Compare refreshing on demand, on return and during the visit. Count requests on the server and keep the browser cache working. A late response must never restore a removed story or erase the draft.
+Show the lead story on one regional page, then on all of them. Check the empty edition and a second headline. Compare the same edits, the packages Go rebuilds and the database calls. A fast page with an old headline or a copy of the formatting rule would fail the exercise.
 
 ## Which app goes where
 
