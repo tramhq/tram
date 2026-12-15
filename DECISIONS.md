@@ -483,6 +483,8 @@ Keep the HTTP test for protocol failures. Also submit the rendered form from a b
 
 ## D42. Migrate, regenerate and test from the app root
 
+[D218](#d218-check-for-a-new-dump-before-generation) checks whether the migration program replaced the dump before generation.
+
 **Confirmed.** Extend [D10](#d10-d6-cli-and-server), [D17](#d17-migration-and-schema-handoff) and [D34](#d34-regeneration-inputs-and-ownership) with two standard Go commands behind the CLI. The [migration main](blog/cmd/migrate/main.go) remains independently buildable. An app binary alone cannot fix its own missing models. A second implementation of the migration plan in the CLI could disagree with deployment.
 
 * `tram db:migrate` runs `go run ./cmd/migrate` first. A failed migration or dump stops there, preserving the previous Go files. Fix the failure and retry. Only on success does the CLI regenerate from the new dump, even if every migration was already applied. A generation error says the database and dump are up to date. Repair the input and run `tram generate`.
@@ -3654,3 +3656,21 @@ if wrapped, ok := c.(interface{ Unwrap() driver.Conn }); ok {
 ```
 
 **Still separate.** A `SELECT`-only role already refused the writes on the primary. Keep [testing the grants](internal/check/testdata/rails/permissions_test.go) through an ordinary connection. Explicit SQL can [change the transaction](https://www.postgresql.org/docs/18/sql-set-transaction.html). A successful read proves neither the [destination nor the age of the result](#d200-see-the-reply-on-the-first-page). See sections 4 and 13 and invariants 6 and 10.
+
+## D218. Check for a new dump before generation
+
+**A successful command left out a field.** [The inherited archive](#d216-keep-a-reason-for-a-title-correction) added Label. Its migration command copied the empty dump path from deployment. The table committed, generation failed and the CLI said the schema was saved. In a new Tram app we made the same mistake after saving the first label. We added `labels.color`. Migration, status, `generate --check` and the scaffold test all passed. An existing row had `color = ''` in the database. The Go type lacked `Color`.
+
+**Decision.** Enforce [D17](#d17-migration-and-schema-handoff) in [the development command](cmd/tram/main.go). Wait for `cmd/migrate` to finish. Require a new regular `db/schema.json` before generation, even when the bytes are identical. Hold the old file open through the [identity check](https://pkg.go.dev/os#SameFile). Running `db.Migrate` twice reused the original file number on our Linux filesystem. A separate trial reproduced that in 64 of 64 double replacements. With the file open, none reused its number.
+
+[Generation](internal/generate/generate.go) also refused a linked `db` after migration committed, even with the target inside the app. Check the directory before starting. Linking the whole app still works.
+
+**Why this check?** A requirement passed through the environment let `db.Migrate` reject the empty path before applying a change. It missed a custom program that staged the dump elsewhere and never delivered it. Checking timestamps accepted a stale dump after `touch`. Replacing the file also keeps [the watcher](internal/dev/watch.go) from reading a half-written dump when the program uses [Tram’s rename](db/schema.go). Holding the old file open needs read access. The old command could replace a three-byte dump with no read permission. The new command stopped with the version still pending. Restoring read access let the retry finish. This check assumes a single writer with stable paths. Replacement alone cannot verify the contents or the target.
+
+**Upgrade.** [Try the repair](REFERENCE.md#check-what-the-migration-program-saved). The starter and deployed app stay unchanged. Custom programs that wrote in place must switch to replacement. We switched between a custom writer using rename and the standard program without changing the app or its migrations. See sections 4 and 13 and invariants 2 and 3.
+
+### Labels on inherited posts
+
+We returned to [the archive](#d216-keep-a-reason-for-a-title-correction) with one migration history. A test helper that loaded the old tables and ran `db.Apply` let a nullable name pass where [deployment would refuse](#d206-test-the-migration-that-will-run-on-deployment). A private alternative loaded SQL inside the first migration. It let the unchanged Label test pass, but an embedded `COMMIT` left tables without a version. A missing author also went unnoticed until we read that row. [Discourse needed data beyond a schema dump too](https://github.com/discourse/discourse/pull/39788).
+
+On both databases, adding `post_labels` with references to `posts` and `labels` committed. Generation then rejected the reference to `posts` because the dump excluded that table. The next question is how to test a real link while keeping the inherited tables out of model generation.

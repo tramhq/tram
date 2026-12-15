@@ -137,7 +137,11 @@ Workspaces and custom build flags can update Go module checksums.`,
 	"db:migrate": `go tool tram db:migrate
 
 Apply migrations, save db/schema.json and regenerate Go files.
-Only run this against a database this app owns. Readers skip this command.`,
+Only run this against a database this app owns. Readers skip this command.
+
+Pass "db/schema.json" to db.Migrate in cmd/migrate. Even with no pending
+migrations, a custom command must replace db/schema.json. Write a temporary
+file beside it and rename it into place. In-place updates fail this check.`,
 	"dev": `go tool tram dev
 
 Serve the app and reload changes. ADDR defaults to 127.0.0.1:3000.

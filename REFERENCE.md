@@ -824,10 +824,33 @@ Tram applies one version at a time. A failed command can leave earlier versions 
 - **Two tables reserve the same name.** For example, a top-level `post_params` collection clashes with the `PostParams` type generated for `posts`. Choose another name such as `post_options` in the pending version and retry. For custom system tables, start new names with an underscore. An existing installer’s table can [reserve a name on upgrade](DECISIONS.md#d93-reserve-generated-package-names-before-recording-a-new-table) even if the installer later omits it from the dump.
 - **A new reference failed.** Create the parent before the child, even inside one version. See [the blog migration](blog/db/migrate/2026121101_create_blog.go). Check that the parent has a single non-null integer primary key named `id`. A fresh SQLite install can now reject an order that an older version accepted. Rehearse the full sequence on an empty database as well as the upgrade on a copy.
 - **The version is already recorded.** Editing it will have no effect on that database. If a table still needs its first writable field, add another migration with a new version and a field such as `m.AddString("comments", "body")`. If an older binary recorded an unsupported field, Tram cannot repair it automatically. Test a correction on a copy and account for every later write before restoring from a [backup](#verify-a-backup).
-- **Saving the schema file failed.** Fix the destination and retry `go tool tram db:migrate`. It refreshes the dump even with no pending migrations.
+- **Saving the schema file failed.** [Check the migration program](#check-what-the-migration-program-saved), fix the destination and retry `go tool tram db:migrate`. It refreshes the dump even with no pending migrations.
 - **The schema is correct but a route or view is broken.** Fix the source and run `go tool tram generate`. Review the diff and run `go tool tram test`.
 
 [The decision](DECISIONS.md#d92-retry-a-rejected-migration) explains which checks run before commit. The deployed binary skips the schema file and generation.
+
+### Check what the migration program saved
+
+The [CLI test](cmd/tram/main_test.go) checks the recorded version and generated field. Run it on SQLite and again on a [dedicated PostgreSQL test database](#checks).
+
+```sh
+go test -count=1 -run '^TestMigrateRequiresNewDump$' ./cmd/tram
+```
+
+To check a saved row too, use a [disposable app](#start-from-an-empty-directory). Run `go tool tram generate scaffold Label name:string`, then `go tool tram db:migrate`. Run `go tool tram dev`, add `leaf` at `/labels` and stop the server.
+
+In [the development command](blog/cmd/migrate/main.go), replace `"db/schema.json"` with the empty path used in [deployment](blog/main.go). Run `go tool tram generate migration add labels color:string`, then `go tool tram db:migrate`. Expect a complaint about the missing replacement. [Status](#inspect-migrations-before-applying-them) checks version records. `generate --check` compares generated Go with files in the checkout. Both can pass with a stale dump.
+
+Confirm the target and run `go tool tram db:status`. The new version should already be recorded. With a SQL client on that copy, try
+
+```sql
+UPDATE labels SET color = 'jade' WHERE name = 'leaf';
+SELECT name, color FROM labels;
+```
+
+Close the client. Restore `"db/schema.json"` in `cmd/migrate` and retry `go tool tram db:migrate`. Leave the recorded migration alone. Look for `color` in the dump and `Color` in `app/models/label_gen.go`. Repeat the SELECT. Expect `leaf` and `jade`.
+
+Keep `db` as an ordinary directory in the app and the old dump readable. A link to the whole app works. Even with no pending versions, a custom program must [replace the dump](DECISIONS.md#d218-check-for-a-new-dump-before-generation). Write a new regular file beside it, close it and rename it over the old file. In-place writers need to change. Only the app can establish that the contents match the intended database.
 
 ## Run the reference blog
 
