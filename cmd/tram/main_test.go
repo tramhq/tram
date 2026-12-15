@@ -310,6 +310,82 @@ func newMigrationApp(t *testing.T) {
 	t.Chdir("journal")
 }
 
+func TestMigrateRequiresNewDump(t *testing.T) {
+	newMigrationApp(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		must(err)
+		return b
+	}
+	must(run(t.Context(), []string{"generate", "scaffold", "Label", "name:string"}))
+	must(run(t.Context(), []string{"db:migrate"}))
+	const model = "app/models/label_gen.go"
+	before := read(model)
+	must(run(t.Context(), []string{"generate", "migration", "add", "labels", "color:string"}))
+
+	recorded := func(want bool) {
+		t.Helper()
+		database, err := db.Open(t.Context(), os.Getenv("DATABASE_URL"))
+		if err != nil {
+			t.Fatal(testdb.Diagnostic("open database", err))
+		}
+		var applied bool
+		const query = "SELECT EXISTS (SELECT 1 FROM tram_migrations WHERE version LIKE '%_add_color_to_labels')"
+		err = database.QueryRowContext(t.Context(), query).Scan(&applied)
+		if closeErr := database.Close(); err != nil || closeErr != nil {
+			t.Fatal(testdb.Diagnostic("check recorded version", errors.Join(err, closeErr)))
+		}
+		if applied != want {
+			t.Fatalf("add_color_to_labels recorded = %t, want %t", applied, want)
+		}
+	}
+	must(os.Rename("db", "history"))
+	must(os.Symlink("history", "db"))
+	if err := run(t.Context(), []string{"db:migrate"}); err == nil || !strings.Contains(err.Error(), "link") {
+		t.Fatalf("expected a linked db directory error, got %v", err)
+	}
+	recorded(false)
+	must(os.Remove("db"))
+	must(os.Rename("history", "db"))
+
+	// Regeneration from the stale dump could leave the model unchanged.
+	const view = "app/views/labels/index_gen.go"
+	must(os.Remove(view))
+
+	// A deployment can skip the dump. Development needs a fresh one.
+	const path = "cmd/migrate/main.go"
+	development := read(path)
+	deploy := bytes.Replace(development, []byte(`"db/schema.json"`), []byte(`""`), 1)
+	must(os.WriteFile(path, deploy, 0644))
+	err := run(t.Context(), []string{"db:migrate"})
+	for _, part := range []string{"cmd/migrate", "db/schema.json", "db:status", "recorded", "db.Migrate", "retry"} {
+		if err == nil || !strings.Contains(err.Error(), part) {
+			t.Errorf("expected %q in missing dump advice, got %v", part, err)
+		}
+	}
+	if !bytes.Equal(before, read(model)) {
+		t.Fatal("changed the model without a new dump")
+	}
+	if _, err := os.Lstat(view); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("expected %s to stay missing without a new dump, got %v", view, err)
+	}
+	recorded(true)
+
+	must(os.WriteFile(path, development, 0644))
+	must(run(t.Context(), []string{"db:migrate"}))
+	if !bytes.Contains(read(model), []byte("Color")) {
+		t.Fatal("retry missed the committed column")
+	}
+	must(run(t.Context(), []string{"generate", "--check"}))
+}
+
 func TestMigrationRecordedNullableField(t *testing.T) {
 	newMigrationApp(t)
 	// A previous deployment recorded 01. Even a corrected 01 is skipped.

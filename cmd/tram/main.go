@@ -187,10 +187,8 @@ Public actions remain public. Call auth.Require(ctx) in each action you want to 
 		if err := requireMigrationCommand(ctx, args[0]); err != nil {
 			return err
 		}
-		// Only the migration entry point must build. Even a no-op refreshes
-		// the dump, so the entire command can be retried after a failure.
-		if err := goCommand(ctx, "run", "./cmd/migrate"); err != nil {
-			return fmt.Errorf("migration or schema dump failed, fix it and retry go tool tram db:migrate: %w", err)
+		if err := migrateAndDump(ctx); err != nil {
+			return err
 		}
 		if err := generate.Run(ctx, "."); err != nil {
 			switch {
@@ -330,6 +328,46 @@ func requireMigrationCommand(ctx context.Context, command string) error {
 	}
 	if !info.IsDir() {
 		return errors.New("expected cmd/migrate to be a directory")
+	}
+	return nil
+}
+
+// Generation refuses to write through a linked directory. Check before
+// applying migrations, even when the link points back inside the app.
+func statSchemaDump() (os.FileInfo, error) {
+	dir, err := os.Lstat("db")
+	if err != nil {
+		return nil, err
+	}
+	if !dir.IsDir() {
+		return nil, errors.New("use a directory for db. Generation cannot use a link")
+	}
+	return os.Lstat("db/schema.json")
+}
+
+// Only the migration entry point needs to build. Even a no-op refreshes
+// the dump, so the entire command can be retried after a failure.
+func migrateAndDump(ctx context.Context) error {
+	before, err := statSchemaDump()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if before != nil && before.Mode().IsRegular() {
+		// Keep the old file alive so its identity cannot be reused if
+		// cmd/migrate replaces the dump more than once.
+		old, err := os.Open("db/schema.json")
+		if err != nil {
+			return err
+		}
+		defer old.Close()
+	}
+
+	if err := goCommand(ctx, "run", "./cmd/migrate"); err != nil {
+		return fmt.Errorf("migration or schema dump failed, fix it and retry go tool tram db:migrate: %w", err)
+	}
+	after, err := statSchemaDump()
+	if err != nil || !after.Mode().IsRegular() || os.SameFile(before, after) {
+		return errors.New(`cmd/migrate did not replace db/schema.json. Migrations may have committed. Check go tool tram db:status. Do not edit a recorded version. Pass "db/schema.json" to db.Migrate and retry go tool tram db:migrate.`)
 	}
 	return nil
 }
