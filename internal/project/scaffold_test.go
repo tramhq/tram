@@ -217,4 +217,20 @@ func TestInvalid(t *testing.T) {
 		!bytes.Contains(out, []byte(`fixtures_test.go:9: create models.Item fixture "first": Label is required.`)) {
 		t.Fatalf("wrong fixture failures: %v\n%s", err, out)
 	}
+
+	// An ordinary test must stop at a pending migration that would fail
+	// at deployment, even when no request uses the new table yet.
+	write("db/migrate/create_drafts.go", []byte(`package migrate
+import "github.com/tramhq/tram/db"
+
+func init() {
+	db.Migration("create_drafts", func(m *db.Migrator) error {
+		return m.CreateTable("drafts", func(t *db.Table) { t.String("title") })
+	})
+}
+`))
+	out, err = run("test", "-count=1", "./app/controllers", "-run", "^TestCreateCustomer$")
+	if err == nil || !bytes.Contains(out, []byte("migration create_drafts: drafts.title: nullable columns")) {
+		t.Fatalf("expected pending migration failure, got %v\n%s", err, out)
+	}
 }

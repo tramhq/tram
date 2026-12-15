@@ -75,6 +75,43 @@ func Migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) erro
 			return err
 		}
 	}
+	return database.migrate(ctx, dumpPath, systems...)
+}
+
+// Migrate applies pending app migrations with the deployment checks,
+// then runs the system installers. It uses the caller's pool without
+// reading DATABASE_URL, writing a schema dump or closing the pool.
+//
+// Use a dedicated, idle pool opened by Open. Every connection must use the
+// same schema with no temporary objects or attached databases. A check on
+// one connection cannot detect session changes on other connections.
+// Previously committed versions survive a later failure.
+func (database *Database) Migrate(ctx context.Context, systems ...SystemSchema) error {
+	temporary, err := database.hasTemporaryObjects(ctx)
+	if err != nil {
+		return err
+	}
+	if temporary {
+		return errors.New("Migrate requires a dedicated pool without temporary objects")
+	}
+	if !database.postgres {
+		var attached bool
+		const query = "SELECT EXISTS (SELECT 1 FROM temp.pragma_database_list() WHERE name NOT IN ('main', 'temp'))"
+		if err := database.QueryRowContext(ctx, query).Scan(&attached); err != nil {
+			return err
+		}
+		if attached {
+			return errors.New("Migrate requires a dedicated pool without attached databases")
+		}
+	}
+	err = database.migrate(ctx, "", systems...)
+	if err == missingMigration {
+		return errors.New("this build lacks an applied migration. Check the supplied database and retry with an app build that includes all applied migrations.")
+	}
+	return err
+}
+
+func (database *Database) migrate(ctx context.Context, dumpPath string, systems ...SystemSchema) error {
 	applied, err := checkTarget(ctx, database, database.postgres)
 	if err != nil {
 		return err
@@ -132,22 +169,26 @@ func verifyHistory(ctx context.Context, database *Database, steps []migration, a
 
 // Apply executes each pending migration and records its version in the same
 // transaction. A failed version can be corrected and retried. Callers own
-// the target database. Like Migrate, Apply refuses custom triggers and
-// rules on tram_migrations. Use Migrate to check the target and new model fields.
+// the target database. Like [Migrate], Apply refuses custom triggers and
+// rules on tram_migrations. To check the target and new model fields, use
+// [Database.Migrate] on an existing pool or [Migrate] to open the deployment
+// target selected by DATABASE_URL.
 func Apply(ctx context.Context, database *Database) error {
 	return apply(ctx, database, slices.Clone(migrations))
 }
 
 // ApplyBefore prepares a fresh test database by applying the current build's
-// app migrations strictly before the exact registered version. It creates
-// tram_migrations even before the first version. Use a newly opened pool
-// on a dedicated empty database or schema with no session-local objects
-// or other writers. The temporary object check covers only the connection
-// that runs it. As in Apply, earlier versions stay committed on failure.
+// app migrations strictly before the exact registered version. It runs those
+// migrations as [Apply] does and creates tram_migrations even before the
+// first version. Use a newly opened pool on a dedicated empty database or
+// schema with no session-local objects or other writers.
+// The temporary object check covers only the connection
+// that runs it. Earlier versions stay committed on failure.
 // Discard the test database after a failure.
 //
-// Insert old records using SQL, then call Apply to run the remaining migrations.
-// This does not recreate a historical build or install framework tables.
+// ApplyBefore does not recreate a historical build or install framework tables.
+// Insert old records using SQL, then call [Database.Migrate] to check and run
+// pending migrations on the same pool or [Apply] for low-level execution.
 func ApplyBefore(ctx context.Context, database *Database, version string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -164,19 +205,25 @@ func ApplyBefore(ctx context.Context, database *Database, version string) error 
 	if err != nil {
 		return err
 	}
-	// A temporary table or view can shadow the tracker or an app table.
-	query := "SELECT EXISTS (SELECT 1 FROM temp.sqlite_schema)"
-	if database.postgres {
-		query = "SELECT EXISTS (SELECT FROM pg_catalog.pg_class WHERE relnamespace = pg_catalog.pg_my_temp_schema())"
-	}
-	var temporary bool
-	if err := database.QueryRowContext(ctx, query).Scan(&temporary); err != nil {
+	temporary, err := database.hasTemporaryObjects(ctx)
+	if err != nil {
 		return err
 	}
 	if found.tables || found.tracker || temporary {
 		return errors.New("ApplyBefore requires a fresh test database or schema")
 	}
 	return apply(ctx, database, steps[:i])
+}
+
+func (database *Database) hasTemporaryObjects(ctx context.Context) (bool, error) {
+	// A temporary table or view can shadow the tracker or an app table.
+	query := "SELECT EXISTS (SELECT 1 FROM temp.sqlite_schema)"
+	if database.postgres {
+		query = "SELECT EXISTS (SELECT FROM pg_catalog.pg_class WHERE relnamespace = pg_catalog.pg_my_temp_schema())"
+	}
+	var temporary bool
+	err := database.QueryRowContext(ctx, query).Scan(&temporary)
+	return temporary, err
 }
 
 func apply(ctx context.Context, database *Database, steps []migration) error {
