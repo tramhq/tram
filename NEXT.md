@@ -5,24 +5,24 @@
 | Journey | What you can try on main |
 | --- | --- |
 | First afternoon | [Start with `tram new`](README.md#quick-start) or [just Go](REFERENCE.md#start-from-an-empty-directory), [check what a form saved](REFERENCE.md#check-what-the-scaffold-saved) and [check which copy Go selected](REFERENCE.md#check-which-copy-go-selected) even with a [broken controller](REFERENCE.md#find-the-action-behind-a-url). |
-| Next maintainer | [Test the archive while another controller is broken](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken), [check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [try a new reply field](REFERENCE.md#check-a-new-reply-field), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
+| Next maintainer | [Test the archive while another controller is broken](REFERENCE.md#test-the-archive-page-while-another-controller-is-broken), [upgrade an old story](REFERENCE.md#test-a-migration-with-existing-rows), [check pending jobs](REFERENCE.md#check-a-job-left-by-the-previous-version), [check an open form](REFERENCE.md#check-a-form-across-a-deployment), [try a new reply field](REFERENCE.md#check-a-new-reply-field), [check competing edits](REFERENCE.md#check-a-title-at-the-moment-of-the-write) and [keep the editor’s email consistent](REFERENCE.md#publish-while-the-editor-digest-runs) while someone publishes. |
 | Production | [Follow a discussion on two servers](REFERENCE.md#keep-a-discussion-current-on-two-servers), [see a reply on two busy servers](REFERENCE.md#start-a-fourth-copy-while-replies-wait), [switch editions](REFERENCE.md#switch-editions-with-a-warm-discussion), [find a delay](REFERENCE.md#find-out-why-a-reply-is-waiting), [check a deployment](REFERENCE.md#check-the-deployed-blogs-migration-records), [add a weekly job](REFERENCE.md#start-another-copy-during-a-job), [keep ready jobs moving](REFERENCE.md#keep-unrelated-schedules-moving) and [retry a reply after a restore](REFERENCE.md#retry-an-accepted-reply-after-a-restore). |
 | Moving from Rails | [Read existing data](REFERENCE.md#start-a-reader) without migrating. [Interrupt a title correction and switch back](REFERENCE.md#hand-one-correction-back-to-rails). [Reply during an import](REFERENCE.md#reply-during-a-rails-import). [Remove the temporary path](DECISIONS.md#d118-follow-the-next-chapter-after-the-handoff). |
 | Databases | SQLite is the default. PostgreSQL is supported. [Check the schema on reconnect](REFERENCE.md#keep-the-same-startup-options-on-reconnect). [Keep MySQL](DECISIONS.md#d147-keep-mysql-in-production) is a long-term commitment. Try the [native and Rails exercises](internal/check/testdata/mysql/). MySQL and Aurora MySQL remain unsupported. Neither is required for V1. |
-| Next | [Keep a real story across an upgrade](#try-next). |
+| Next | [Change one model while another is broken](#try-next). |
 | Before [release](VISION.md#4-the-reference-app-the-golden-path-executable) | Prove install, deploy, upgrade and restore in a separate app with distributed versions including a release candidate. Check access, sessions, links, records and file bytes. Submit open forms and finish pending work across upgrade and rollback. Check the result of each request before sending the next. [Earlier trials](DECISIONS.md#rehearse-an-upgrade-and-restore) used untagged commits. Drew approves release. |
 
 ## Try next
 
-Can a maintainer test a real upgrade without writing migration records by hand? From the repository root, run
+Can the publishing desk add citations while another desk is changing a model? Start with the [large journal](REFERENCE.md#change-a-date-and-a-validation-rule). Run this Linux trial separately from other builds.
 
 ```sh
-go -C blog test -count=1 . -run '^TestMigrationCheck$'
+go run ./internal/check modelgrowth
 ```
 
-Expect [the blog](blog/migration_check_test.go) to notice a gap in its migration records on a disposable database. Now try the database from just before [replies could close](blog/db/migrate/2026121203_add_replies_closed.go). Save a story there. Apply the remaining steps and read it through today’s model on SQLite and PostgreSQL.
+Expect the date and validation edits to work and the one-second check to [fail at 64 and 128 resources](DEV_LOOP.md#editing-a-shared-title-rule). In the 128-resource app, keep the regional desk’s link to the lead story. Break a regional model and try to run just the publishing tests. Then add [a citation to a post](DECISIONS.md#d172-change-one-model-in-a-large-app).
 
-Prove the old database really lacks the column. An upgrade that starts with [today’s schema](apptest/database.go) could pass while losing old records. Compare the effort with running the previous build. Keep tests independent and leave the deploy command alone.
+Revisit the earlier split now that [controllers can live in separate packages](DECISIONS.md#d201-test-one-controller-package). Check which imports the test actually needs, whether the next scaffold still works, the cost of each save and how to undo the move. Preserve the small app’s layout.
 
 ## Which app goes where
 

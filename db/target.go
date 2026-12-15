@@ -88,7 +88,11 @@ func checkHistoryTriggers(ctx context.Context, d Executor, postgres bool) error 
 	return nil
 }
 
-func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]bool, error) {
+type targetTables struct {
+	tables, tracker, valid bool
+}
+
+func inspectTarget(ctx context.Context, d Executor, postgres bool) (targetTables, error) {
 	query := sqliteTarget
 	if postgres {
 		// Even a local tracker cannot prevent unqualified ALTER TABLE
@@ -100,17 +104,26 @@ func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]boo
 			   AND NOT EXISTS (SELECT FROM unnest(current_schemas(false)) n
 			                   WHERE n NOT IN (current_schema(), 'pg_catalog', 'information_schema'))`).Scan(&dedicated)
 		if err != nil {
-			return nil, err
+			return targetTables{}, err
 		}
 		if !dedicated {
-			return nil, ambiguousTarget
+			return targetTables{}, ambiguousTarget
 		}
 		query = postgresTarget
 	}
-	var tables, tracker, valid bool
-	if err := d.QueryRowContext(ctx, query).Scan(&tables, &tracker, &valid); err != nil {
+	var found targetTables
+	if err := d.QueryRowContext(ctx, query).Scan(&found.tables, &found.tracker, &found.valid); err != nil {
+		return targetTables{}, err
+	}
+	return found, nil
+}
+
+func checkTarget(ctx context.Context, d Executor, postgres bool) (map[string]bool, error) {
+	found, err := inspectTarget(ctx, d, postgres)
+	if err != nil {
 		return nil, err
 	}
+	tables, tracker, valid := found.tables, found.tracker, found.valid
 	if tracker {
 		if valid && !postgres {
 			if err := d.QueryRowContext(ctx, sqliteExactVersions).Scan(&valid); err != nil {
