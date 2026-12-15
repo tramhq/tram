@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,11 +28,7 @@ type Source struct {
 // system schemas or session fakes are installed.
 func NewReader(t *testing.T, router func(*db.Database) http.Handler) (*Reader, *Source) {
 	t.Helper()
-	name := testdb.URL(t)
-	if name == ":memory:" {
-		// Separate SQLite connections need a shared file.
-		name = filepath.Join(t.TempDir(), "source.sqlite3")
-	}
+	name := SharedDatabaseURL(t)
 	writer, err := db.Open(t.Context(), name)
 	if err != nil {
 		t.Fatal(testdb.Diagnostic("could not open test source", err))
