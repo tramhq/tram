@@ -273,8 +273,17 @@ func describeScaffold(name string, args []string, routes route.Map) (scaffold, e
 			}
 			s.Fields = append(s.Fields, f)
 		case "references":
-			if s.Parent != "" || len(key)+3 > 63 {
-				return s, fmt.Errorf("expected at most one parent with a valid reference column")
+			if !schema.ValidColumnName(key + "_id") {
+				return s, fmt.Errorf("invalid reference column %q, use up to 63 bytes", key+"_id")
+			}
+			if seen[f.Name+"ID"] {
+				return s, fmt.Errorf("duplicate or reserved field %q", key)
+			}
+			if s.Parent != "" {
+				if key == s.Key {
+					return s, fmt.Errorf("cannot combine a self reference to %s with %s", name, s.Parent)
+				}
+				return s, fmt.Errorf("scaffold supports one parent. For multiple references, write a migration in db/migrate using t.References, run go tool tram db:migrate and write your queries in app/models")
 			}
 			s.Parent, s.ParentKey = f.Name, key
 			s.ParentCollection, s.ParentLabel = exported(key+"s"), strings.ReplaceAll(key, "_", " ")

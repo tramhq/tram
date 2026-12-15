@@ -72,6 +72,7 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 	}
 	defs := []string{id}
 	var foreignKeys []string
+	var parent string
 	fields := []string{"id"}
 	for _, c := range t.columns {
 		if !identifier.MatchString(c.name) {
@@ -111,9 +112,7 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 			}
 			foreignKeys = append(foreignKeys, name+"."+c.name)
 			def += fmt.Sprintf(` REFERENCES "%s"(id)`, c.target)
-			if _, ok := m.changed[c.target]; !ok {
-				m.changed[c.target] = nil // parent gains a collection method
-			}
+			parent = c.target
 		}
 		fields = append(fields, c.name)
 		defs = append(defs, def)
@@ -123,6 +122,10 @@ func (m *Migrator) CreateTable(name string, define func(*Table)) error {
 		return err
 	}
 	m.changed[name] = fields
+	// Only a single reference adds a method to its parent.
+	if _, changed := m.changed[parent]; len(foreignKeys) == 1 && !changed {
+		m.changed[parent] = nil
+	}
 	if m.postgres || len(foreignKeys) == 0 {
 		return nil
 	}

@@ -28,7 +28,7 @@ func CheckFields(table string, columns []Column) error {
 		return fmt.Errorf("invalid plural table name %q, use a name like posts", table)
 	}
 	seen := make(map[string]bool)
-	var parent string
+	var previous Column
 	for _, c := range columns {
 		name := table + "." + c.Name
 		if !ValidColumnName(c.Name) || seen[c.Name] {
@@ -45,13 +45,13 @@ func CheckFields(table string, columns []Column) error {
 				return fmt.Errorf("%s: expected integer primary key id", name)
 			}
 		case c.References != "":
-			if parent != "" {
-				return fmt.Errorf("%s: keep only one parent reference, this model already has %s", name, parent)
+			if previous.References != "" && (previous.References == table || c.References == table) {
+				return fmt.Errorf("%s: cannot combine a self reference with another reference (%s)", name, previous.Name)
 			}
 			if c.Type != "integer" || c.Name != strings.TrimSuffix(c.References, "s")+"_id" {
 				return fmt.Errorf("%s: invalid reference to %q", name, c.References)
 			}
-			parent = c.Name
+			previous = c
 		case c.Name == "validate":
 			return fmt.Errorf("%s: rename the field to avoid a conflict with Params.Validate", name)
 		case c.Writable(), c.Type == "timestamp" && c.Default == "CURRENT_TIMESTAMP":
@@ -60,4 +60,16 @@ func CheckFields(table string, columns []Column) error {
 		}
 	}
 	return nil
+}
+
+// ReferenceCount counts the foreign keys on a model. One scopes a child
+// collection. With more than one, the app provides its own queries.
+func ReferenceCount(columns []Column) int {
+	var n int
+	for _, c := range columns {
+		if c.References != "" {
+			n++
+		}
+	}
+	return n
 }

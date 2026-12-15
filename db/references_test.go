@@ -215,3 +215,36 @@ func TestMigrateParentKey(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrateMultipleReferences(t *testing.T) {
+	original := migrations
+	defer func() { migrations = original }()
+	ctx, d := t.Context(), isolated(t)
+	// The legacy fields collide in Go. A link adds no method to posts.
+	runSQL(t, d,
+		"CREATE TABLE tram_migrations (version TEXT PRIMARY KEY)",
+		"INSERT INTO tram_migrations VALUES ('01')",
+		"CREATE TABLE posts (id INTEGER PRIMARY KEY, item_id TEXT, item_i_d TEXT)",
+		"CREATE TABLE sources (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE drafts (id INTEGER NOT NULL UNIQUE)")
+	Migration("01", alreadyApplied)
+	var refs [2]string
+	Migration("02", func(m *Migrator) error {
+		return m.CreateTable("citations", func(t *Table) {
+			for _, key := range refs {
+				t.References(key).Null(false).ForeignKey(true)
+			}
+		})
+	})
+	for _, refs = range [][2]string{{"draft", "post"}, {"post", "draft"}} {
+		if err := d.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "drafts.id") {
+			t.Fatalf("expected an invalid parent key for %v, got %v", refs, err)
+		}
+		checkVersions(t, d, []string{"01"})
+	}
+	refs = [2]string{"source", "post"}
+	if err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkVersions(t, d, []string{"01", "02"})
+}

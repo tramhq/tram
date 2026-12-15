@@ -216,6 +216,9 @@ func permittedFields(in input, r route.Resource) ([]schema.Column, error) {
 	if !ok {
 		return nil, fmt.Errorf("config/routes.go: %s.Create needs a table in db/schema.json", r.Name)
 	}
+	if schema.ReferenceCount(columns) > 1 {
+		return nil, fmt.Errorf("config/routes.go: %s.Create: tables with multiple references have no generated Params. Use Form: true and select the records in your action", r.Name)
+	}
 	for _, name := range r.Permit {
 		i := slices.IndexFunc(columns, func(c schema.Column) bool { return c.Name == name })
 		if i < 0 || !columns[i].Writable() {

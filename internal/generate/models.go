@@ -36,7 +36,7 @@ type model struct {
 	Parent, ParentID, ForeignKey             string
 	Fields, Params, TextArgs, Names, Scan    []string
 	Insert, Placeholders, Args               []string
-	HasTime                                  bool
+	HasTime, ProjectionOnly                  bool
 }
 
 func models(in input, out files) error {
@@ -94,8 +94,9 @@ func checkModelOutputs(ctx context.Context, src fs.FS, out files) error {
 	return nil
 }
 
-// Keep the projection and scan destinations in dump order. A reference
-// contributes to INSERT through the association, never through Params.
+// Keep the projection and scan destinations in dump order. A lone reference
+// contributes to INSERT through the association. With multiple references
+// the app writes its own queries.
 func describeModel(table string, columns []schema.Column) (model, error) {
 	if err := schema.CheckFields(table, columns); err != nil {
 		return model{}, fmt.Errorf("%w: %w", ErrModelFields, err)
@@ -105,6 +106,7 @@ func describeModel(table string, columns []schema.Column) (model, error) {
 		Var: table[:1], Projection: singular(table) + "Projection",
 	}
 	hasID := false
+	m.ProjectionOnly = schema.ReferenceCount(columns) > 1
 	for _, c := range columns {
 		field := exported(c.Name)
 		m.Names = append(m.Names, c.Name)
@@ -115,10 +117,13 @@ func describeModel(table string, columns []schema.Column) (model, error) {
 			m.Fields = append(m.Fields, field+" int64")
 			continue
 		case c.References != "":
+			m.Fields = append(m.Fields, field+" int64")
+			if m.ProjectionOnly {
+				continue
+			}
 			m.Parent = exported(singular(c.References))
 			m.ParentID = singular(c.References) + "ID"
 			m.ForeignKey = c.Name
-			m.Fields = append(m.Fields, field+" int64")
 			m.Args = append(m.Args, "q."+m.ParentID)
 		case c.Writable():
 			arg := "params." + field
@@ -145,7 +150,7 @@ func describeModel(table string, columns []schema.Column) (model, error) {
 	if !hasID {
 		return m, fmt.Errorf("%w: %s: expected integer primary key id", ErrModelFields, table)
 	}
-	if len(m.Params) == 0 {
+	if !m.ProjectionOnly && len(m.Params) == 0 {
 		return m, fmt.Errorf("%s: %w. If Tram manages this table, add a new migration in db/migrate with an unused field name (for example m.AddString(%q, \"body\")) and run go tool tram db:migrate", table, ErrNoWritableField, table)
 	}
 	return m, nil

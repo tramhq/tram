@@ -733,3 +733,21 @@ func TestChildUsesParentPackageClause(t *testing.T) {
 		t.Fatal("lost the parent package or the Go-safe file names")
 	}
 }
+
+func TestScaffoldMultipleReferences(t *testing.T) {
+	dir := seedApp(t)
+	before := seedSnapshot(t, dir)
+	for _, tc := range []struct{ field, want string }{
+		{"blog_post:references", "duplicate"},
+		{strings.Repeat("x", 61) + ":references", "invalid reference column"},
+		{"source:references", "t.References, run go tool tram db:migrate and write your queries in app/models"},
+	} {
+		_, err := Scaffold(t.Context(), dir, "Citation", []string{"blog_post:references", tc.field, "caption:string"}, unexpectedInspection(t))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("expected %s, got %v", tc.want, err)
+		}
+	}
+	if !maps.Equal(before, seedSnapshot(t, dir)) {
+		t.Fatal("changed the app before refusing a scaffold")
+	}
+}
