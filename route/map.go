@@ -21,6 +21,9 @@ type Resource struct {
 	// ControllerPackage selects one subpackage of app/controllers.
 	// Omit this field to use app/controllers itself.
 	ControllerPackage string
+	// NotFound names a zero-argument HTML view in app/views/errors.
+	// All actions of this resource use it for missing records and invalid IDs.
+	NotFound string
 }
 
 type Actions uint8

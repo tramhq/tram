@@ -1,0 +1,7 @@
+{{ view MissingPost() }}
+{{ layout layouts.Page("Post unavailable") }}
+<div class="story">
+  <h1>This post is unavailable.</h1>
+  <p>The link may be out of date or the post may have been removed.</p>
+  <a href="{{ routes.PostsPath() }}">All posts</a>
+</div>

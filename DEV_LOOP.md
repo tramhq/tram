@@ -2626,6 +2626,7 @@ Run `go run ./internal/check devloop viewloop watchloop` on the warm blog. Run `
 | [Calendar in its own packages](REFERENCE.md#start-a-calendar-beside-the-news) | 518 / 522 | 609 / 626 | 553 / 565 | 625 / 629 | 437 / 453 | 447 / 461 | 4.696 s |
 | [An interrupted MySQL change](internal/check/testdata/mysql/#recover-the-editors-notes) | 526 / 540 | 601 / 626 | 554 / 588 | 625 / 632 | 429 / 482 | 447 / 459 | 4.796 s |
 | [What a form offers](DECISIONS.md#d226-test-what-the-button-sends) | 519 / 533 | 603 / 608 | 552 / 565 | 622 / 636 | 444 / 453 | 453 / 453 | 4.764 s |
+| [A missing post](DECISIONS.md#d227-give-a-reader-a-way-back) | 535 / 556 | 613 / 619 | 561 / 566 | 626 / 629 | 455 / 461 | 456 / 459 | 4.872 s |
 
 The first run from an empty directory for [the form tests](DECISIONS.md#d226-test-what-the-button-sends) picked up [an older installed CLI](https://github.com/tramhq/tram/commit/98b4b33482658a2a0e615f31196f3cb4326e787f). It stopped at `tram db:migrate` reading `$tram` in `db/schema.json`, before any save timings. We checked both executables with `go version -m`. With the CLI built from the test checkout first on `PATH`, the same checkout reached a saved reply in 4.764 s. Keep the installed version and the app’s [pinned tool](DECISIONS.md#d196-run-the-apps-command-by-name) distinct.
 

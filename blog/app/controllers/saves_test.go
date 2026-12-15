@@ -312,3 +312,41 @@ func TestSavedPostsSQLCalls(t *testing.T) {
 	}
 	checkBoth()
 }
+
+func TestSaveWithdrawnPost(t *testing.T) {
+	t.Parallel()
+	s := apptest.New(t)
+	post, err := models.Posts().Create(s, models.PostParams{
+		AuthorID: s.LoginAccount("first").ID, Title: "A long walk", Body: "Story",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := s.LoginAccount("other")
+	path := routes.PostSavesPath(post.ID)
+	form := s.As(reader).Get(path)
+	form.AssertContains("Save for later")
+	token := form.FormToken()
+
+	// Withdraw the post while the reader still has the form open.
+	if _, err := s.DB().ExecContext(s, "DELETE FROM posts WHERE id = $1", post.ID); err != nil {
+		t.Fatal(err)
+	}
+	missing := s.Post(path, apptest.Form{"saved": "true", "_csrf": token}).AssertStatus(http.StatusNotFound)
+	if saved, err := post.SavedBy(s, reader.ID); err != nil || saved {
+		t.Fatalf("saved = %v, error = %v", saved, err)
+	}
+	missing.AssertHeader("Cache-Control", "no-store")
+	missing.AssertHeader("Content-Type", "text/html; charset=utf-8")
+	missing.AssertHeader("X-Content-Type-Options", "nosniff")
+	missing.AssertContains("This post is unavailable.")
+	missing.AssertContains(`href="` + routes.PostsPath() + `">All posts</a>`)
+	for _, link := range []string{path, routes.PostPath(post.ID), "/posts/old-slug"} {
+		s.Get(link).AssertStatus(http.StatusNotFound).AssertBody(missing.Body())
+	}
+
+	for _, link := range []string{routes.PostAttachmentsPath(post.ID), "/2024/02/posts/99999.md", "/no/such/path"} {
+		s.Get(link).AssertStatus(http.StatusNotFound).AssertBody("404 page not found\n")
+	}
+	s.Post(routes.PostPath(post.ID), nil).AssertStatus(http.StatusMethodNotAllowed)
+}

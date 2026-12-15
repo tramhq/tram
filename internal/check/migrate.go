@@ -34,6 +34,7 @@ var generatedFiles = []string{
 	"app/views/comments/replies_gen.go",
 	"app/views/corrections/index_gen.go",
 	"app/views/drafts/index_gen.go",
+	"app/views/errors/missing_post_gen.go",
 	"app/views/posts/account_gen.go",
 	"app/views/posts/index_gen.go",
 	"app/views/posts/show_gen.go",

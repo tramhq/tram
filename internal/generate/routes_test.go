@@ -21,6 +21,9 @@ func TestReadRoutes(t *testing.T) {
 	for _, bad := range []string{
 		`{}`,
 		`{{Name:"bad_s", Only:route.Show}}`,
+		`{{Name:"posts", Only:route.Show, NotFound:dynamic()}}`,
+		`{{Name:"posts", Only:route.Show, NotFound:"errors.Missing"}}`,
+		`{{Name:"posts", Only:route.Show, NotFound:"missing"}}`,
 		`{{Name:"../notes", Only:route.Show}}`,
 		`{{Name:"notes", Only:route.Show|route.Unknown}}`,
 		`{{Name:"notes", Only:route.Index, Root:true},{Name:"posts",Only:route.Index,Root:true}}`,

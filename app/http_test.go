@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tramhq/tram/view"
 )
 
 func TestActionErrors(t *testing.T) {
@@ -357,5 +359,57 @@ func TestFormBool(t *testing.T) {
 		if w.Code != status || strings.TrimSuffix(w.Body.String(), "\n") != tc.want {
 			t.Errorf("%+v: got %d %q", tc, w.Code, w.Body)
 		}
+	}
+}
+
+func TestResourceNotFound(t *testing.T) {
+	output := captureActionLogs(t)
+	r := NewRouter(nil)
+	handle := WithNotFound(r.Handle, func() view.HTML { return view.TrustedHTML("<p>Missing</p>") })
+	missing := func(*Context) error { return fmt.Errorf("lookup: %w", sql.ErrNoRows) }
+	handle("GET /missing", missing)
+	r.Handle("GET /ordinary", missing)
+	handle("GET /custom", func(c *Context) error { return c.TextStatus(404, "specific") })
+	handle("GET /draft", func(c *Context) error { return c.HTMLStatus(409, view.TrustedHTML("<textarea>draft</textarea>")) })
+	handle("GET /denied", func(*Context) error { return Forbidden })
+	handle("GET /started", func(c *Context) error {
+		if err := c.HTMLStatus(404, view.TrustedHTML("<p>Gone</p>")); err != nil {
+			return err
+		}
+		return sql.ErrNoRows
+	})
+	for _, tc := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{"/missing", 404, "<p>Missing</p>"},
+		{"/ordinary", 404, "404 page not found\n"},
+		{"/custom", 404, "specific"},
+		{"/draft", 409, "<textarea>draft</textarea>"},
+		{"/denied", 403, "Forbidden\n"},
+		{"/started", 404, "<p>Gone</p>"},
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", tc.path, nil))
+		if w.Code != tc.status || w.Body.String() != tc.body {
+			t.Errorf("%s: got %d %q", tc.path, w.Code, w.Body)
+		}
+	}
+	if got := output.String(); got != "controller error on \"GET /started\" after response started\n" {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestNotFoundRenderFailure(t *testing.T) {
+	output := captureActionLogs(t)
+	r := NewRouter(nil)
+	broken := view.MustParse("private", "{{index . 1}}")
+	handle := WithNotFound(r.Handle, func() view.HTML { return broken.Render(view.Data{}) })
+	handle("GET /{slug}", func(*Context) error { return sql.ErrNoRows })
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/private", nil))
+	if w.Code != 500 || w.Body.String() != "Internal Server Error\n" || output.String() != "controller error on \"GET /{slug}\": HTTP 500\n" {
+		t.Fatalf("got %d %q, log %q", w.Code, w.Body, output)
 	}
 }

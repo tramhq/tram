@@ -24,8 +24,11 @@ import (
 // would leave us unable to distinguish missing views from unreadable ones.
 func (p pass) views(in input, out, obsolete files) error {
 	const dir = "app/views"
+	// Check the current HTML declarations even on a cache hit. An obsolete
+	// generated file must never satisfy a new route declaration.
+	errorPages := make(map[string]bool)
 	if err := checkDirs(in.Source, dir); errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return checkNotFoundViews(in, nil)
 	} else if err != nil {
 		return err
 	}
@@ -67,6 +70,12 @@ func (p pass) views(in input, out, obsolete files) error {
 				if p.next.compiled != nil {
 					p.next.compiled[key] = code
 				}
+				if pkg.Name() == "errors" {
+					first, _, _ := strings.Cut(key.source, "\n")
+					signature, _ := directive(first, "view")
+					fn, params, _ := strings.Cut(signature, "(")
+					errorPages[fn] = strings.TrimSpace(params) == ")"
+				}
 				out[strings.TrimSuffix(name, ".html")+"_gen.go"] = code
 			case strings.EqualFold(path.Ext(name), ".html"):
 				return fmt.Errorf("%s: use a lowercase .html extension", name)
@@ -83,6 +92,15 @@ func (p pass) views(in input, out, obsolete files) error {
 					obsolete[name] = old
 				}
 			}
+		}
+	}
+	return checkNotFoundViews(in, errorPages)
+}
+
+func checkNotFoundViews(in input, pages map[string]bool) error {
+	for _, r := range in.Routes {
+		if r.NotFound != "" && !pages[r.NotFound] {
+			return fmt.Errorf("config/routes.go: %s.NotFound needs {{ view %s() }} in app/views/errors with no parameters", r.Name, r.NotFound)
 		}
 	}
 	return nil

@@ -1100,6 +1100,35 @@ page, err := models.Posts().SavedPage(ctx, session.ID, filter)
 
 For an existing blog, use the matching framework and [apply the migration](blog/db/migrate/2026121204_create_bookmarks.go) before starting the new binary. [Test rollback with saves and queued replies](#check-a-rollback-with-saved-posts-and-queued-replies) on a copy. Switch binaries without running the older migration commands. An older CLI can overwrite its schema dump with a newer table it cannot use. Updated tools [check for missing versions](#when-a-build-lacks-an-applied-migration). See [D104](DECISIONS.md#d104-keep-a-private-reading-list) and [D105](DECISIONS.md#d105-keep-older-links-stable-after-a-list-is-cleared).
 
+#### Give a reader a way back
+
+A reader leaves **Save for later** open. By the time they click, the story has disappeared. The blog shows [a page with an All posts link](blog/app/views/errors/missing_post.html) and keeps HTTP 404. [The test](blog/app/controllers/saves_test.go) removes a story between loading and submitting the form. It checks the link and makes sure nothing was saved.
+
+In [config/routes.go](blog/config/routes.go) add `NotFound: "MissingPost"` to each resource that should use this page. The blog selects `posts` and `saves`. The value names a view with no parameters in `app/views/errors`. Use your own layout and links.
+
+```html
+{{ view MissingPost() }}
+{{ layout layouts.Page("Post unavailable") }}
+<div class="story">
+  <h1>This post is unavailable.</h1>
+  <p>The link may be out of date or the post may have been removed.</p>
+  <a href="{{ routes.PostsPath() }}">All posts</a>
+</div>
+```
+
+From the blog folder run
+
+```sh
+go tool tram generate
+go test -count=1 -run '^TestSaveWithdrawnPost$' ./app/controllers
+```
+
+The choice covers every action of that resource when Tram would send a 404 for an invalid path value or a returned `sql.ErrNoRows`. Try `/posts/old-slug`. The route matches and the ID fails before the action runs. A URL with no matching route still gets Go’s usual response. Leave the selection off downloads to keep missing files in plain text.
+
+For a specific response in one action, use `ctx.HTMLStatus` as [corrections](blog/app/controllers/corrections.go) does for a draft. Tram leaves responses the action has started alone. To remove the page, clear its selections and regenerate. A [plain Go build](#regenerate-the-app) can still use the old page until then.
+
+If a running `tram dev` rejects `NotFound`, it can keep serving the previous app. Stop it. Check the app’s [pinned tool](#check-which-copy-go-selected), regenerate and restart with `go tool tram dev`.
+
 #### Keep a saved list open
 
 In one tab [show only posts open for replies](http://127.0.0.1:3000/bookmarks?replies=open) and search for a title. Type something else without submitting it. In another tab in the same browser, save a matching post, then remove it. Let each form finish. Watch the first tab update the results for the **submitted** search. The URL, unsent text, focus and selection should stay in place.
