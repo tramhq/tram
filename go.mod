@@ -3,7 +3,7 @@ module github.com/tramhq/tram
 go 1.26.0
 
 require (
-	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/cdproto v0.161.9
 	github.com/chromedp/chromedp v0.24.8
 	github.com/coder/websocket v1.8.16
 	github.com/fsnotify/fsnotify v1.10.1
